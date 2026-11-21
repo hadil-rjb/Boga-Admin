@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { columns, canMove, readyToSend, carouselSlides, ideaId, migrateIdeas, ideasFrom, designGone, newContent,
-  starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, newSlide } from './content-model.js';
+  starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, newSlide, withBrandDefaults } from './content-model.js';
 
 describe('content model', () => {
   it('approval off: hides In review and labels Approved as Ready', () => {
@@ -96,9 +96,25 @@ describe('content page helpers', () => {
   });
   it('status moves follow canMove', () => {
     const c = { status: 'In review', copy: { hook: 'h' }, brief: { message: 'm' } };
-    expect(statusMoves(c, { role: 'editor', approveRequired: true })).toEqual(['Idea', 'Writing']);
-    expect(statusMoves(c, { role: 'admin', approveRequired: true })).toEqual(['Idea', 'Writing', 'Approved']);
+    expect(statusMoves(c, { role: 'admin', approveRequired: false })).toEqual(['Idea', 'Writing', 'Approved']);
     expect(statusMoves({ status: 'Writing', copy: {}, brief: {} }, { role: 'editor', approveRequired: false })).toEqual(['Idea']);
     expect(statusMoves(c, { role: 'viewer', approveRequired: true })).toEqual([]);
+  });
+  it('In review with approval on: editors get no moves, Owners only Approved', () => {
+    const c = { status: 'In review', copy: { hook: 'h' }, brief: { message: 'm' } };
+    expect(statusMoves(c, { role: 'editor', approveRequired: true })).toEqual([]);
+    expect(statusMoves(c, { role: 'admin', approveRequired: true })).toEqual(['Approved']);
+    expect(statusMoves({ ...c, copy: { hook: '' } }, { role: 'admin', approveRequired: true })).toEqual([]);
+  });
+  it('brand defaults fill only empty audience and CTA', () => {
+    const brand = { audience: 'Founders', cta: 'Book a call' };
+    const c = { id: 'c1', brief: { audience: '', message: 'm' }, copy: { hook: 'h', cta: '  ' } };
+    const out = withBrandDefaults(c, brand);
+    expect(out.brief).toEqual({ audience: 'Founders', message: 'm' });
+    expect(out.copy).toEqual({ hook: 'h', cta: 'Book a call' });
+    expect(c.brief.audience).toBe(''); // pure
+    const kept = withBrandDefaults({ brief: { audience: 'Mine' }, copy: { cta: 'Mine too' } }, brand);
+    expect([kept.brief.audience, kept.copy.cta]).toEqual(['Mine', 'Mine too']);
+    expect(withBrandDefaults({}, {}).copy).toEqual({});
   });
 });

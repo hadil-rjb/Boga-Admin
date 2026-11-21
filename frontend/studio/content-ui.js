@@ -5,7 +5,7 @@
    (content-model columns()), cards you drag between them (canMove() decides; a refusal snaps back with a toast),
    a title search and network chips. Under 768px the CSS turns the columns into a list grouped by status.
    ============================================================ */
-import { STATUSES, SLIDE_TYPES, OBJECTIVES, columns, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves } from './content-model.js';
+import { STATUSES, SLIDE_TYPES, OBJECTIVES, columns, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, withBrandDefaults } from './content-model.js';
 
 export function installContent(ctx) {
   const { S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent, persist, PLATFORMS } = ctx;
@@ -17,6 +17,12 @@ export function installContent(ctx) {
   const initials = (n) => { const w = String(n || '').trim().split(/\s+/).filter(Boolean); return w.length ? (w[0][0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase() : '?'; };
   const netIc = (k) => PLATFORMS[k] ? `<span class="pf" title="${esc(PLATFORMS[k].n)}" style="background:${PLATFORMS[k].c}">${ic('net_' + k, 12)}</span>` : '';
   const goto = (id) => { location.hash = '#/content/' + id; };
+  /** Fills an empty brief audience and CTA from the brand (never overwrites); true when something changed */
+  const fillDefaults = (c) => {
+    const n = withBrandDefaults(c, brand()), changed = n.brief.audience !== (c.brief || {}).audience || n.copy.cta !== (c.copy || {}).cta;
+    if (changed) { c.brief = n.brief; c.copy = n.copy; }
+    return changed;
+  };
   const rerender = () => { const h = location.hash.split('/'); if (h[1] === 'content' && !h[2] && ctx.route) ctx.route(); };
 
   function card(c) {
@@ -82,9 +88,11 @@ export function installContent(ctx) {
   /* ---------- pieces ---------- */
   function statusMenu(c) {
     const moves = statusMoves(c, opts()), now = `<span class="ct-dot" data-s="${esc(c.status)}"></span>${esc(label(c.status))}`;
-    if (!moves.length) return `<span class="chip ct-stat">${now}</span>`;
+    // an Owner reviewing: Approve (a move) or Request changes (a note, then Writing), nothing that skips the note
+    const reviewing = approveOn() && c.status === 'In review' && role() === 'admin';
+    if (!moves.length && !reviewing) return `<span class="chip ct-stat">${now}</span>`;
     return `<div class="dd ct-st"><button type="button" class="ddb" data-act="ddt" aria-haspopup="true" aria-label="Status: ${esc(label(c.status))}. Change status"><span class="grow">${now}</span>${ic('chevD', 16)}</button>
-      <div class="ddm" hidden>${moves.map((s) => `<button type="button" data-act="ctSetStatus" data-to="${esc(s)}">Move to ${esc(label(s))}</button>`).join('')}</div></div>`;
+      <div class="ddm" hidden>${moves.map((s) => `<button type="button" data-act="ctSetStatus" data-to="${esc(s)}">${c.status === 'In review' && s === 'Approved' ? 'Approve' : 'Move to ' + esc(label(s))}</button>`).join('')}${reviewing ? '<button type="button" data-act="ctReqChanges">Request changes</button>' : ''}</div></div>`;
   }
   function sendBtn(c) {
     const r = readyToSend(c, approveOn()), why = role() === 'viewer' ? 'View only' : r.ok ? '' : r.missing;
@@ -174,7 +182,10 @@ export function installContent(ctx) {
   function page(id) {
     const c = find(id);
     if (!c) return `<div class="ct-page"><a class="btn ghost sm" href="#/content">${ic('chevL', 16)}Content</a><div class="empty">${ic('doc', 28)}<p>This content isn’t in ${esc((brand() || {}).name || 'this brand')}. It was deleted, or it belongs to another brand.</p></div></div>`;
-    if (P.id !== id) { flush(); P.id = id; P.open = {}; }
+    if (P.id !== id) {
+      flush(); P.id = id; P.open = {};
+      if (c.status === 'Writing' && role() !== 'viewer' && fillDefaults(c)) saveContent(c); // brand audience and CTA in empty fields
+    }
     const carousel = (c.brief || {}).format === 'carousel';
     return `<div class="ct-page" data-cid="${esc(c.id)}"${locked(c) ? ' data-ct-locked' : ''}>
       <header class="ct-head"><a class="btn ghost sm" href="#/content">${ic('chevL', 16)}Content</a>
@@ -245,6 +256,8 @@ export function installContent(ctx) {
   function setStatus(c, to) {
     flush(); c = find(c.id); if (!c || c.status === to) return;
     const on = approveOn(), m = canMove(c, to, opts()); if (!m.ok) return toast(m.reason);
+    if (!statusMoves(c, opts()).includes(to)) return toast(on && c.status === 'In review' ? 'In review: an Owner approves it or requests changes' : 'You can’t move it there');
+    if (c.status === 'Idea') fillDefaults(c);
     if (to === 'Approved') {
       if (on) c.review = { by: user.name, at: Date.now() };
       else if (c.review && c.review.note) { const { note, ...rest } = c.review; c.review = rest; }
@@ -346,12 +359,19 @@ export function installContent(ctx) {
       const id = g.dataset.ctGrip, go = (x) => { const i = (x.slides || []).findIndex((s) => s.id === id); if (reorder(x, id, i + (e.key === 'ArrowUp' ? -1 : 1))) focusSlide(id, 'grip'); };
       return locked(c) ? unlock(c, () => { const x = find(c.id); x && go(x); }) : go(c);
     }
-    const ds = t.dataset || {}; if (!(ds.ctf || ds.cts === 'title' || ds.cts === 'body') || !editKey(e)) return;
-    const el = t.closest('.ct-page[data-ct-locked]'); if (!el) return;
+    if (!editKey(e) || !askEdit(t)) return;
     e.preventDefault();
+  });
+  /* touch and mouse: pressing a read-only approved field asks too (a press is one attempt; Cancel just closes) */
+  document.addEventListener('pointerdown', (e) => { const t = e.target; if (t && t.readOnly && askEdit(t)) e.preventDefault(); });
+  /** On approved content, a field the user tries to edit opens the "needs approval again" confirm; true when it did */
+  function askEdit(t) {
+    const ds = (t && t.dataset) || {}; if (!(ds.ctf || ds.cts === 'title' || ds.cts === 'body')) return false;
+    const el = t.closest('.ct-page[data-ct-locked]'); if (!el) return false;
     const row = t.closest('[data-ct-slide]'), sel = ds.ctf ? `[data-ctf="${ds.ctf}"]` : `[data-ct-slide="${CSS.escape(row.dataset.ctSlide)}"] [data-cts="${ds.cts}"]`;
     unlock(find(el.dataset.cid), () => { const n = document.querySelector(sel); n && n.focus(); });
-  });
+    return true;
+  }
 
   /* drag a slide by its grip to reorder (native HTML5 drag and drop) */
   const clearIns = () => document.querySelectorAll('.ct-slide.ins-a,.ct-slide.ins-b,.ct-slide.dragging').forEach((x) => x.classList.remove('ins-a', 'ins-b', 'dragging'));
@@ -433,7 +453,7 @@ export function installContent(ctx) {
     if (c.status === 'Idea') {
       const m = canMove(c, 'Writing', { role: role(), approveRequired: approveOn() });
       if (!m.ok) return toast(m.reason);
-      c.status = 'Writing'; saveContent(c);
+      fillDefaults(c); c.status = 'Writing'; saveContent(c);
     }
     goto(c.id);
   };
@@ -467,6 +487,7 @@ export function installContent(ctx) {
     if (!c || c.status === to) return;
     const approve = approveOn(), m = canMove(c, to, { role: role(), approveRequired: approve });
     if (!m.ok) { toast(m.reason); return rerender(); }
+    if (c.status === 'Idea') fillDefaults(c);
     c.status = to;
     if (to === 'Approved' && approve) c.review = { ...(c.review || {}), by: user.name, at: Date.now(), note: '' };
     saveContent(c); rerender();

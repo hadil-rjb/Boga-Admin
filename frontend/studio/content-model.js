@@ -164,7 +164,22 @@ export function slideHint(s) {
   return out.length ? `Long for a 4:5 slide (${out.join(', ')} characters)` : '';
 }
 
-/** The statuses a user may move this content to from where it is (canMove decides) */
-export function statusMoves(c, opts) {
+/**
+ * The statuses a user may move this content to from where it is (canMove decides). With approval on, content in
+ * review is read-only for everyone but Owners, and an Owner either approves it or requests changes (with a note,
+ * not a status move), so the only move offered from In review is Approved, to Owners.
+ */
+export function statusMoves(c, opts = {}) {
+  if (opts.approveRequired && c.status === 'In review') {
+    return opts.role === 'admin' && canMove(c, 'Approved', opts).ok ? ['Approved'] : [];
+  }
   return STATUSES.filter((s) => s !== c.status && canMove(c, s, opts).ok);
+}
+
+/** The content with the brand's audience and call to action in its empty brief audience and CTA (never overwrites) */
+export function withBrandDefaults(c, brand) {
+  const b = brand || {}, brief = { ...(c.brief || {}) }, copy = { ...(c.copy || {}) };
+  if (!str(brief.audience).trim() && str(b.audience).trim()) brief.audience = str(b.audience);
+  if (!str(copy.cta).trim() && str(b.cta).trim()) copy.cta = str(b.cta);
+  return { ...c, brief, copy };
 }
