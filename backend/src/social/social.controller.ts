@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Req } from "@nestjs/common";
 import { Roles } from "../common/roles.decorator";
 import { BrandsService } from "./brands.service";
 import { CreateBrandDto, CreateDesignDto, CreatePostDto, CreateTemplateDto, TemplateVersionDto, UpdateTemplateDto } from "./dto/resource.dto";
@@ -20,8 +20,8 @@ export class SocialWorkspaceController {
 
   /** Incremental sync (what the studio sends while you work) */
   @Roles(...EDIT) @Patch("workspace")
-  sync(@Body() dto: WorkspaceDeltaDto) {
-    return this.ws.applyDelta(dto);
+  sync(@Req() r: any, @Body() dto: WorkspaceDeltaDto) {
+    return this.ws.applyDelta(dto, { role: r.user?.role });
   }
 
   /** Replace everything with a snapshot, e.g. a JSON backup from Social Media Settings → Data */

@@ -4,6 +4,7 @@ import { AnyBulkWriteOperation, Model } from "mongoose";
 import { BrandUpsert, WorkspaceDeltaDto, WorkspaceDto } from "./dto/workspace.dto";
 import { SocialBrand } from "./schemas/brand.schema";
 import { SocialDesign } from "./schemas/design.schema";
+import { SocialContent } from "./schemas/content.schema";
 import { SocialPost } from "./schemas/post.schema";
 import { SocialTemplate } from "./schemas/template.schema";
 import { SocialWorkspace, WORKSPACE_ID } from "./schemas/workspace.schema";
@@ -35,28 +36,31 @@ export class WorkspaceService {
     private readonly notion: NotionService,
     private readonly versions: VersionsService,
     private readonly comments: CommentsService,
+    @InjectModel(SocialContent.name) private readonly contents: Model<SocialContent>,
   ) {}
 
   /** Rebuilds the snapshot the client expects, or null when nothing was saved yet. */
   async get(): Promise<WorkspaceDto | null> {
     const ws = await this.workspaces.findById(WORKSPACE_ID).lean();
-    const [brands, designs, posts, templates] = await Promise.all([
+    const [brands, designs, posts, templates, contents] = await Promise.all([
       this.brands.find().sort({ order: 1 }).lean(),
       this.designs.find().sort({ order: 1 }).lean(),
       this.posts.find().sort({ order: 1 }).lean(),
       this.templates.find().sort({ order: 1 }).lean(),
+      this.contents.find().sort({ order: 1 }).lean(),
     ]);
     if (!brands.length) return null;
 
     const data: WorkspaceDto["data"] = {};
     const kits = brands.map((b) => {
       const { platforms, ideas, articles, extraData, ...kit } = b as Record<string, any>;
-      data[b._id] = { designs: [], posts: [], platforms: platforms || {}, ideas: ideas || [], articles: articles || [], ...(extraData || {}) };
+      data[b._id] = { designs: [], posts: [], contents: [], platforms: platforms || {}, ideas: ideas || [], articles: articles || [], ...(extraData || {}) };
       // Brand templates have their own collection (see BrandsService)
       return { id: b._id, ...strip(kit), templates: templates.filter((t) => t.brandId === b._id).map(strip) };
     });
     designs.forEach((d) => data[d.brandId]?.designs.push(withAt(d)));
     posts.forEach((p) => data[p.brandId]?.posts.push(strip(p)));
+    contents.forEach((c) => data[c.brandId]?.contents?.push(strip(c)));
 
     const active = ws && kits.some((b) => b.id === ws.active) ? ws.active : kits[0].id;
     return { brands: kits, data, active, ...(ws?.set ? { set: ws.set } : {}) };
@@ -65,7 +69,7 @@ export class WorkspaceService {
   private brandDoc({ id, kit, content }: BrandUpsert, order: number) {
     // templates are written through /social/brands/:id/templates only, never by the kit sync
     const { id: _id, templates: _templates, ...fields } = kit;
-    const { designs, posts, platforms = {}, ideas = [], articles = [], ...extraData } = content || {};
+    const { designs, posts, contents, platforms = {}, ideas = [], articles = [], ...extraData } = content || {};
     return { ...fields, _id: String(id), order, platforms, ideas, articles, extraData } as any;
   }
 
@@ -89,6 +93,7 @@ export class WorkspaceService {
       this.brands.deleteMany({ _id: { $nin: brandIds } }),
       this.designs.deleteMany({ brandId: { $nin: brandIds } }),
       this.posts.deleteMany({ brandId: { $nin: brandIds } }),
+      this.contents.deleteMany({ brandId: { $nin: brandIds } }),
       this.templates.deleteMany({ brandId: { $nin: brandIds } }),
       this.conns.removeBrand(gone),
       this.publisher.removeBrand(gone),
@@ -99,6 +104,7 @@ export class WorkspaceService {
       await Promise.all([
         this.syncItems(this.designs, id, d.designs || []),
         this.syncItems(this.posts, id, d.posts || []),
+        this.syncItems(this.contents, id, d.contents || []),
         this.syncItems(this.templates, id, Array.isArray(b.templates) ? b.templates : []),
       ]);
     }
@@ -116,7 +122,7 @@ export class WorkspaceService {
    * client explicitly deleted are removed, so concurrent tabs / API clients don't clobber
    * each other (last write wins per brand, design or post).
    */
-  async applyDelta(dto: WorkspaceDeltaDto) {
+  async applyDelta(dto: WorkspaceDeltaDto, actor: { role?: string } = {}) {
     const del = dto.deleted || {};
     if (del.brands?.length) {
       const ids = del.brands;
@@ -124,6 +130,7 @@ export class WorkspaceService {
         this.brands.deleteMany({ _id: { $in: ids } }),
         this.designs.deleteMany({ brandId: { $in: ids } }),
         this.posts.deleteMany({ brandId: { $in: ids } }),
+        this.contents.deleteMany({ brandId: { $in: ids } }),
         this.templates.deleteMany({ brandId: { $in: ids } }),
         this.conns.removeBrand(ids),
         this.publisher.removeBrand(ids),
@@ -164,11 +171,48 @@ export class WorkspaceService {
     await this.applyItems(this.posts, dto.posts, dto.postOrder, del.posts);
     if (dto.posts?.length || del.posts?.length) this.notion.reconcileSoon(); // Notion Calendar, when it shows every post
 
+    const refused = await this.guardContents(dto.contents, actor);
+    await this.applyItems(this.contents, dto.contents, dto.contentOrder, del.contents);
+
     const $set: Record<string, unknown> = {};
     if (dto.active !== undefined) $set.active = dto.active;
     if (dto.set !== undefined) $set.set = dto.set;
     if (Object.keys($set).length) await this.workspaces.updateOne({ _id: WORKSPACE_ID }, { $set }, { upsert: true });
-    return { ok: true, ...designs };
+    return { ok: true, ...designs, ...(refused.length ? { refused } : {}) };
+  }
+
+  /**
+   * Owner-only approval. Only for brands with `approveContent`: a caller who isn't the Owner ('admin') can't
+   * set Approved (unless it already is) or In design (unless Approved or already In design). The item is still
+   * saved, but keeps its stored status and review (a brand-new item becomes Writing); it's listed in the result.
+   */
+  private async guardContents(upserts: { brandId: string; item: Item }[] | undefined, actor: { role?: string }) {
+    const refused: { brandId: string; id: string }[] = [];
+    if (!upserts?.length || actor.role === "admin") return refused;
+    const guarded = new Set(
+      (await this.brands.find({ _id: { $in: [...new Set(upserts.map((u) => u.brandId))] } }, { approveContent: 1 }).lean<{ _id: string; approveContent?: boolean }[]>())
+        .filter((b) => b.approveContent === true).map((b) => String(b._id)),
+    );
+    const list = upserts.filter((u) => u.item?.id && guarded.has(u.brandId));
+    if (!list.length) return refused;
+    const rows = await this.contents.find({ $or: list.map(({ brandId, item }) => ({ brandId, id: item.id })) }).select("brandId id status review").lean<Record<string, any>[]>();
+    const stored = new Map(rows.map((r) => [`${r.brandId}|${r.id}`, r]));
+    for (const u of list) {
+      const prev = stored.get(`${u.brandId}|${u.item.id}`), was = prev?.status, now = u.item.status;
+      const bad = (now === "Approved" && was !== "Approved") || (now === "In design" && was !== "Approved" && was !== "In design");
+      if (!bad) continue;
+      refused.push({ brandId: u.brandId, id: u.item.id });
+      const item: Item = { ...u.item };
+      if (prev) {
+        item.status = prev.status;
+        if (prev.review === undefined) delete item.review; else item.review = prev.review;
+      } else {
+        item.status = "Writing";
+        delete item.review;
+      }
+      u.item = item;
+    }
+    return refused;
   }
 
   /**
@@ -292,7 +336,7 @@ export class WorkspaceService {
 
   /** Wipes everything; the client seeds the demo workspace again on next load. */
   async reset() {
-    await Promise.all([this.brands.deleteMany({}), this.designs.deleteMany({}), this.posts.deleteMany({}), this.templates.deleteMany({}), this.workspaces.deleteMany({})]);
+    await Promise.all([this.brands.deleteMany({}), this.designs.deleteMany({}), this.posts.deleteMany({}), this.contents.deleteMany({}), this.templates.deleteMany({}), this.workspaces.deleteMany({})]);
     return { ok: true };
   }
 

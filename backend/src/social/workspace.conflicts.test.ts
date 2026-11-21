@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("./schemas/brand.schema", () => ({ SocialBrand: class {} }));
 vi.mock("./schemas/design.schema", () => ({ SocialDesign: class {} }));
 vi.mock("./schemas/post.schema", () => ({ SocialPost: class {} }));
+vi.mock("./schemas/content.schema", () => ({ SocialContent: class {} }));
 vi.mock("./schemas/template.schema", () => ({ SocialTemplate: class {} }));
 vi.mock("./schemas/workspace.schema", () => ({ SocialWorkspace: class {}, WORKSPACE_ID: "default" }));
 vi.mock("./publishing/connections.service", () => ({ ConnectionsService: class {} }));
@@ -53,7 +54,7 @@ function setup() {
   const gone = { removeBrand: async () => {}, removeBrands: async () => {} };
   const svc = new WorkspaceService(
     none as any, designs as any, none as any, none as any, none as any,
-    gone as any, gone as any, { reconcileSoon() {} } as any, { removeFor: async () => {} } as any, { removeFor: async () => {} } as any,
+    gone as any, gone as any, { reconcileSoon() {} } as any, { removeFor: async () => {} } as any, { removeFor: async () => {} } as any, none as any,
   );
   const save = (item: Record<string, any>, extra: Record<string, unknown> = {}) =>
     svc.applyDelta({ designs: [{ brandId: "b", item: { id: "d1", ...item }, ...extra }] } as any) as Promise<{ revs: Record<string, number>; conflicts: any[] }>;

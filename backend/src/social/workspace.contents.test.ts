@@ -1,0 +1,145 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("./schemas/brand.schema", () => ({ SocialBrand: class {} }));
+vi.mock("./schemas/design.schema", () => ({ SocialDesign: class {} }));
+vi.mock("./schemas/post.schema", () => ({ SocialPost: class {} }));
+vi.mock("./schemas/content.schema", () => ({ SocialContent: class {} }));
+vi.mock("./schemas/template.schema", () => ({ SocialTemplate: class {} }));
+vi.mock("./schemas/workspace.schema", () => ({ SocialWorkspace: class {}, WORKSPACE_ID: "default" }));
+vi.mock("./publishing/connections.service", () => ({ ConnectionsService: class {} }));
+vi.mock("./publishing/publisher.service", () => ({ PublisherService: class {} }));
+vi.mock("./notion/notion.service", () => ({ NotionService: class {} }));
+vi.mock("./versions.service", () => ({ VersionsService: class {} }));
+vi.mock("./comments.service", () => ({ CommentsService: class {} }));
+
+import { WorkspaceService } from "./workspace.service";
+
+const matches = (doc: any, f: Record<string, any>): boolean =>
+  Object.entries(f).every(([k, v]) => {
+    if (k === "$or") return v.some((x: any) => matches(doc, x));
+    if (v && typeof v === "object" && "$in" in v) return v.$in.includes(doc[k]);
+    if (v && typeof v === "object" && "$nin" in v) return !v.$nin.includes(doc[k]);
+    return doc[k] === v;
+  });
+
+/** In-memory collection: find/sort/lean, bulkWrite (replaceOne, updateOne $set) and deleteMany */
+function collection(docs: any[] = [], key = "id") {
+  const q = (rows: any[]) => { const o: any = { select: () => o, sort: () => (rows = [...rows].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)), o), lean: async () => structuredClone(rows) }; return o; };
+  const same = (d: any, f: any) => matches(d, f);
+  return {
+    docs,
+    find: (f: any = {}) => q(docs.filter((d) => same(d, f))),
+    bulkWrite: async (ops: any[]) => {
+      for (const op of ops) {
+        if (op.replaceOne) {
+          const { filter, replacement } = op.replaceOne, i = docs.findIndex((d) => same(d, filter));
+          if (i >= 0) docs[i] = structuredClone(replacement); else docs.push(structuredClone(replacement));
+        } else if (op.updateOne) {
+          const d = docs.find((x) => same(x, op.updateOne.filter));
+          if (d) Object.assign(d, op.updateOne.update.$set);
+        }
+      }
+      return {};
+    },
+    deleteMany: async (f: any) => { for (let i = docs.length - 1; i >= 0; i--) if (same(docs[i], f)) docs.splice(i, 1); return {}; },
+    replaceOne: async () => ({ matchedCount: 1 }),
+    updateOne: async () => ({}),
+    findByIdAndUpdate: async () => ({}),
+    findById: () => ({ lean: async () => null }),
+    key,
+  };
+}
+
+function setup(brandRows: any[] = [{ _id: "b1", order: 0, approveContent: true }], contentRows: any[] = []) {
+  const brands = collection(brandRows), contents = collection(contentRows), none = collection([]);
+  const gone = { removeBrand: async () => {}, removeBrands: async () => {} };
+  const svc = new WorkspaceService(
+    brands as any, none as any, none as any, none as any, none as any,
+    gone as any, gone as any, { reconcileSoon() {} } as any, { removeFor: async () => {} } as any, { removeFor: async () => {} } as any,
+    contents as any,
+  );
+  return { svc, brands, contents };
+}
+
+const upsert = (item: Record<string, any>) => ({ contents: [{ brandId: "b1", item }] }) as any;
+
+describe("contents storage", () => {
+  it("get() returns each brand's contents in order", async () => {
+    const { svc } = setup(undefined, [
+      { brandId: "b1", id: "late", order: 1, status: "Idea" },
+      { brandId: "b1", id: "early", order: 0, status: "Idea" },
+      { brandId: "b2", id: "other", order: 0 },
+    ]);
+    const ws = await svc.get();
+    expect(ws!.data.b1.contents.map((c: any) => c.id)).toEqual(["early", "late"]);
+  });
+
+  it("delta saves contents and order, deletes removed ones", async () => {
+    const { svc } = setup();
+    await svc.applyDelta({ contents: [{ brandId: "b1", item: { id: "c1", status: "Writing" } }, { brandId: "b1", item: { id: "c2", status: "Idea" } }], contentOrder: { b1: ["c2", "c1"] } } as any, { role: "editor" });
+    expect((await svc.get())!.data.b1.contents.map((c: any) => c.id)).toEqual(["c2", "c1"]);
+    await svc.applyDelta({ deleted: { contents: [{ brandId: "b1", id: "c2" }] } } as any, { role: "editor" });
+    expect((await svc.get())!.data.b1.contents.map((c: any) => c.id)).toEqual(["c1"]);
+  });
+});
+
+describe("approval guard", () => {
+  const stored = (status: string, review?: any) => [{ brandId: "b1", id: "c1", order: 0, status, ...(review ? { review } : {}) }];
+
+  it("an editor can't approve through the sync", async () => {
+    const { svc } = setup(undefined, stored("In review", { by: "x" }));
+    const r: any = await svc.applyDelta(upsert({ id: "c1", status: "Approved", copy: { hook: "new" }, review: { by: "me" } }), { role: "editor" });
+    expect(r.refused).toEqual([{ brandId: "b1", id: "c1" }]);
+    const c = (await svc.get())!.data.b1.contents[0];
+    expect(c.status).toBe("In review"); expect(c.review).toEqual({ by: "x" }); expect(c.copy.hook).toBe("new");
+  });
+
+  it("an owner can approve", async () => {
+    const { svc } = setup(undefined, stored("In review"));
+    const r: any = await svc.applyDelta(upsert({ id: "c1", status: "Approved" }), { role: "admin" });
+    expect(r.refused).toBeUndefined();
+    expect((await svc.get())!.data.b1.contents[0].status).toBe("Approved");
+  });
+
+  it("an editor can set Approved when the brand doesn't require owner approval", async () => {
+    const { svc } = setup([{ _id: "b1", order: 0, approveContent: false }], stored("In review"));
+    const r: any = await svc.applyDelta(upsert({ id: "c1", status: "Approved" }), { role: "editor" });
+    expect(r.refused).toBeUndefined();
+    expect((await svc.get())!.data.b1.contents[0].status).toBe("Approved");
+  });
+
+  it("no guard when approveContent is absent", async () => {
+    const { svc } = setup([{ _id: "b1", order: 0 }], stored("In review"));
+    await svc.applyDelta(upsert({ id: "c1", status: "Approved" }), { role: "editor" });
+    expect((await svc.get())!.data.b1.contents[0].status).toBe("Approved");
+  });
+
+  it("an editor can't move to In design unless already Approved or In design", async () => {
+    const a = setup(undefined, stored("Writing"));
+    const r: any = await a.svc.applyDelta(upsert({ id: "c1", status: "In design" }), { role: "editor" });
+    expect(r.refused).toEqual([{ brandId: "b1", id: "c1" }]);
+    expect((await a.svc.get())!.data.b1.contents[0].status).toBe("Writing");
+    const b = setup(undefined, stored("Approved"));
+    expect(((await b.svc.applyDelta(upsert({ id: "c1", status: "In design" }), { role: "editor" })) as any).refused).toBeUndefined();
+    expect((await b.svc.get())!.data.b1.contents[0].status).toBe("In design");
+    const c = setup(undefined, stored("In design"));
+    expect(((await c.svc.applyDelta(upsert({ id: "c1", status: "In design", copy: { hook: "x" } }), { role: "editor" })) as any).refused).toBeUndefined();
+  });
+
+  it("a new item with a refused status is saved as Writing", async () => {
+    const { svc } = setup();
+    const r: any = await svc.applyDelta(upsert({ id: "n1", status: "Approved" }), { role: "editor" });
+    expect(r.refused).toEqual([{ brandId: "b1", id: "n1" }]);
+    expect((await svc.get())!.data.b1.contents[0].status).toBe("Writing");
+  });
+});
+
+describe("full replace", () => {
+  it("contents never land in the brand's extraData, and are stored", async () => {
+    const { svc, brands, contents } = setup([]);
+    brands.bulkWrite = async (ops: any[]) => { brands.docs.push(...ops.map((o: any) => o.replaceOne.replacement)); return {}; };
+    await svc.replace({ brands: [{ id: "b1", name: "B" }], data: { b1: { designs: [], posts: [], contents: [{ id: "c1", status: "Idea" }] } }, active: "b1" } as any);
+    expect(brands.docs[0].extraData.contents).toBeUndefined();
+    expect(contents.docs.map((c: any) => c.id)).toEqual(["c1"]);
+  });
+});
