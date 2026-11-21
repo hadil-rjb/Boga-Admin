@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, canInsert } from './content-ai.js';
+
+const c = { brief: { idea: 'i', pf: ['instagram'], format: 'carousel' }, copy: { hook: 'Hook', body: 'B', cta: 'Buy', caption: 'C' },
+  slides: [{ id: 'a', type: 'hook', title: '', body: '', linked: true }, { id: 'b', type: 'cta', title: '', body: 'x', linked: true }] };
+const brand = { name: 'Acme', voice: 'warm', dos: 'd', donts: 'n', lang: 'French', audience: 'devs', cta: 'Join', hashtags: '#a' };
+
+describe('content ai', () => {
+  it('builds the request from content and brand, with linked slides resolved', () => {
+    const r = aiRequest('hooks', c, brand);
+    expect(r).toMatchObject({ action: 'hooks', brand: 'Acme', voice: 'warm', lang: 'French', audience: 'devs', networks: ['instagram'] });
+    expect(r.slides).toEqual([{ type: 'hook', title: 'Hook', body: '' }, { type: 'cta', title: 'Buy', body: 'x' }]);
+    expect(r.field).toBeUndefined();
+    expect(aiRequest('check', {}, {}).lang).toBe('English');
+  });
+  it('field menu: suggest asks for options, the rest improve the typed text', () => {
+    expect(fieldRequest('hook', 'suggest', c, brand).action).toBe('hooks');
+    expect(fieldRequest('caption', 'suggest', c, brand).action).toBe('caption');
+    expect(fieldRequest('body', 'shorter', c, brand)).toMatchObject({ action: 'improve', field: 'body', text: 'B', style: 'shorter' });
+    expect(fieldRequest('nope', 'suggest', c, brand)).toBeNull();
+  });
+  it('cleans untrusted responses', () => {
+    expect(cleanSuggestions({ suggestions: [' a ', '', 3, null] })).toEqual(['a', '3']);
+    expect(cleanSuggestions(null)).toEqual([]);
+    expect(cleanSlides({ slides: [{ type: 'weird', title: 'T', body: '' }, { type: 'stat', title: '', body: '' }, null] })).toEqual([{ type: 'point', title: 'T', body: '', linked: false }]);
+    const i = cleanIssues({ issues: [{ field: 'hook', problem: 'p', fix: 'f' }, { field: 'slides', problem: 'q', fix: 'z' }, { field: 'cta', problem: '' }, { field: 'body', problem: 'r', fix: '' }] });
+    expect(i.map((x) => x.fixable)).toEqual([true, false, false]);
+  });
+  it('use replaces, insert appends on a new line', () => {
+    expect(applyText('old', 'new', 'use')).toBe('new');
+    expect(applyText('old  \n', 'new', 'insert')).toBe('old\nnew');
+    expect(applyText('  ', 'new', 'insert')).toBe('new');
+    expect(canInsert('body') && canInsert('caption') && !canInsert('hook')).toBe(true);
+  });
+  it('points a missing key to Settings', () => {
+    expect(aiError(new Error('No API key configured'))).toMatch(/Settings → AI/);
+    expect(aiError(new Error('The AI answer could not be read — try again'))).toMatch(/could not be read/);
+  });
+});

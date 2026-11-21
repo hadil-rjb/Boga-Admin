@@ -5,6 +5,7 @@
    (content-model columns()), cards you drag between them (canMove() decides; a refusal snaps back with a toast),
    a title search and network chips. Under 768px the CSS turns the columns into a list grouped by status.
    ============================================================ */
+import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError } from './content-ai.js';
 import { STATUSES, SLIDE_TYPES, OBJECTIVES, columns, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, withBrandDefaults } from './content-model.js';
 
 export function installContent(ctx) {
@@ -432,6 +433,113 @@ export function installContent(ctx) {
       apply(c); return true;
     },
   };
+
+
+  /* ============================================================
+     AI rail: suggestions, never overwrites. Every result is a card with Use / Insert / Dismiss; Use keeps the previous
+     value for one Undo in the toast. Slides come as a preview (Use all / Add); Check lists issues with a Fix button.
+     All writes go through ctx.ct.setField / setSlides, so the approved lock, autosave and "needs approval again" apply.
+     ============================================================ */
+  const R = { cid: null, cards: [], slides: null, issues: null, busy: new Set(), n: 0, menu: null };
+  const RAIL = [['hooks', 'Suggest 5 hooks', 'Suggesting…'], ['body', 'Draft the body', 'Drafting…'], ['slides', 'Plan the slides', 'Planning…'], ['caption', 'Write the caption', 'Writing…'], ['check', 'Check against brand voice', 'Checking…']];
+  const railOn = (c) => !!c && canEdit(c);
+  const aiToast = (msg, undo) => {
+    document.querySelectorAll('.toast.tu').forEach((x) => x.remove());
+    const t = document.createElement('div'); t.className = 'toast tu'; t.innerHTML = ic('check', 16) + '<span>' + esc(msg) + '</span>' + (undo ? '<button type="button">Undo</button>' : ''); document.body.append(t);
+    const x = setTimeout(() => t.remove(), 6000); undo && t.querySelector('button').addEventListener('click', () => { clearTimeout(x); t.remove(); undo(); });
+  };
+  const cardsOf = (field) => R.cards.filter((k) => k.field === field);
+  function railHTML(c) {
+    const carousel = (c.brief || {}).format === 'carousel';
+    const btns = RAIL.filter(([k]) => k !== 'slides' || carousel).map(([k, l, w]) => {
+      const on = R.busy.has(k);
+      return `<button type="button" class="btn secondary sm ct-aib" data-act="ctAi" data-k="${k}" ${R.busy.size ? 'disabled' : ''} ${on ? 'aria-busy="true"' : ''}>${on ? `<i class="spin"></i>${w}` : `${ic('wand', 14)}${l}`}</button>`;
+    }).join('');
+    const cards = R.cards.map((k) => `<div class="ct-sug" data-ct-sug="${k.id}"><span class="xs-t muted ct-sugf">${esc(AI_FIELD_LABEL[k.field] || k.field)}</span><p class="ct-pre">${esc(k.text)}</p>
+      <div class="ct-sugb"><button type="button" class="btn secondary sm" data-act="ctAiUse" data-i="${k.id}">Use</button>${canInsert(k.field) ? `<button type="button" class="btn ghost sm" data-act="ctAiIns" data-i="${k.id}">Insert</button>` : ''}<button type="button" class="btn ghost sm" data-act="ctAiDis" data-i="${k.id}">Dismiss</button></div></div>`).join('');
+    const sl = R.slides ? `<div class="ct-sug" data-ct-sugs><span class="xs-t muted ct-sugf">Slides</span><ol class="ct-sugl">${R.slides.map((s, i) => `<li><b>${esc(s.title || '(no title)')}</b>${s.body ? `<span class="xs-t muted">${esc(s.body)}</span>` : ''}<button type="button" class="btn ghost sm" data-act="ctAiAdd" data-i="${i}">Add</button></li>`).join('')}</ol>
+      <div class="ct-sugb"><button type="button" class="btn secondary sm" data-act="ctAiAll">Use all</button><button type="button" class="btn ghost sm" data-act="ctAiSlDis">Dismiss</button></div></div>` : '';
+    const is = R.issues ? `<div class="ct-sug" data-ct-iss><span class="xs-t muted ct-sugf">Brand voice check</span>${R.issues.length ? R.issues.map((x, i) => `<div class="ct-iss"><b>${esc(AI_FIELD_LABEL[x.field] || x.field)}</b><p>${esc(x.problem)}</p>${x.fixable ? `<p class="xs-t muted">${esc(x.fix)}</p><button type="button" class="btn secondary sm" data-act="ctAiFix" data-i="${i}">Fix</button>` : ''}</div>`).join('') : '<p>Nothing to fix. This reads in your brand voice.</p>'}
+      <div class="ct-sugb"><button type="button" class="btn ghost sm" data-act="ctAiIsDis">Dismiss</button></div></div>` : '';
+    return `<div class="card ct-ai"><b class="ct-aih">${ic('wand', 16)}AI suggestions</b><p class="xs-t muted">Nothing changes until you press Use.</p><div class="ct-aibs">${btns}</div>${cards}${sl}${is}</div>`;
+  }
+  /** Fills the rail and the fields' ✦ slots; runs after every render of the page */
+  function railPaint() {
+    const el = pageEl(), c = el && find(el.dataset.cid); if (!el || !c) return;
+    if (R.cid !== c.id) Object.assign(R, { cid: c.id, cards: [], slides: null, issues: null, busy: new Set(), menu: null });
+    const rail = el.querySelector('[data-ct-rail]'); if (rail) rail.innerHTML = railOn(c) ? railHTML(c) : '';
+    el.querySelectorAll('[data-ct-fx]').forEach((x) => {
+      const f = x.dataset.ctFx.replace('copy.', '');
+      if (!railOn(c) || !AI_FIELDS[f]) { x.innerHTML = ''; return; }
+      const open = R.menu === f;
+      x.innerHTML = `<button type="button" class="btn ghost sm ct-fxb" data-act="ctAiFx" data-f="${f}" aria-haspopup="true" aria-expanded="${open}" aria-label="AI for ${esc(AI_FIELD_LABEL[f])}" ${R.busy.size ? 'disabled' : ''}>${R.busy.has('f:' + f) ? '<i class="spin"></i>' : ic('wand', 14)}</button>`
+        + (open ? `<span class="ct-fxm card" role="menu">${FIELD_STYLES.map(([k, l]) => `<button type="button" role="menuitem" data-act="ctAiFld" data-f="${f}" data-k="${k}">${l}</button>`).join('')}</span>` : '');
+    });
+  }
+  const railRefresh = () => { if (pageEl()) railPaint(); };
+  ctx.ct.onMount(railPaint);
+
+  /** Runs one request; the result is kept only if the same content is still open */
+  async function ask(key, body, got) {
+    const c = ctx.ct.current(); if (!c || !railOn(c) || R.busy.size) return;
+    const cid = c.id; R.busy.add(key); R.menu = null; railRefresh();
+    try {
+      const r = await api('/ai/social-content', { method: 'POST', body });
+      if (R.cid !== cid) return;
+      R.busy.delete(key); got(r, cid);
+    } catch (e) { toast(aiError(e)); }
+    finally { R.busy.delete(key); if (R.cid === cid) railRefresh(); }
+  }
+  ACT.ctAi = (a) => {
+    const c = ctx.ct.current(), k = a.dataset.k; if (!c) return;
+    if (k === 'slides') return ask('slides', aiRequest('slides', c, brand()), (r) => { const L = cleanSlides(r); R.slides = L; if (!L.length) toast('The AI returned no slides. Try again.'); });
+    if (k === 'check') return ask('check', aiRequest('check', c, brand()), (r) => { R.issues = cleanIssues(r); });
+    const field = k === 'hooks' ? 'hook' : k;
+    ask(k, aiRequest(k, c, brand()), (r) => { const L = cleanSuggestions(r); if (!L.length) return toast('The AI returned nothing. Try again.'); R.cards = R.cards.filter((x) => x.field !== field).concat(L.map((text) => ({ id: 'k' + (++R.n), field, text }))); });
+  };
+  ACT.ctAiFx = (a) => { R.menu = R.menu === a.dataset.f ? null : a.dataset.f; railRefresh(); };
+  ACT.ctAiFld = (a) => {
+    const c = ctx.ct.current(), field = a.dataset.f, mode = a.dataset.k, body = c && fieldRequest(field, mode, c, brand()); if (!body) return;
+    if (mode !== 'suggest' && !String(body.text || '').trim()) { R.menu = null; railRefresh(); return toast('Write something first, then I can improve it.'); }
+    ask('f:' + field, body, (r) => { const L = cleanSuggestions(r); if (!L.length) return toast('The AI returned nothing. Try again.'); R.cards = R.cards.filter((x) => x.field !== field).concat(L.map((text) => ({ id: 'k' + (++R.n), field, text }))); });
+  };
+  /** Writes a field through ctx.ct.setField (lock, autosave, approval prompt) and offers one Undo */
+  function put(field, text, msg, done) {
+    const path = AI_FIELDS[field], prev = ctx.ct.get(path), cid = R.cid;
+    return ctx.ct.setField(path, text, () => { done && done(); aiToast(msg, () => { const c = ctx.ct.current(); if (c && c.id === cid) ctx.ct.setField(path, prev); }); });
+  }
+  const cardOf = (a) => R.cards.find((x) => x.id === a.dataset.i);
+  const drop = (id) => { R.cards = R.cards.filter((x) => x.id !== id); railRefresh(); };
+  ACT.ctAiUse = (a) => { const k = cardOf(a); k && put(k.field, k.text, `${AI_FIELD_LABEL[k.field]} replaced`, () => drop(k.id)); };
+  ACT.ctAiIns = (a) => { const k = cardOf(a); k && canInsert(k.field) && put(k.field, applyText(ctx.ct.get(AI_FIELDS[k.field]), k.text, 'insert'), `Added to the ${AI_FIELD_LABEL[k.field].toLowerCase()}`, () => drop(k.id)); };
+  ACT.ctAiDis = (a) => drop(a.dataset.i);
+  ACT.ctAiSlDis = () => { R.slides = null; railRefresh(); };
+  ACT.ctAiIsDis = () => { R.issues = null; railRefresh(); };
+  const slidesNow = () => { const c = ctx.ct.current(); return c ? c.slides || [] : []; };
+  const useSlides = (list, msg, done) => {
+    const prev = slidesNow().map((s) => ({ ...s })), cid = R.cid;
+    return ctx.ct.setSlides(list, () => { done && done(); aiToast(msg, () => { const c = ctx.ct.current(); if (c && c.id === cid) ctx.ct.setSlides(prev); }); });
+  };
+  ACT.ctAiAll = () => {
+    if (!R.slides) return;
+    const n = slidesNow().length, go = () => { const k = R.slides.length; useSlides(R.slides, `${k} slides replaced`, () => { R.slides = null; railRefresh(); }); };
+    if (!n) return go();
+    modal(`<div class="mh"><h2>Replace your ${n} slide${n > 1 ? 's' : ''}?</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
+      <div class="mb"><p class="sm-t">The suggested slides replace the ones you have. You can undo it right after.</p></div>
+      <div class="mf"><button class="btn secondary" data-close>Cancel</button><button class="btn primary" id="ctAiRep">Replace</button></div>`,
+      { onMount: (bg, close) => bg.querySelector('#ctAiRep').addEventListener('click', () => { close(); go(); }) });
+  };
+  ACT.ctAiAdd = (a) => {
+    const s = R.slides && R.slides[+a.dataset.i]; if (!s) return;
+    const cur = slidesNow().map((x) => ({ ...x })), last = cur[cur.length - 1], at = last && last.type === 'cta' && last.linked ? cur.length - 1 : cur.length;
+    cur.splice(at, 0, { ...s, linked: false });
+    const i = +a.dataset.i; useSlides(cur, 'Slide added', () => { R.slides = R.slides && R.slides.filter((_, j) => j !== i); railRefresh(); });
+  };
+  ACT.ctAiFix = (a) => {
+    const x = R.issues && R.issues[+a.dataset.i]; if (!x || !x.fixable) return;
+    put(x.field, x.fix, `${AI_FIELD_LABEL[x.field]} fixed`, () => { R.issues = R.issues && R.issues.filter((y) => y !== x); railRefresh(); });
+  };
+  document.addEventListener('click', (e) => { if (R.menu && !(e.target.closest && e.target.closest('.ct-fx'))) { R.menu = null; railRefresh(); } });
 
   PAGES.content = {
     t: 'Content', s: 'Plan and write posts before you design them',

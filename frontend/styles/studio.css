@@ -4390,3 +4390,16 @@ textarea.ds-sum{min-height:84px;max-width:none}
   .ct-col{min-height:0;width:100%;box-sizing:border-box;flex:none}
   .ct-bar .lib-q{width:100%}
 }
+/* Content AI rail: suggestion cards (Use / Insert / Dismiss), slide preview, brand-voice issues */
+.ct-ai{display:flex;flex-direction:column;gap:10px;padding:14px}
+.ct-aih{display:flex;align-items:center;gap:8px;font:600 15px var(--jak);color:var(--text-1)}
+.ct-aibs{display:flex;flex-direction:column;gap:6px}.ct-aib{justify-content:flex-start;width:100%}
+.ct-sug{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--border,rgba(128,128,128,.25));border-radius:10px;background:var(--pill)}
+.ct-sug p{margin:0;font-size:13px;color:var(--text-1)}.ct-sugf{text-transform:uppercase;letter-spacing:.04em}
+.ct-sugb{display:flex;gap:6px;flex-wrap:wrap}
+.ct-sugl{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.ct-sugl li{display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-items:center;font-size:13px}.ct-sugl li .xs-t{grid-column:1}.ct-sugl li .btn{grid-column:2;grid-row:1 / span 2}
+.ct-iss{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.ct-fl .ct-fx{position:relative;margin-left:auto}.ct-fxb{padding:0 6px}
+.ct-fxm{position:absolute;right:0;top:100%;z-index:20;display:flex;flex-direction:column;min-width:170px;padding:4px}
+.ct-fxm button{text-align:left;padding:8px 10px;border-radius:8px;font-size:13px;background:none;border:0;color:var(--text-1);cursor:pointer}.ct-fxm button:hover,.ct-fxm button:focus-visible{background:var(--pill)}
