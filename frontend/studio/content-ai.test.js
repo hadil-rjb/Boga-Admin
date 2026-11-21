@@ -32,6 +32,20 @@ describe('content ai', () => {
     expect(applyText('  ', 'new', 'insert')).toBe('new');
     expect(canInsert('body') && canInsert('caption') && !canInsert('hook')).toBe(true);
   });
+  it('prototype keys are never fixable', () => {
+    const i = cleanIssues({ issues: [{ field: 'constructor', problem: 'p', fix: 'f' }, { field: 'toString', problem: 'p', fix: 'f' }] });
+    expect(i.map((x) => x.fixable)).toEqual([false, false]);
+    expect(fieldRequest('constructor', 'suggest', c, brand)).toBeNull();
+  });
+  it('clips to the server limits and falls back to Brand', () => {
+    const long = 'x'.repeat(5000);
+    const r = aiRequest('improve', { brief: { idea: long, pf: ['ig', 'bogus'] }, copy: { caption: long }, slides: Array.from({ length: 40 }, () => ({ type: 'point', title: long, body: long })) },
+      { name: '', voice: long, dos: long, donts: long, lang: long, audience: long, cta: long, hashtags: long }, { text: long });
+    expect(r.brand).toBe('Brand');
+    expect([r.voice.length, r.dos.length, r.donts.length, r.lang.length, r.audience.length, r.cta.length, r.hashtags.length]).toEqual([2000, 1000, 1000, 40, 300, 200, 400]);
+    expect(r.text.length).toBe(2200); expect(r.copy.caption.length).toBe(2200);
+    expect(r.networks).toEqual(['ig']); expect(r.slides.length).toBe(30);
+  });
   it('points a missing key to Settings', () => {
     expect(aiError(new Error('No API key configured'))).toMatch(/Settings → AI/);
     expect(aiError(new Error('The AI answer could not be read — try again'))).toMatch(/could not be read/);

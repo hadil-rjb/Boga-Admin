@@ -6,6 +6,8 @@
 import { carouselSlides, SLIDE_TYPES } from './content-model.js';
 
 const str = (v) => (v == null ? '' : String(v));
+const clip = (v, n) => str(v).slice(0, n);
+const NETS = ['ig', 'li', 'x', 'fb', 'tt', 'tg', 'yt'];
 
 /** Field label (rail and menu) -> content path; the server names fields hook/body/cta/caption/slides */
 export const AI_FIELDS = { hook: 'copy.hook', body: 'copy.body', cta: 'copy.cta', caption: 'copy.caption' };
@@ -20,22 +22,23 @@ export function aiRequest(action, content, brand = {}, extra = {}) {
   const c = content || {}, b = brand || {};
   const body = {
     action,
-    brand: str(b.name), voice: str(b.voice), dos: str(b.dos), donts: str(b.donts),
-    lang: str(b.lang) || 'English', audience: str(b.audience), cta: str(b.cta), hashtags: str(b.hashtags),
-    networks: ((c.brief || {}).pf || []).slice(),
-    brief: { ...(c.brief || {}) },
-    copy: { ...(c.copy || {}) },
-    slides: carouselSlides(c).map((s) => ({ type: s.type, title: str(s.title), body: str(s.body) })),
+    // clipped to the server's SocialContentDto limits so long content never fails validation
+    brand: clip(b.name, 120).trim() || 'Brand', voice: clip(b.voice, 2000), dos: clip(b.dos, 1000), donts: clip(b.donts, 1000),
+    lang: clip(b.lang, 40) || 'English', audience: clip(b.audience, 300), cta: clip(b.cta, 200), hashtags: clip(b.hashtags, 400),
+    networks: ((c.brief || {}).pf || []).filter((k) => NETS.includes(k)).slice(0, 7),
+    brief: Object.fromEntries(['idea', 'objective', 'audience', 'message', 'format'].map((k) => [k, clip((c.brief || {})[k], 2000)])),
+    copy: Object.fromEntries(['hook', 'body', 'cta', 'caption'].map((k) => [k, clip((c.copy || {})[k], 2200)])),
+    slides: carouselSlides(c).slice(0, 30).map((s) => ({ type: str(s.type), title: clip(s.title, 300), body: clip(s.body, 1000) })),
   };
   if (extra.field) body.field = extra.field;
-  if (extra.text != null) body.text = str(extra.text);
+  if (extra.text != null) body.text = clip(extra.text, 2200);
   if (extra.style) body.style = extra.style;
   return body;
 }
 
 /** The field menu choice as a request: Suggest asks for options for that field, the rest improve the typed text */
 export function fieldRequest(field, mode, content, brand) {
-  const path = AI_FIELDS[field]; if (!path) return null;
+  const path = Object.hasOwn(AI_FIELDS, field) ? AI_FIELDS[field] : null; if (!path) return null;
   const text = path.split('.').reduce((x, k) => (x == null ? x : x[k]), content) || '';
   if (mode === 'suggest') return aiRequest(field === 'hook' ? 'hooks' : field, content, brand);
   return aiRequest('improve', content, brand, { field, text, style: mode });
@@ -57,7 +60,7 @@ export function cleanSlides(r) {
 export function cleanIssues(r) {
   return ((r && r.issues) || []).filter((i) => i && typeof i === 'object' && str(i.problem).trim()).map((i) => {
     const field = str(i.field), fix = str(i.fix).trim();
-    return { field, problem: str(i.problem).trim(), fix, fixable: !!AI_FIELDS[field] && !!fix };
+    return { field, problem: str(i.problem).trim(), fix, fixable: Object.hasOwn(AI_FIELDS, field) && !!fix };
   });
 }
 

@@ -9,7 +9,7 @@ import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldReq
 import { STATUSES, SLIDE_TYPES, OBJECTIVES, columns, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, withBrandDefaults } from './content-model.js';
 
 export function installContent(ctx) {
-  const { S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent, persist, PLATFORMS } = ctx;
+  const { S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent, persist, PLATFORMS, api } = ctx;
   const B = { q: '', pf: new Set() }; // board filters
   const approveOn = () => !!(brand() || {}).approveContent;
   const role = () => (persist.readOnly ? 'viewer' : user.role);
@@ -486,9 +486,9 @@ export function installContent(ctx) {
     try {
       const r = await api('/ai/social-content', { method: 'POST', body });
       if (R.cid !== cid) return;
-      R.busy.delete(key); got(r, cid);
+      got(r, cid);
     } catch (e) { toast(aiError(e)); }
-    finally { R.busy.delete(key); if (R.cid === cid) railRefresh(); }
+    finally { if (R.cid === cid) { R.busy.delete(key); railRefresh(); } }
   }
   ACT.ctAi = (a) => {
     const c = ctx.ct.current(), k = a.dataset.k; if (!c) return;
