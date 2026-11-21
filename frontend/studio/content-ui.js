@@ -5,7 +5,7 @@
    ============================================================ */
 import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError } from './content-ai.js';
 import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './content-fill.js';
-import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate } from './content-model.js';
+import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
 
 export function installContent(ctx) {
   const { S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages } = ctx;
@@ -63,7 +63,7 @@ export function installContent(ctx) {
     let cells = [...Array(42)].map((_, i) => addD(s, i)); if (cells[35].getMonth() !== f.getMonth()) cells = cells.slice(0, 35);
     return `<div class="cal mcal">${calBar(fmt(f, { month: 'long', year: 'numeric' }), inMonth(all, iso(f).slice(0, 7)).length, 'month')}<div class="mc-head">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<span>${x}</span>`).join('')}</div><div class="mc-grid" style="--rows:${cells.length / 7}">${cells.map((d) => {
       const k = iso(d), cs = onDay(all, k), empty = !cs.length && canPlan();
-      return `<div class="day mcd ${d.getMonth() !== f.getMonth() ? 'other' : ''} ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}"${empty ? ` data-act="ctNew" data-date="${k}" aria-label="New content on ${dlabel(k)}"` : ''}><div class="mcd-h"><b>${d.getDate()}</b>${cs.length ? `<small>${cs.length}</small>` : ''}${addBtn(k)}</div>${cs.slice(0, cs.length > 3 ? 2 : 3).map(tile).join('')}${cs.length > 3 ? `<button class="more7" data-act="ctDay" data-date="${k}">+${cs.length - 2} more</button>` : ''}</div>`;
+      return `<div class="day mcd ${d.getMonth() !== f.getMonth() ? 'other' : ''} ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}"${empty ? ` data-act="ctNew" data-date="${k}" role="button" tabindex="0" aria-label="New content on ${dlabel(k)}"` : ''}><div class="mcd-h"><b>${d.getDate()}</b>${cs.length ? `<small>${cs.length}</small>` : ''}${addBtn(k)}</div>${cs.slice(0, cs.length > 3 ? 2 : 3).map(tile).join('')}${cs.length > 3 ? `<button class="more7" data-act="ctDay" data-date="${k}">+${cs.length - 2} more</button>` : ''}</div>`;
     }).join('')}</div></div>`;
   }
   function weekView() {
@@ -79,14 +79,14 @@ export function installContent(ctx) {
     };
     const strip = narrow() ? `<div class="cal-strip" role="tablist">${all.map((d) => { const k = iso(d), n = onDay(cs, k).length; return `<button role="tab" aria-selected="${k === C.focus}" class="${k === C.focus ? 'on' : ''} ${k === today ? 'today' : ''}" data-act="ctFocus" data-date="${k}"><small>${fmt(d, { weekday: 'short' })}</small><b>${d.getDate()}</b>${n ? '<i></i>' : ''}</button>`; }).join('')}</div>` : '';
     const title = all[0].getMonth() === all[6].getMonth() ? fmt(all[0], { month: 'long', year: 'numeric' }) : `${fmt(all[0], { month: 'short' })} – ${fmt(all[6], { month: 'short', year: 'numeric' })}`;
-    const n = cs.filter((c) => c.date && c.date >= iso(all[0]) && c.date <= iso(all[6])).length;
+    const n = cs.filter((c) => validDate(c.date) && c.date >= iso(all[0]) && c.date <= iso(all[6])).length;
     return `<div class="cal ${narrow() ? 'one' : ''}">${calBar(title, n, 'week')}${strip}<div class="week w7 ct-week" style="--days:${days.length}">${days.map(col).join('')}</div></div>`;
   }
   function listView() {
     const cs = shown(), today = iso(new Date()), tomorrow = iso(addD(new Date(), 1));
     if (!cs.length) return `<div class="empty7">${ic('cal', 28)}<b>${list().length ? 'No content matches these filters' : 'No content yet'}</b><p class="sm-t">${list().length ? 'Clear a filter or plan something new.' : 'Plan a post: write it here, then send it to Studio.'}</p>${canPlan() ? `<button class="btn primary sm" data-act="ctNew">${ic('plus', 16)}New content</button>` : ''}</div>`;
-    const dated = cs.filter((c) => c.date).sort((a, b) => a.date.localeCompare(b.date) || STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || String(a.title || '').localeCompare(String(b.title || '')));
-    const row = (c) => `<div class="l7r ct-l7r" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}"><span class="tt"><i class="pdot" style="--c:${stColor(c.status)}"></i></span><div class="thumbbox ct-ib">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 18)}</div><div style="min-width:0"><p>${esc(c.title || 'Untitled content')}</p><small>${esc(fmtOf(c))}${badges(c) ? ' ' + badges(c) : ''}</small></div><span class="pfs">${nets(c).map(netIc).join('')}</span><span class="chip ct-stat"><span class="ct-dot" style="background:${stColor(c.status)}"></span>${esc(label(c.status))}</span><span class="ra"></span></div>`;
+    const dated = cs.filter((c) => validDate(c.date)).sort((a, b) => a.date.localeCompare(b.date) || STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || String(a.title || '').localeCompare(String(b.title || '')));
+    const row = (c) => `<div class="l7r ct-l7r" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}"><span class="tt"><i class="pdot" style="--c:${stColor(c.status)}"></i></span><div class="thumbbox ct-ib">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 18)}</div><div style="min-width:0"><p>${esc(c.title || 'Untitled content')}</p><small>${esc(fmtOf(c))}${badges(c) ? ' ' + badges(c) : ''}</small></div><span class="pfs">${nets(c).map(netIc).join('')}</span><span class="chip ct-stat"><span class="ct-dot" style="background:${stColor(c.status)}"></span>${esc(label(c.status))}</span></div>`;
     let last = '', out = '';
     dated.forEach((c) => {
       if (c.date !== last) { last = c.date; out += `<div class="l7d">${fmt(dparse(c.date), { weekday: 'long', day: 'numeric', month: 'long', year: c.date.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric' })}${c.date === today ? '<small>Today</small>' : c.date === tomorrow ? '<small>Tomorrow</small>' : ''}</div>`; }
@@ -178,11 +178,11 @@ export function installContent(ctx) {
   /** The planned date: planning metadata, so approved content keeps its approval (only viewers and In review lock it) */
   function dateField(c) {
     const d = canEdit(c) ? '' : 'disabled';
-    return `<span class="ct-date"><label for="ctDate">Planned</label><input type="date" class="inp" id="ctDate" data-ct-date value="${esc(c.date || '')}" aria-label="Planned date" ${d}>${c.date && !d ? `<button type="button" class="btn ghost icon sm" data-act="ctDateClear" title="Clear the date" aria-label="Clear the planned date">${ic('x', 14)}</button>` : ''}</span>`;
+    return `<span class="ct-date"><label for="ctDate">Planned</label><input type="date" class="inp" id="ctDate" data-ct-date value="${validDate(c.date) ? esc(c.date) : ''}" aria-label="Planned date" ${d}>${validDate(c.date) && !d ? `<button type="button" class="btn ghost icon sm" data-act="ctDateClear" title="Clear the date" aria-label="Clear the planned date">${ic('x', 14)}</button>` : ''}</span>`;
   }
   function setDate(c, v) {
     if (!c || !canEdit(c)) { paint(); return toast(role() === 'viewer' ? 'View only' : 'In review: only an Owner can change it now'); }
-    flush(); c = find(c.id); if (!c || (c.date || '') === (v || '')) return;
+    flush(); c = find(c.id); if (!c || (validDate(c.date) ? c.date : '') === (v || '')) return;
     let n; try { n = planDate(c, v || null); } catch (err) { paint(); return toast('Pick a valid date'); }
     saveContent(n); setSaved('Saved'); paint();
   }
@@ -799,9 +799,11 @@ export function installContent(ctx) {
     C.q = e.target.value; const p = e.target.selectionStart; rerender();
     const n = document.getElementById('ctQ'); if (n) { n.focus(); n.setSelectionRange(p, p); }
   });
-  document.addEventListener('keydown', (e) => { // Enter or Space on a focused card opens it
-    const c = e.target.closest && e.target.closest('[data-act="ctOpen"][data-cid]');
-    if (c && e.target === c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); goto(c.dataset.cid); }
+  document.addEventListener('keydown', (e) => { // Enter or Space on a focused card opens it; on an empty month day, plans new content there
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const t = e.target; if (!t || !t.matches) return;
+    if (t.matches('[data-act="ctOpen"][data-cid]')) { e.preventDefault(); goto(t.dataset.cid); }
+    else if (t.matches('[data-act="ctNew"][data-ctday][role="button"]')) { e.preventDefault(); ACT.ctNew(t); }
   });
 
   /* drag a card onto a day to plan it, or onto the Unplanned panel to clear its date (the status never changes here).
@@ -823,7 +825,7 @@ export function installContent(ctx) {
     e.preventDefault(); e.stopImmediatePropagation();
     if (!canPlan()) return toast('View only');
     const c = find(e.dataTransfer.getData('text/content')); if (!c) return;
-    const to = t.dataset.ctday || null; if ((c.date || null) === to) return;
+    const to = t.dataset.ctday || null; if ((validDate(c.date) ? c.date : null) === to) return;
     let n; try { n = planDate(c, to); } catch (err) { return toast('That day can’t be used'); }
     saveContent(n); rerender();
     toast(to ? 'Planned for ' + dlabel(to) : 'Date cleared');

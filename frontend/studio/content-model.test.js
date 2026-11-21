@@ -139,6 +139,13 @@ describe('content calendar helpers', () => {
   it('unplanned is the content with no date', () => {
     expect(unplanned(L).map((c) => c.id)).toEqual(['e', 'f']);
   });
+  it('an invalid or non-string date counts as unplanned, never on a day or in a month', () => {
+    const bad = [{ id: 'n', status: 'Idea', date: 20261121 }, { id: 'o', status: 'Idea', date: { y: 2026 } }, { id: 'p', status: 'Idea', date: '2026-13-01' }, { id: 'q', status: 'Idea', date: '2026-11' }];
+    expect(unplanned(bad).map((c) => c.id)).toEqual(['n', 'o', 'p', 'q']);
+    expect(inMonth(bad, '2026-11')).toEqual([]);
+    expect(inMonth(bad, '2026-13')).toEqual([]);
+    expect(onDay([...bad, { id: 'r', status: 'Idea', date: '2026-11-21' }], '2026-11-21').map((c) => c.id)).toEqual(['r']);
+  });
   it('inMonth keeps the month', () => {
     expect(inMonth(L, '2026-11').map((c) => c.id)).toEqual(['a', 'b', 'c']);
     expect(inMonth(L, '2026-12').map((c) => c.id)).toEqual(['d']);

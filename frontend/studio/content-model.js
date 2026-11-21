@@ -1,9 +1,10 @@
 /* ============================================================
-   Studio Content: the model behind the Content board and page, with no DOM.
+   Studio Content: the model behind the Content calendar and the content page, with no DOM.
    A Content is one piece of writing (brief, copy, carousel slides) that moves Idea → Writing → (In review →)
    Approved → In design and is then sent to a design. It may carry a planned date (c.date, 'YYYY-MM-DD') for the
-   Content calendar (onDay, unplanned, inMonth, matches, planDate). canMove() and readyToSend() give the status rules (Owners approve, viewers read only), carouselSlides() the slide texts with the first and last
-   slide following hook and CTA until edited, and migrateIdeas()/ideasFrom() keep the old idea list and contents
+   calendar: onDay, unplanned, inMonth, matches and planDate (an invalid date counts as unplanned). canMove(),
+   statusMoves() and readyToSend() give the status rules (Owners approve, viewers read only), carouselSlides() the
+   slide texts with the first and last slide following hook and CTA until edited, and migrateIdeas()/ideasFrom() keep the old idea list and contents
    in step (contents are the source of truth). Pure, unit-tested (content-model.test.js).
    ============================================================ */
 
@@ -187,17 +188,17 @@ const byStatusTitle = (a, b) => rank(a.status) - rank(b.status) || str(a.title).
 
 /** The content planned on a day ('YYYY-MM-DD'), sorted by status order then title */
 export function onDay(contents, key) {
-  return (contents || []).filter((c) => c && c.date === key).sort(byStatusTitle);
+  return (contents || []).filter((c) => c && validDate(c.date) && c.date === key).sort(byStatusTitle);
 }
 
-/** The content with no planned date */
+/** The content with no planned date (a missing or invalid date counts as none) */
 export function unplanned(contents) {
-  return (contents || []).filter((c) => c && !c.date);
+  return (contents || []).filter((c) => c && !validDate(c.date));
 }
 
 /** The content planned in a month ('YYYY-MM') */
 export function inMonth(contents, ym) {
-  return (contents || []).filter((c) => c && typeof c.date === 'string' && c.date.slice(0, 7) === ym);
+  return (contents || []).filter((c) => c && validDate(c.date) && c.date.slice(0, 7) === ym);
 }
 
 /** Whether content passes the search (title, idea, hook) and the status filter (empty or missing = all) */
