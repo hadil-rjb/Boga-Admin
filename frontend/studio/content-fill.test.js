@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { layerRole, pageTemplates, fillPage, fillDesign, overflows, textLayers } from './content-fill.js';
+import { layerRole, pageTemplates, fillPage, fillDesign, overflows, textLayers, buildPages } from './content-fill.js';
 import { TPL } from './templates.js';
 
 describe('content-fill', () => {
@@ -67,5 +67,14 @@ describe('content-fill', () => {
   it('fillDesign carousel without copy does not throw', () => {
     const d = { pages: [{ id: 'p', layers: [{ type: 'text', name: 'Title', text: '' }] }] };
     expect(() => fillDesign(d, { brief: { format: 'carousel' }, slides: [{ id: 'a', type: 'cover', title: 'x', body: '' }] })).not.toThrow();
+  });
+  it('buildPages: one page per slide from its cover / middle / end template', () => {
+    const names = (ls) => ls.map((l) => l.name);
+    const pages = buildPages(3, { cover: 'quote', end: 'launch' }, TPL, 1080, 1350);
+    expect(pages).toHaveLength(3);
+    expect(pages.map(names)).toEqual([names(TPL.quote.fn(1080, 1350)), names(TPL.quote.fn(1080, 1350)), names(TPL.launch.fn(1080, 1350))]);
+    expect(buildPages(2, 'stat', TPL, 1080, 1080).map(names)).toEqual([names(TPL.stat.fn(1080, 1080)), names(TPL.stat.fn(1080, 1080))]);
+    const a = buildPages(2, 'quote', TPL, 1080, 1350);
+    expect(a[0]).not.toBe(a[1]);
   });
 });

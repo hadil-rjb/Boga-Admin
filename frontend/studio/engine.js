@@ -18,6 +18,7 @@ import { BOGA_LOGO } from './assets/bogaLogo';
 import { createRuntime } from './runtime';
 import { migrateIdeas, ideasFrom } from './content-model.js';
 import { installContent } from './content-ui.js';
+import { buildPages as buildTplPages, pageTemplates } from './content-fill.js';
 import * as PATH from './paths';
 import * as MO from './motion';
 import * as AUD from './audio';
@@ -939,13 +940,55 @@ Object.assign(ACT, {
     });
   },
 });
-function createDesign({ name, tpl = 'blank', ratio = '4:5', slides = 1, source = 'Template', mutate }) {
-  const d = { id: 'd' + uid(), name, tpl, ratio, status: 'Draft', source, upd: 'Just now', at: Date.now() };
+/**
+ * A new design. `tpl` is a template key, or { cover, middle?, end? } for a carousel whose pages come from the template
+ * for their place (content-fill pageTemplates). `tpls` adds templates by key (brand templates, see brandTplMap): their
+ * layers are used as saved (own: true), not re-skinned. d.tpl stays the cover's built-in key ('blank' for a brand one).
+ */
+function createDesign({ name, tpl = 'blank', ratio = '4:5', slides = 1, source = 'Template', mutate, tpls }) {
+  const cover = typeof tpl === 'string' ? tpl : tpl.cover;
+  const d = { id: 'd' + uid(), name, tpl: typeof tpl === 'string' ? tpl : TPL[cover] ? cover : 'blank', ratio, status: 'Draft', source, upd: 'Just now', at: Date.now() };
   if (!RATIOS[ensureRatio(ratio)]) d.ratio = ratio = '4:5'; // unknown size: fall back to the default canvas
-  const [w, h] = RATIOS[ratio];
-  d.pages = Array.from({ length: slides }, () => ({ id: uid(), bg: '#0b1220', layers: brandize(TPL[tpl].fn(w, h)) }));
-  if (FEEDS) d.pages.forEach((pg) => FEEDS.attach(pg, tpl));
+  d.pages = designPages(tpl, ratio, slides, tpls);
   mutate && mutate(d); autoName(d); S.designs.unshift(d); return d;
+}
+/** The pages createDesign starts from (also the send-to-Studio preview): built-in templates re-skinned for the brand */
+function designPages(tpl, ratio, slides, tpls) {
+  const T = tpls ? { ...TPL, ...tpls } : TPL, [w, h] = RATIOS[ratio], keys = pageTemplates(slides, tpl);
+  const pages = buildTplPages(slides, tpl, T, w, h).map((layers, i) => { const t = T[keys[i]]; return { id: uid(), bg: (t.own && t.bg) || '#0b1220', layers: t.own ? layers : brandize(layers) }; });
+  if (FEEDS) pages.forEach((pg, i) => { if (TPL[keys[i]]) FEEDS.attach(pg, keys[i]); });
+  return pages;
+}
+/**
+ * The brand's templates (each version too, live ones left out) as createDesign templates, keyed 'bt:<id>' or
+ * 'bt:<id>__<version>'. Their layers are a fresh copy of the saved page, fitted from its size to `ratio`; `roles`
+ * ({ savedLayerId: role or '' }) overrides text roles on the copy (the send modal's picks before they are saved).
+ */
+function brandTplMap(ratio, roles) {
+  const m = {};
+  for (const t of brand().templates || []) {
+    if (t.live) continue;
+    for (const v of tplVers(t)) {
+      if (v.live) continue;
+      const from = ensureRatio(v.ratio || t.ratio);
+      m['bt:' + (v.id ? t.id + '__' + v.id : t.id)] = { name: v.id ? t.name + ' · ' + v.name : t.name, cat: t.category || 'Brand templates', own: true, bg: v.bg || '#0b1220', tid: t.id, vid: v.id, src: v.layers || [],
+        fn: () => {
+          const L = pageFromTemplate(v).layers, src = v.layers || []; // the copy keeps the saved order: layer i is src[i]
+          if (roles) L.forEach((l, i) => { const id = src[i] && src[i].id; if (id in roles) { if (roles[id]) l.role = roles[id]; else delete l.role; } });
+          return from === ratio || !RATIOS[from] || !RATIOS[ratio] ? L : fitLayers(L, from, ratio);
+        } };
+    }
+  }
+  return m;
+}
+/** Stores text roles ({ layerId: role or '' }) on a brand template's layers (or one version's) through the template API */
+async function saveTplRoles(tid, vid, roles) {
+  const b = brand(), t = (b.templates || []).find((x) => x.id === tid); if (!t) throw new Error('This template was deleted');
+  const set = (L) => (L || []).map((l) => { if (!(l.id in roles)) return l; const n = { ...l }; if (roles[l.id]) n.role = roles[l.id]; else delete n.role; return n; });
+  const body = vid ? { versions: (t.versions || []).map((v) => (v.id === vid ? { ...v, layers: set(v.layers) } : v)) } : { layers: set(t.layers) };
+  await persist.flush(); // a brand created a moment ago must exist on the server first
+  const r = await tplApi(b, '/' + encodeURIComponent(t.id), { method: 'PATCH', body });
+  Object.assign(t, r || body); save();
 }
 ACT.open = (a) => { location.hash = '#/editor/' + a.dataset.id; };
 ACT.newDesign = (a) => { const d = createDesign({ name: 'Untitled design', ratio: a.dataset.ratio, slides: +a.dataset.slides || 1 }); location.hash = '#/editor/' + d.id; };
@@ -3405,7 +3448,7 @@ function openEditor(id) {
   $('#editor').innerHTML = `<div class="ed">
     <div class="ed-top">
       <button class="btn ghost icon sm" data-act="edBack" title="Back to Studio">${ic('chevL')}</button><span title="${esc(brand().name)}">${brandAv(brand(), 'sm')}</span>
-      <input class="ed-name" id="edName" value="${esc(d.name)}" aria-label="Design name">
+      <input class="ed-name" id="edName" value="${esc(d.name)}" aria-label="Design name">${d.contentId ? `<a class="chip ed-ct" href="#/content/${encodeURIComponent(d.contentId)}" title="Open the content this design was made from">${ic('doc', 14)}Content</a>` : ''}
       <span class="sep"></span>
       <select class="field sm" id="edRatio" style="width:${isCustom(d.ratio) ? 104 : 84}px" title="Magic resize">${[...Object.keys(RATIOS), ...(Object.keys(RATIOS).includes(d.ratio) ? [] : [d.ratio])].map((r) => `<option value="${r}" ${r === d.ratio ? 'selected' : ''}>${isCustom(r) ? r.replace('x', '×') : r}</option>`).join('')}</select>
       <button class="btn ghost icon sm" id="edUndo" data-act="edUndo" title="Undo (Ctrl+Z)">${ic('undo', 18)}</button>
@@ -5205,6 +5248,14 @@ Object.assign(IC, {
       if (pre.cap != null) st.cap = String(pre.cap);
       if (pre.fc) { st.fc = String(pre.fc); st.fcOpen = true; }
       if (pre.date) st.date = pre.date; if (pre.time) st.time = pre.time;
+    }
+    // a design sent from Content: its caption and networks fill a post that has no caption yet (the content has no link)
+    const ct = !st.cap && !Object.keys(st.caps).length && st.d && st.d.contentId && (S.contents || []).find((c) => c.id === st.d.contentId);
+    if (ct) {
+      const cap = String((ct.copy || {}).caption || '');
+      if (cap.trim()) st.cap = cap;
+      const pf = ((ct.brief || {}).pf || []).filter((k) => c0.includes(k));
+      if (!ed && !pre && pf.length) st.pf = new Set(pf);
     }
     const html = `<div class="mh"><h2>${ed ? 'Edit post' : 'Schedule post'}</h2><span id="cSt"></span><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
     <div class="cp7"><div class="cp7-l">
@@ -13506,7 +13557,40 @@ const wrapEd = (w) => {
 const edApi = { all: () => edAll(), stage: () => edStage(), panel: () => edPanel(), props: () => edProps(), pages: () => edPages(), rail: () => edRail() };
 /* the shell (video-studio.js) takes videos over: rail, transport, timeline and inspector; the footage editor is its `video` source */
 /* the Content board (#/content); the content page, AI rail and Send to Studio extend this ctx */
-installContent({ S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api });
+installContent({ S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages });
+/* a design sent from Content opens once with its fill notice: text that found no layer (Copy) and text longer than its box (Select) */
+{
+  const _oeFill = openEditor;
+  openEditor = function () {
+    const r = _oeFill.apply(this, arguments), d = ED.d;
+    if (d && Array.isArray(d.fillNotice) && $('.ed')) {
+      const list = d.fillNotice; delete d.fillNotice; save(); // shown once: the deletion syncs like any edit
+      if (list.length) fillNoticeModal(d, list);
+    }
+    return r;
+  };
+}
+function fillNoticeModal(d, list) {
+  const many = d.pages.length > 1, FL = { hook: 'hook', title: 'title', body: 'body', cta: 'call to action', kicker: 'kicker', handle: 'handle' };
+  const where = (x) => (many ? `Slide ${x.slide + 1} ` : 'The ') + (FL[x.field] || 'text');
+  const un = list.filter((x) => !x.layerId && x.text), ov = list.filter((x) => x.layerId);
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  modal(`<div class="mh"><h2>Check the text</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
+    <div class="mb fill-nt">${un.length ? `<p class="sm-t"><b>${un.length} piece${un.length > 1 ? 's' : ''} of text had no place in this template</b></p>
+      <ul class="fill-l">${un.map((x, i) => `<li class="row" style="gap:10px;align-items:flex-start"><div class="grow"><small class="xs-t muted">${esc(cap(where(x)))}</small><p class="sm-t" style="margin:2px 0 0;white-space:pre-wrap">${esc(x.text)}</p></div><button class="btn secondary sm" data-fcopy="${i}">${ic('copy', 14)}Copy</button></li>`).join('')}</ul>` : ''}
+      ${ov.length ? `<ul class="fill-l">${ov.map((x, i) => `<li class="row" style="gap:10px"><span class="grow sm-t">${ic('alert', 14)} ${esc(where(x))} is longer than its box</span><button class="btn secondary sm" data-fsel="${i}">Select</button></li>`).join('')}</ul>` : ''}</div>
+    <div class="mf"><button class="btn primary" data-close>OK</button></div>`, {
+    onMount: (bg, close) => bg.addEventListener('click', (e) => {
+      const c = e.target.closest('[data-fcopy]'), s = e.target.closest('[data-fsel]');
+      if (c) { const t = un[+c.dataset.fcopy].text; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Copied'), () => toast('Could not copy')); }
+      if (s) {
+        const x = ov[+s.dataset.fsel], pg = ED.d === d && d.pages[x.slide];
+        if (!pg || !pg.layers.some((l) => l.id === x.layerId)) return toast('That layer is no longer there');
+        ED.pi = x.slide; ED.sel = x.layerId; edAll(); close();
+      }
+    }),
+  });
+}
 const VS = installVideoStudio({ ED, ACT, IC, ic, esc, wrapEd, ed: edApi, editable: () => !persist.readOnly });
 /* the shared caption panels (Captions, for videos and reels) */
 installCaptionPanels({ ED, ACT, ic, esc, mutate, save, canEdit, toast, brand, modal, api, ed: edApi }, VS); // api: Paste script times the lines to the speech (/footage/:id/words)

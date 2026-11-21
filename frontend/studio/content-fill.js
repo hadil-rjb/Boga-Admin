@@ -82,3 +82,8 @@ export function overflows(layer, measure) {
 export function textLayers(layers) {
   return layers.filter((l) => l.type === 'text').map((l) => ({ id: l.id, name: l.name, text: l.text, role: layerRole(l) }));
 }
+
+/** The layers of each page of a new design: page i comes from the template for its place (cover / middle / end) */
+export function buildPages(n, tpl, TPL, w, h) {
+  return pageTemplates(n, tpl).map((k) => TPL[k].fn(w, h));
+}

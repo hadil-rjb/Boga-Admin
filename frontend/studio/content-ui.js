@@ -6,10 +6,11 @@
    a title search and network chips. Under 768px the CSS turns the columns into a list grouped by status.
    ============================================================ */
 import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError } from './content-ai.js';
+import { layerRole, textLayers, fillDesign, overflows } from './content-fill.js';
 import { STATUSES, SLIDE_TYPES, OBJECTIVES, columns, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, withBrandDefaults } from './content-model.js';
 
 export function installContent(ctx) {
-  const { S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent, persist, PLATFORMS, api } = ctx;
+  const { S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages } = ctx;
   const B = { q: '', pf: new Set() }; // board filters
   const approveOn = () => !!(brand() || {}).approveContent;
   const role = () => (persist.readOnly ? 'viewer' : user.role);
@@ -326,8 +327,113 @@ export function installContent(ctx) {
     c.comments = [...(c.comments || []), { id: 'm' + Math.random().toString(36).slice(2, 10), by: user.name, at: Date.now(), text: text.slice(0, 2000) }];
     i.value = ''; commit(c); paint();
   };
-  /* Send to Studio is wired in Task 9; until then a click says so */
-  if (!ACT.ctSend) ACT.ctSend = () => toast('Coming soon');
+  /* ============================================================
+     Send to Studio: pick the template (single post) or the Cover / Middle / End templates (carousel) and the size,
+     see the cover, a middle slide and the end filled in, then createDesign fills every page by role (content-fill).
+     A brand template with no hook/title text asks which text is which first; the answer is saved on the template.
+     Text with no place and text longer than its box go to the design's one-time fill notice in the editor.
+     ============================================================ */
+  const ROLE_OPTS = [['', 'Not used'], ['hook', 'Hook / title'], ['body', 'Body'], ['cta', 'Call to action']];
+  const builtIns = () => Object.keys(TPL).filter((k) => !TPL[k].live && k !== 'blank');
+  /** a brand template has no text it would put the hook in (and has text to choose from) */
+  const needsRoles = (t) => !!t && t.own && textLayers(t.src).length > 0 && !t.src.some((l) => ['hook', 'title'].includes(layerRole(l)));
+  const measure = (() => { let cv; return (text, font) => { cv = cv || document.createElement('canvas').getContext('2d'); if (!cv) return 0; cv.font = font; return cv.measureText(text).width; }; })();
+  /** layers given content text that don't fit their box: { slide, layerId, field } */
+  const overflowList = (d) => d.pages.flatMap((pg, i) => pg.layers.filter((l) => ['hook', 'title', 'body', 'cta'].includes(layerRole(l)) && overflows(l, measure)).map((l) => ({ slide: i, layerId: l.id, field: layerRole(l) })));
+  const slideCount = (c) => ((c.brief || {}).format === 'carousel' ? Math.max(1, (c.slides || []).length) : 1);
+
+  ACT.ctSend = (a) => {
+    const c0 = cur(a) || (a && a.dataset && find(a.dataset.cid)); if (!c0) return;
+    if (role() === 'viewer') return toast('View only');
+    flush();
+    const c = find(c0.id); if (!c) return;
+    const r = readyToSend(c, approveOn()); if (!r.ok) return toast(r.missing);
+    if (c.designId && !designGone(c, S.designs) && !confirm('Send again? This creates a new design.')) return;
+    sendModal(c);
+  };
+
+  function sendModal(c) {
+    const b = brand(), carousel = (c.brief || {}).format === 'carousel', n = slideCount(c);
+    const sizes = Object.keys(RATIOS).filter((k) => !/x/.test(k));
+    const st = { ratio: sizes.includes(b.defaultRatio) ? b.defaultRatio : sizes.includes('4:5') ? '4:5' : sizes[0], picks: {} };
+    let map = brandTplMap(st.ratio);
+    const all = () => [...builtIns(), ...Object.keys(map)], has = (k) => !!k && all().includes(k);
+    const last = b.contentTpl || {}, first = has(last.cover) ? last.cover : has('quote') ? 'quote' : all()[0];
+    st.cover = first; st.middle = carousel && has(last.middle) ? last.middle : first; st.end = carousel && has(last.end) ? last.end : first;
+    const follow = { middle: st.middle === st.cover, end: st.end === st.cover }; // Middle and End follow Cover until changed
+    const slots = carousel ? [['cover', 'Cover', 'Slide 1'], ...(n > 2 ? [['middle', 'Middle', n > 3 ? `Slides 2 to ${n - 1}` : 'Slide 2']] : []), ...(n > 1 ? [['end', 'End', `Slide ${n}`]] : [])] : [['cover', 'Template', '']];
+    const tplOf = (k) => TPL[k] || map[k];
+    const options = (sel) => {
+      const o = (k) => `<option value="${esc(k)}" ${k === sel ? 'selected' : ''}>${esc(tplOf(k).name)}</option>`, bt = Object.keys(map);
+      return `<optgroup label="Templates">${builtIns().map(o).join('')}</optgroup>${bt.length ? `<optgroup label="${esc(b.name)} templates">${bt.map(o).join('')}</optgroup>` : ''}`;
+    };
+    const chosen = () => [...new Set(slots.map(([k]) => st[k]))];
+    const tpl = () => (carousel ? { cover: st.cover, middle: st.middle, end: st.end } : st.cover);
+    /** brand templates picked that need roles, once each */
+    const roleTpls = () => chosen().filter((k) => needsRoles(map[k]));
+    function rolesHTML() {
+      const L = roleTpls(); if (!L.length) return '';
+      return L.map((k) => { const t = map[k]; return `<div class="ct-roles card"><b class="sm-t">Which text is the hook / body / CTA?</b><small class="xs-t muted">${esc(t.name)}: saved on the template, so it’s asked once</small>
+        ${textLayers(t.src).map((l) => `<label class="ct-role"><span class="grow"><b class="xs-t">${esc(l.name || 'Text')}</b><small class="xs-t muted">${esc(String(l.text || '').slice(0, 60))}</small></span><select class="field sm" data-ct-role="${esc(l.id)}" data-tk="${esc(k)}" aria-label="Role of ${esc(l.name || 'text')}">${ROLE_OPTS.map(([v, lab]) => `<option value="${v}" ${(st.picks[l.id] ?? l.role ?? '') === v ? 'selected' : ''}>${lab}</option>`).join('')}</select></label>`).join('')}</div>`; }).join('');
+    }
+    /** the cover, one middle and the end page (or the single post), filled the way Send will fill them */
+    function previewHTML() {
+      const k = carousel ? Math.min(n, 3) : 1, m = brandTplMap(st.ratio, st.picks);
+      const slides = carousel ? (() => { const ss = carouselSlides(c), pick = k === 3 ? [ss[0], ss[1], ss[ss.length - 1]] : ss.slice(0, k); return pick.map((s) => ({ ...s, linked: false })); })() : [];
+      const d = { pages: designPages(tpl(), st.ratio, k, m) };
+      fillDesign(d, carousel ? { ...c, slides } : c);
+      const lab = carousel ? (k === 3 ? ['Cover', 'Middle', 'End'] : k === 2 ? ['Cover', 'End'] : ['Cover']) : [''];
+      return d.pages.map((pg, i) => `<figure class="ct-pv">${thumb(pg, st.ratio, 110, 138)}${lab[i] ? `<figcaption class="xs-t muted">${lab[i]}</figcaption>` : ''}</figure>`).join('');
+    }
+    const body = () => `${slots.map(([k, lab, sub]) => `<label class="lab">${lab}${sub ? ` <small class="xs-t muted">${sub}</small>` : ''}<select class="field" data-ct-slot="${k}">${options(st[k])}</select></label>`).join('')}
+      <div class="lab"><span>Size</span><div class="seg" role="group" aria-label="Size">${sizes.map((r) => `<button type="button" class="${r === st.ratio ? 'on' : ''}" data-ct-ratio="${esc(r)}" aria-pressed="${r === st.ratio}">${esc(r)}</button>`).join('')}</div></div>
+      <div data-ct-roles>${rolesHTML()}</div>
+      <div class="ct-pvs" data-ct-pv aria-label="Preview">${previewHTML()}</div>`;
+    modal(`<div class="mh"><h2>Send to Studio</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
+      <div class="mb ct-sendm">${carousel ? `<p class="xs-t muted">${n} slide${n > 1 ? 's' : ''}: each page uses the template for its place.</p>` : ''}<div data-ct-sb>${body()}</div></div>
+      <div class="mf"><button class="btn secondary" data-close>Cancel</button><button class="btn primary" id="ctSendGo">Send to Studio${ic('chevR', 16)}</button></div>`, {
+      onMount: (bg, close) => {
+        const sb = bg.querySelector('[data-ct-sb]');
+        const redraw = () => { sb.innerHTML = body(); };
+        const pv = () => { const el = sb.querySelector('[data-ct-pv]'); if (el) el.innerHTML = previewHTML(); };
+        sb.addEventListener('change', (e) => {
+          const t = e.target;
+          if (t.dataset.ctSlot) {
+            const k = t.dataset.ctSlot; st[k] = t.value;
+            if (k === 'cover') { if (follow.middle) st.middle = t.value; if (follow.end) st.end = t.value; } else follow[k] = false;
+            return redraw();
+          }
+          if (t.dataset.ctRole != null) { st.picks[t.dataset.ctRole] = t.value; pv(); }
+        });
+        sb.addEventListener('click', (e) => {
+          const r = e.target.closest('[data-ct-ratio]'); if (!r || r.dataset.ctRatio === st.ratio) return;
+          st.ratio = r.dataset.ctRatio; map = brandTplMap(st.ratio); redraw();
+        });
+        const go = bg.querySelector('#ctSendGo');
+        go.addEventListener('click', async () => {
+          if (go.disabled) return;
+          const x = find(c.id); if (!x) { close(); return toast('This content was deleted'); }
+          const r = readyToSend(x, approveOn()); if (!r.ok) { close(); return toast(r.missing); }
+          go.disabled = true;
+          try {
+            // roles picked for brand templates are saved on them first (template API), then used like any saved role
+            for (const k of roleTpls()) {
+              const t = map[k], ids = new Set(textLayers(t.src).map((l) => l.id)), roles = {};
+              Object.entries(st.picks).forEach(([id, v]) => { if (ids.has(id)) roles[id] = v; });
+              if (Object.values(roles).some(Boolean)) await saveTplRoles(t.tid, t.vid, roles);
+            }
+          } catch (err) { go.disabled = false; return toast('Could not save the template’s text roles: ' + err.message); }
+          map = brandTplMap(st.ratio, st.picks);
+          const cover = map[st.cover];
+          const d = createDesign({ name: String(x.title || 'Untitled content').slice(0, 80), tpl: tpl(), ratio: st.ratio, slides: slideCount(x), source: 'Content', tpls: map,
+            mutate: (d) => { const res = fillDesign(d, x); d.contentId = x.id; if (cover) d.fromTpl = cover.tid; d.fillNotice = [...res.unplaced, ...overflowList(d)]; } });
+          const bk = brand(); bk.contentTpl = carousel ? { cover: st.cover, middle: st.middle, end: st.end } : { ...(bk.contentTpl || {}), cover: st.cover };
+          x.designId = d.id; x.status = 'In design'; saveContent(x);
+          close(); toast('Sent to Studio'); location.hash = '#/editor/' + d.id;
+        });
+      },
+    });
+  }
 
   /* typing: change the content now, save 600 ms after the last key, update only what depends on it */
   document.addEventListener('input', (e) => {
