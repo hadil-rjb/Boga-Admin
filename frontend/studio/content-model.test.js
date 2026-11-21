@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { columns, canMove, readyToSend, carouselSlides, ideaId, migrateIdeas, ideasFrom, designGone, newContent } from './content-model.js';
+
+describe('content model', () => {
+  it('approval off: hides In review and labels Approved as Ready', () => {
+    expect(columns(false).map((c) => c.label)).toEqual(['Idea', 'Writing', 'Ready', 'In design']);
+    expect(columns(true).map((c) => c.label)).toEqual(['Idea', 'Writing', 'In review', 'Approved', 'In design']);
+  });
+  it('only Owners approve', () => {
+    const c = { status: 'In review', copy: { hook: 'h' }, brief: { message: 'm' } };
+    expect(canMove(c, 'Approved', { role: 'editor', approveRequired: true })).toEqual({ ok: false, reason: 'Only Owners can approve content' });
+    expect(canMove(c, 'Approved', { role: 'admin', approveRequired: true }).ok).toBe(true);
+  });
+  it('viewers move nothing', () => { expect(canMove({ status: 'Idea' }, 'Writing', { role: 'viewer', approveRequired: false }).ok).toBe(false); });
+  it('approval off: Writing → Ready needs hook and key message', () => {
+    expect(canMove({ status: 'Writing', copy: { hook: '' }, brief: { message: 'm' } }, 'Approved', { role: 'editor', approveRequired: false }))
+      .toEqual({ ok: false, reason: 'Add a hook first' });
+    expect(canMove({ status: 'Writing', copy: { hook: 'h' }, brief: { message: '' } }, 'Approved', { role: 'editor', approveRequired: false }).reason)
+      .toBe('Add the key message first');
+  });
+  it('In review is unavailable when approval is off', () => {
+    expect(canMove({ status: 'Writing' }, 'In review', { role: 'editor', approveRequired: false }).reason).toBe('Approval is off for this brand');
+  });
+  it('In design cannot be dragged to by hand', () => {
+    expect(canMove({ status: 'Approved' }, 'In design', { role: 'admin', approveRequired: true }).reason).toBe('Use Send to Studio');
+  });
+  it('readyToSend respects approval', () => {
+    const c = { status: 'Writing', copy: { hook: 'h' }, brief: { message: 'm' } };
+    expect(readyToSend(c, true)).toEqual({ ok: false, missing: 'Needs approval from an Owner' });
+    expect(readyToSend(c, false).ok).toBe(true);
+    expect(readyToSend({ ...c, status: 'Approved' }, true).ok).toBe(true);
+  });
+  it('migrates ideas once, keyed by text', () => {
+    const ideas = [{ t: 'Explain CPI', cat: 'Education', p: 66, tpl: 'quote' }];
+    const first = migrateIdeas(ideas, []);
+    expect(first).toHaveLength(1); expect(first[0]).toMatchObject({ id: ideaId('Explain CPI'), status: 'Idea', title: 'Explain CPI', cat: 'Education', p: 66, brief: { idea: 'Explain CPI', tpl: 'quote' } });
+    expect(migrateIdeas(ideas, first)).toEqual([]);
+  });
+  it('ideasFrom lists only status Idea', () => {
+    expect(ideasFrom([{ id: 'a', status: 'Idea', title: 'X', cat: 'Edu', brief: { tpl: 'quote' } }, { id: 'b', status: 'Writing', title: 'Y' }]))
+      .toEqual([{ t: 'X', cat: 'Edu', p: 50, tpl: 'quote', cid: 'a' }]);
+  });
+  it('linked first and last slides follow hook and CTA until edited', () => {
+    const c = { copy: { hook: 'H', cta: 'C' }, slides: [{ type: 'hook', title: '', linked: true }, { type: 'point', title: 'P' }, { type: 'cta', title: '', linked: true }] };
+    expect(carouselSlides(c).map((s) => s.title)).toEqual(['H', 'P', 'C']);
+    expect(c.slides[0].title).toBe('');
+    const edited = { ...c, slides: [{ type: 'hook', title: 'mine', linked: false }, ...c.slides.slice(1)] };
+    expect(carouselSlides(edited)[0].title).toBe('mine');
+  });
+  it('designGone when the linked design no longer exists', () => {
+    expect(designGone({ status: 'In design', designId: 'd9' }, [{ id: 'd1' }])).toBe(true);
+    expect(designGone({ status: 'In design', designId: 'd1' }, [{ id: 'd1' }])).toBe(false);
+    expect(designGone({ status: 'Writing' }, [])).toBe(false);
+  });
+  it('newContent seeds from the brand', () => {
+    const c = newContent({ by: 'u1', brand: { audience: 'SMEs', cta: 'Book a call' } });
+    expect(c).toMatchObject({ status: 'Writing', by: 'u1', slides: [], comments: [], brief: { audience: 'SMEs', format: 'single' }, copy: { cta: 'Book a call' } });
+    expect(c.id).toMatch(/^c[0-9a-z]+$/);
+  });
+});
