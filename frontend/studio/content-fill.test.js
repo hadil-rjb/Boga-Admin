@@ -54,4 +54,18 @@ describe('content-fill', () => {
   it('textLayers lists text layers with roles', () => {
     expect(textLayers([{ id: '1', type: 'text', name: 'Body', text: 'a' }, { id: '2', type: 'rect', name: 'x' }])).toEqual([{ id: '1', name: 'Body', text: 'a', role: 'body' }]);
   });
+  it('end slide: empty CTA never touches the body layer', () => {
+    const L = [{ type: 'text', name: 'Title', text: '' }, { type: 'text', name: 'Body', text: '' }];
+    expect(fillPage(L, { title: 'T', body: 'B', cta: '' }, 'end').unplaced).toEqual([]);
+    expect(L[1].text).toBe('B');
+  });
+  it('end slide: CTA does not overwrite a filled body, it is reported', () => {
+    const L = [{ type: 'text', name: 'Title', text: '' }, { type: 'text', name: 'Body', text: '' }];
+    expect(fillPage(L, { title: 'T', body: 'B', cta: 'Book' }, 'end').unplaced).toEqual([{ field: 'cta', text: 'Book' }]);
+    expect(L[1].text).toBe('B');
+  });
+  it('fillDesign carousel without copy does not throw', () => {
+    const d = { pages: [{ id: 'p', layers: [{ type: 'text', name: 'Title', text: '' }] }] };
+    expect(() => fillDesign(d, { brief: { format: 'carousel' }, slides: [{ id: 'a', type: 'cover', title: 'x', body: '' }] })).not.toThrow();
+  });
 });

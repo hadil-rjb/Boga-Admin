@@ -22,14 +22,18 @@ export function pageTemplates(n, tpl) {
 const TARGETS = { hook: ['hook', 'title'], title: ['title', 'hook'], body: ['body'], cta: ['cta'] };
 
 export function fillPage(layers, texts, place) {
-  const unplaced = [];
+  const unplaced = [], filled = new Set();
   for (const field of ['hook', 'title', 'body', 'cta']) {
     if (texts[field] == null) continue;
     const text = String(texts[field]);
-    const roles = field === 'cta' && place === 'end' ? ['cta', 'body'] : TARGETS[field];
     let layer = null;
-    for (const r of roles) { layer = layers.find((l) => layerRole(l) === r); if (layer) break; }
-    if (layer) layer.text = text;
+    for (const r of TARGETS[field]) { layer = layers.find((l) => layerRole(l) === r); if (layer) break; }
+    /* the CTA may borrow the body layer on an end page, but only with real text and never over text filled in this pass */
+    if (!layer && field === 'cta' && place === 'end' && text) {
+      const body = layers.find((l) => layerRole(l) === 'body');
+      if (body && !filled.has(body)) layer = body;
+    }
+    if (layer) { layer.text = text; if (text) filled.add(layer); }
     else if (text) unplaced.push({ field, text });
   }
   return { unplaced };
@@ -48,7 +52,7 @@ export function fillDesign(d, content) {
       const s = slides[i] || { title: '', body: '' };
       const place = i === 0 ? 'cover' : i === last ? 'end' : 'middle';
       const texts = { title: s.title, body: s.body };
-      if (place === 'end') texts.cta = content.copy.cta || '';
+      if (place === 'end') texts.cta = (content.copy || {}).cta || '';
       run(i, texts, place);
     });
   } else {
