@@ -123,9 +123,47 @@ describe("approval guard", () => {
     expect(((await b.svc.applyDelta(upsert({ id: "c1", status: "In design" }), { role: "editor" })) as any).refused).toBeUndefined();
     expect((await b.svc.get())!.data.b1.contents[0].status).toBe("In design");
     const c = setup(undefined, stored("In design"));
-    expect(((await c.svc.applyDelta(upsert({ id: "c1", status: "In design", copy: { hook: "x" } }), { role: "editor" })) as any).refused).toBeUndefined();
+    expect(((await c.svc.applyDelta(upsert({ id: "c1", status: "In design", designId: "d2" }), { role: "editor" })) as any).refused).toBeUndefined();
     const saved = (await c.svc.get())!.data.b1.contents[0];
-    expect(saved.status).toBe("In design"); expect(saved.copy.hook).toBe("x");
+    expect(saved.status).toBe("In design"); expect(saved.designId).toBe("d2");
+  });
+
+  describe("an editor changing approved text sends it back to Writing", () => {
+    const row = (status: string, extra: Record<string, any> = {}) => [{ brandId: "b1", id: "c1", order: 0, status, review: { by: "Owner", at: 1 }, brief: { message: "m", pf: ["ig"] }, copy: { hook: "h", cta: "go" }, slides: [{ id: "s1", title: "t" }], ...extra }];
+    const same = { brief: { pf: ["ig"], message: "m" }, copy: { cta: "go", hook: "h" }, slides: [{ title: "t", id: "s1" }] };
+
+    it.each(["Approved", "In design"])("%s with a copy change → Writing, review kept", async (status) => {
+      const { svc } = setup(undefined, row(status));
+      const r: any = await svc.applyDelta(upsert({ id: "c1", status, ...same, copy: { hook: "changed", cta: "go" }, review: { by: "me" } }), { role: "editor" });
+      expect(r.refused).toEqual([{ brandId: "b1", id: "c1" }]);
+      const c = (await svc.get())!.data.b1.contents[0];
+      expect(c.status).toBe("Writing"); expect(c.copy.hook).toBe("changed"); expect(c.review).toEqual({ by: "Owner", at: 1 });
+    });
+
+    it.each([["brief", { ...same, brief: { message: "other", pf: ["ig"] } }], ["slides", { ...same, slides: [{ id: "s1", title: "new" }] }]])("a %s change counts too", async (_k, body) => {
+      const { svc } = setup(undefined, row("In design"));
+      await svc.applyDelta(upsert({ id: "c1", status: "In design", ...body }), { role: "editor" });
+      expect((await svc.get())!.data.b1.contents[0].status).toBe("Writing");
+    });
+
+    it("the same text (keys in another order) keeps the status", async () => {
+      const { svc } = setup(undefined, row("Approved"));
+      const r: any = await svc.applyDelta(upsert({ id: "c1", status: "In design", ...same, designId: "d1" }), { role: "editor" });
+      expect(r.refused).toBeUndefined();
+      expect((await svc.get())!.data.b1.contents[0].status).toBe("In design");
+    });
+
+    it("an Owner may change approved text", async () => {
+      const { svc } = setup(undefined, row("Approved"));
+      await svc.applyDelta(upsert({ id: "c1", status: "Approved", ...same, copy: { hook: "x" } }), { role: "admin" });
+      expect((await svc.get())!.data.b1.contents[0].status).toBe("Approved");
+    });
+
+    it("no change of status when the brand doesn't require approval", async () => {
+      const { svc } = setup([{ _id: "b1", order: 0, approveContent: false }], row("Approved"));
+      await svc.applyDelta(upsert({ id: "c1", status: "Approved", ...same, copy: { hook: "x" } }), { role: "editor" });
+      expect((await svc.get())!.data.b1.contents[0].status).toBe("Approved");
+    });
   });
 
   it("a new item with a refused status is saved as Writing", async () => {

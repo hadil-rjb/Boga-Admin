@@ -6,6 +6,7 @@ import { SocialBrand } from "./schemas/brand.schema";
 import { SocialDesign } from "./schemas/design.schema";
 import { SocialPost } from "./schemas/post.schema";
 import { SocialTemplate } from "./schemas/template.schema";
+import { SocialContent } from "./schemas/content.schema";
 import { SocialWorkspace, WORKSPACE_ID } from "./schemas/workspace.schema";
 import { dropAt, hashOf, newId, strip, withAt } from "./social.util";
 import { ConnectionsService } from "./publishing/connections.service";
@@ -41,6 +42,7 @@ export class BrandsService implements OnModuleInit {
     private readonly publisher: PublisherService,
     private readonly versions: VersionsService,
     private readonly comments: CommentsService,
+    @InjectModel(SocialContent.name) private readonly contents: Model<SocialContent>,
   ) {}
 
   /**
@@ -121,7 +123,7 @@ export class BrandsService implements OnModuleInit {
   async deleteBrand(id: string) {
     await this.mustBrand(id);
     await Promise.all([
-      this.brands.deleteOne({ _id: id }), this.designs.deleteMany({ brandId: id }), this.posts.deleteMany({ brandId: id }), this.templates.deleteMany({ brandId: id }),
+      this.brands.deleteOne({ _id: id }), this.designs.deleteMany({ brandId: id }), this.posts.deleteMany({ brandId: id }), this.templates.deleteMany({ brandId: id }), this.contents.deleteMany({ brandId: id }),
       this.conns.removeBrand([id]), this.publisher.removeBrand([id]),
     ]);
     const ws = await this.workspaces.findById(WORKSPACE_ID).lean();

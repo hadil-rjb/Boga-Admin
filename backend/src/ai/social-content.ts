@@ -56,7 +56,7 @@ Current copy:
       return { system: `${common}\nRewrite the ${f} of the post. ${STYLE[d.style ?? "improve"] ?? STYLE.improve} ${LIMIT[f]} characters max each. Give 3 different versions. ${json('["version 1", "version 2", "version 3"]')}`, user: `${ctx}\n\nText to rewrite (${f}): "${clip(d.text, 2200)}"`, maxTokens: 1500 };
     }
     default: {
-      const sl = (d.slides ?? []).slice(0, 12).map((s, i) => `${i + 1}. [${clip(s.type, 10)}] ${clip(s.title, 120)} - ${clip(s.body, 400)}`).join("\n") || "(none)";
+      const sl = (Array.isArray(d.slides) ? d.slides : []).filter((s) => s && typeof s === "object").slice(0, 12).map((s, i) => `${i + 1}. [${clip(s.type, 10)}] ${clip(s.title, 120)} - ${clip(s.body, 400)}`).join("\n") || "(none)";
       return { system: `${common}\nCheck the copy against the brand voice, the dos and don'ts and the key message. List only real problems, each with the part it is in and a concrete fix. If the copy is fine, return an empty list. ${json('{"issues":[{"field":"hook|body|cta|caption|slides","problem":"...","fix":"..."}]}')}`, user: `${ctx}\nSlides:\n${sl}`, maxTokens: 1500 };
     }
   }

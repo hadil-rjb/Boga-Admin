@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("./schemas/brand.schema", () => ({ SocialBrand: class {} }));
 vi.mock("./schemas/design.schema", () => ({ SocialDesign: class {} }));
 vi.mock("./schemas/post.schema", () => ({ SocialPost: class {} }));
+vi.mock("./schemas/content.schema", () => ({ SocialContent: class {} }));
 vi.mock("./schemas/template.schema", () => ({ SocialTemplate: class {} }));
 vi.mock("./schemas/workspace.schema", () => ({ SocialWorkspace: class {}, WORKSPACE_ID: "default" }));
 vi.mock("./publishing/connections.service", () => ({ ConnectionsService: class {} }));
@@ -16,7 +17,7 @@ function setup() {
   const sets: any[] = [];
   const brands = { findByIdAndUpdate: (_id: string, u: any) => { sets.push(u.$set); return { lean: async () => ({ _id: "b1", ...u.$set }) }; } };
   const none = {};
-  return { sets, svc: new BrandsService(brands as any, none as any, none as any, none as any, none as any, none as any, none as any, none as any, none as any) };
+  return { sets, svc: new BrandsService(brands as any, none as any, none as any, none as any, none as any, none as any, none as any, none as any, none as any, none as any) };
 }
 
 describe("PATCH /social/brands/:id: approveContent is Owner-only", () => {
@@ -29,5 +30,21 @@ describe("PATCH /social/brands/:id: approveContent is Owner-only", () => {
     const { svc, sets } = setup();
     await svc.updateBrand("b1", { approveContent: true }, { role: "admin" });
     expect(sets[0]).toEqual({ approveContent: true });
+  });
+});
+
+describe("DELETE /social/brands/:id", () => {
+  it("also deletes the brand's contents", async () => {
+    const calls: string[] = [];
+    const coll = (name: string) => ({
+      deleteOne: async (f: any) => { calls.push(`${name}.deleteOne ${JSON.stringify(f)}`); },
+      deleteMany: async (f: any) => { calls.push(`${name}.deleteMany ${JSON.stringify(f)}`); },
+    });
+    const brands = { ...coll("brands"), findById: () => ({ lean: async () => ({ _id: "b1" }) }), exists: async () => ({ _id: "b1" }), findOne: () => ({ select: () => ({ lean: async () => ({ _id: "b1" }) }), lean: async () => ({ _id: "b1" }) }) };
+    const workspaces = { findById: () => ({ lean: async () => ({ active: "b2" }) }) };
+    const svc = new BrandsService(brands as any, coll("designs") as any, coll("posts") as any, coll("templates") as any, workspaces as any,
+      { removeBrand: async () => {} } as any, { removeBrand: async () => {} } as any, {} as any, {} as any, coll("contents") as any);
+    await svc.deleteBrand("b1");
+    expect(calls).toContain('contents.deleteMany {"brandId":"b1"}');
   });
 });

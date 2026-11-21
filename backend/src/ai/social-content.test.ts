@@ -12,6 +12,12 @@ describe("buildContentPrompt", () => {
     for (const s of ["warm and direct", "no jargon", "Research saves budget", "French", "never invent"]) expect(all).toContain(s);
     expect(p.maxTokens).toBeGreaterThan(0);
   });
+  it("skips null and non-object slides instead of failing", () => {
+    const slides: any = [null, "x", 3, { type: "point", title: "Real slide", body: "b" }, undefined];
+    const p = buildContentPrompt({ ...base, action: "check", slides });
+    expect(p.user).toContain("1. [point] Real slide - b");
+    expect(p.user).not.toContain("2.");
+  });
   it("asks for 5 hooks and 3 of the rest", () => {
     expect(buildContentPrompt(base).system).toMatch(/5/);
     expect(buildContentPrompt({ ...base, action: "cta" }).system).toMatch(/3/);

@@ -19,6 +19,11 @@ import { keepDesignSystem } from "./design-system/keep";
 
 type Item = Record<string, any> & { id: string };
 
+/** The parts of a content item an Owner approves */
+const TEXT = ["brief", "copy", "slides"] as const;
+/** JSON with object keys sorted (stored documents may list keys in another order); missing reads as null */
+const canon = (v: unknown): string => JSON.stringify(v ?? null, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
+
 /**
  * Maps the studio's in-memory snapshot ({ brands, data, active, set }) onto
  * normalized collections: brands, designs, posts and workspaces.
@@ -201,6 +206,8 @@ export class WorkspaceService {
    * Owner-only approval. Only for brands with `approveContent`: a caller who isn't the Owner ('admin') can't
    * set Approved (unless it already is) or In design (unless Approved or already In design). The item is still
    * saved, but keeps its stored status and review (a brand-new item becomes Writing); it's listed in the result.
+   * Approved or In design content whose brief, copy or slides change is saved as Writing (it needs approval again;
+   * review kept as stored) and listed in the result too, so the client refetches it.
    */
   private async approveFlags(ids: string[]) {
     const rows = await this.brands.find({ _id: { $in: [...new Set(ids.map(String))] } }, { approveContent: 1 }).lean<{ _id: string; approveContent?: boolean }[]>();
@@ -212,7 +219,7 @@ export class WorkspaceService {
     if (!upserts?.length || actor.role === "admin") return refused;
     const list = upserts.filter((u) => u.item?.id && flags.get(u.brandId) === true);
     if (!list.length) return refused;
-    const rows = await this.contents.find({ $or: list.map(({ brandId, item }) => ({ brandId, id: item.id })) }).select("brandId id status review").lean<Record<string, any>[]>();
+    const rows = await this.contents.find({ $or: list.map(({ brandId, item }) => ({ brandId, id: item.id })) }).select("brandId id status review brief copy slides").lean<Record<string, any>[]>();
     const stored = new Map(rows.map((r) => [`${r.brandId}|${r.id}`, r]));
     for (const u of list) {
       const prev = stored.get(`${u.brandId}|${u.item.id}`), was = prev?.status, now = u.item.status;
@@ -223,6 +230,10 @@ export class WorkspaceService {
       if (bad) {
         refused.push({ brandId: u.brandId, id: u.item.id });
         if (prev) item.status = prev.status; else item.status = "Writing";
+      }
+      if ((was === "Approved" || was === "In design") && TEXT.some((k) => canon(item[k]) !== canon(prev?.[k]))) {
+        if (!bad && item.status !== "Writing") refused.push({ brandId: u.brandId, id: u.item.id });
+        item.status = "Writing";
       }
       u.item = item;
     }
