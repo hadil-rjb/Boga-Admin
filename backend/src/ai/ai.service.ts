@@ -9,7 +9,7 @@ import { GscService } from "../gsc/gsc.service";
 import { Actor, ActivityService } from "../share/activity.service";
 import { AiSettings, AiSettingsDocument } from "./ai-settings.schema";
 import { Idea, IdeaDocument } from "./idea.schema";
-import { AgentStepDto, FixArticleDto, GenerateIdeasDto, ReviewArticleDto, SocialCaptionDto, UpdateAiSettingsDto, VoiceScriptDto } from "./dto/ai.dto";
+import { AgentStepDto, FixArticleDto, GenerateIdeasDto, ReviewArticleDto, SocialCaptionDto, SocialContentDto, UpdateAiSettingsDto, VoiceScriptDto } from "./dto/ai.dto";
 import { AgentCall, agentSystemPrompt, cleanMessages, toAnthropic, toOpenAi, toolsFor } from "./agent";
 import { cleanHtml, words } from "./html";
 import { fixPrompt, parseFix } from "./article-fix";
@@ -18,6 +18,7 @@ import { fetchImage, Img } from "./image";
 import { coverProfile } from "./cover-profile";
 import { hfImageModels, hfWhoami } from "./hf";
 import { trackClaude } from "./usage";
+import { buildContentPrompt, parseContentAnswer } from "./social-content";
 import { NoAnthropicKey, parseJsonLoose } from "../footage/caption-style";
 import { FIX_SYSTEM } from "../footage/transcript-fix";
 
@@ -251,6 +252,14 @@ Only state facts that appear on the slides; never invent figures, dates or promi
     const m = d.image && /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(d.image);
     const { text, model } = await this.complete(system, user, { maxTokens: 1500, images: m ? [{ media: m[1], data: m[2] }] : [], feature: "Post captions" });
     return { caption: text.trim().replace(/^["“]|["”]$/g, ""), model };
+  }
+
+  /** Suggestions for a post's copy and slides (social-content.ts): hooks, body, CTA, caption, slides, rewrite, voice check */
+  async socialContent(d: SocialContentDto, actor: Actor) {
+    this.throttle(actor.id ?? "anon");
+    const { system, user, maxTokens } = buildContentPrompt(d);
+    const { text, model } = await this.complete(system, user, { maxTokens, feature: "Post content" });
+    return { ...parseContentAnswer(d.action, text), model };
   }
 
   /**
