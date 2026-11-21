@@ -485,8 +485,10 @@ export function installContent(ctx) {
     const c = find(e.dataTransfer.getData('text/content')), to = col.dataset.ctcol;
     document.querySelectorAll('.ct-col.over').forEach((x) => x.classList.remove('over'));
     if (!c || c.status === to) return;
-    const approve = approveOn(), m = canMove(c, to, { role: role(), approveRequired: approve });
+    const approve = approveOn(), o = { role: role(), approveRequired: approve }, m = canMove(c, to, o);
     if (!m.ok) { toast(m.reason); return rerender(); }
+    // in review (approval on): only an Owner moves it, and only to Approved; changes go through the note on the page
+    if (!statusMoves(c, o).includes(to)) { toast(role() === 'admin' ? 'Open it and use Request changes' : 'Waiting for an Owner’s review'); return rerender(); }
     if (c.status === 'Idea') fillDefaults(c);
     c.status = to;
     if (to === 'Approved' && approve) c.review = { ...(c.review || {}), by: user.name, at: Date.now(), note: '' };
