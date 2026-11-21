@@ -1,19 +1,16 @@
 /* ============================================================
-   Studio Content UI: the Content board (#/content), the content page (#/content/:id) and, in later tasks, the AI rail
-   and Send to Studio.
-   installContent(ctx) registers PAGES.content and the ACT.ct* actions. The board shows one column per status
-   (content-model columns()), cards you drag between them (canMove() decides; a refusal snaps back with a toast),
-   a title search and network chips. Under 768px the CSS turns the columns into a list grouped by status.
+   Studio Content UI: the Content calendar (#/content), the content page (#/content/:id), the AI rail and Send to Studio.
+   installContent(ctx) registers PAGES.content and the ACT.ct* actions. The calendar looks and works like the Planner
+   (Month / Week / List, search, status filter, an Unplanned side panel); dragging a card only changes its planned date.
    ============================================================ */
 import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError } from './content-ai.js';
 import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './content-fill.js';
-import { STATUSES, SLIDE_TYPES, OBJECTIVES, columns, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, withBrandDefaults } from './content-model.js';
+import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate } from './content-model.js';
 
 export function installContent(ctx) {
   const { S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages } = ctx;
   // the tracked page globals (runtime.js): destroy() removes these listeners and timers when the studio unmounts
   const { document, addEventListener, setTimeout, clearTimeout } = ctx.scope;
-  const B = { q: '', pf: new Set() }; // board filters
   const approveOn = () => !!(brand() || {}).approveContent;
   const role = () => (persist.readOnly ? 'viewer' : user.role);
   const list = () => S.contents || [];
@@ -29,31 +26,111 @@ export function installContent(ctx) {
   };
   const rerender = () => { const h = location.hash.split('/'); if (h[1] === 'content' && !h[2] && ctx.route) ctx.route(); };
 
-  function card(c) {
-    const b = c.brief || {}, n = (c.slides || []).length, fmt = b.format === 'carousel' ? 'Carousel' + (n ? ' · ' + n + ' slide' + (n > 1 ? 's' : '') : '') : 'Single';
-    const changes = c.status === 'Writing' && c.review && c.review.note, gone = designGone(c, S.designs), drag = role() !== 'viewer';
-    return `<div class="ct-card" ${drag ? 'draggable="true"' : ''} data-ctdrag="${esc(c.id)}" data-act="ctOpen" data-cid="${esc(c.id)}" tabindex="0" role="button" aria-label="Open ${esc(c.title || 'Untitled content')}">
-      <b class="ct-t">${esc(c.title || 'Untitled content')}</b>
-      ${changes ? `<span class="ct-badge warn">Changes requested</span>` : ''}${gone ? `<span class="ct-badge off">Design deleted</span>` : ''}
-      <div class="ct-meta"><span class="xs-t muted">${fmt}</span><span class="pfs">${(b.pf || []).map(netIc).join('')}</span><span class="ct-by" title="${esc(c.by || '')}">${esc(initials(c.by))}</span></div>
-    </div>`;
-  }
+  /* ============================================================
+     The Content calendar (#/content), in the Planner's look (its classes: .ptool, .pviews, .psearch, .pfilter, .cal,
+     .cal-bar, .mcal, .mc-grid, .mcd, .cal-post, .week/.day, .l7, .pside, .tray, .dcard). Month (default), Week (day
+     columns, no hours: content has no time; one day and a day strip on phones) and List (by date, undated last).
+     The side panel lists unplanned content. Dragging a card only changes its planned date (onto a day, or back onto
+     the panel to clear it); status never changes here, that stays on the content page. Viewers only look.
+     ============================================================ */
+  const { window: win } = ctx.scope;
+  const C = { view: 'month', mo: new Date(), ws: null, focus: null, q: '', st: null, side: true, openDd: null }; // st: statuses shown (a Set), null = all
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const iso = (d) => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  const dparse = (k) => new Date(k + 'T00:00');
+  const addD = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const monday = (d) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+  const fmt = (d, o) => d.toLocaleDateString('en', o);
+  const dlabel = (k) => fmt(dparse(k), { weekday: 'short', day: 'numeric', month: 'short' });
+  const narrow = () => win.innerWidth <= 760;
+  const canPlan = () => role() !== 'viewer';
+  const stColor = (s) => CONTENT_COLORS[s] || '#94a3b8';
+  const vis = (c) => matches(c, { q: C.q, statuses: C.st });
+  const shown = () => list().filter(vis);
+  const fmtOf = (c) => { const b = c.brief || {}, n = (c.slides || []).length; return b.format === 'carousel' ? 'Carousel' + (n ? ' · ' + n : '') : 'Single'; };
+  const nets = (c) => ((c.brief || {}).pf || []).filter((k) => PLATFORMS[k]);
+  const badges = (c) => (c.status === 'Writing' && c.review && c.review.note ? '<span class="ct-badge warn">Changes requested</span>' : '') + (designGone(c, S.designs) ? '<span class="ct-badge off">Design deleted</span>' : '');
+  const drag = (c) => (canPlan() ? `draggable="true" data-ctdrag="${esc(c.id)}"` : '');
+  /** A content card on the month grid or in a week day: format icon, title, format and networks, tinted by status */
+  const tile = (c) => `<div class="cal-post ct-cp" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}" style="--sc:${stColor(c.status)}" aria-label="${esc(c.title || 'Untitled content')}, ${esc(label(c.status))}" title="${esc(c.title || 'Untitled content')} · ${esc(label(c.status))}">
+    <span class="cp-th">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 16)}</span><span class="cp-b"><span class="cp-t">${esc(c.title || 'Untitled content')}</span><b>${esc(fmtOf(c))}</b>${badges(c)}</span><span class="cp-f">${nets(c).map((k) => `<span title="${esc(PLATFORMS[k].n)}">${ic('net_' + k, 15)}</span>`).join('')}</span></div>`;
+  const addBtn = (k) => (canPlan() ? `<button class="add7" data-act="ctNew" data-date="${k}" title="New content on ${dlabel(k)}" aria-label="New content on ${dlabel(k)}">${ic('plus', 14)}</button>` : '');
+  const nOf = (n) => `${n} piece${n === 1 ? '' : 's'}`;
+  const calBar = (title, n, unit) => `<div class="cal-bar"><div class="cal-gut"><button data-act="ctNav" data-n="-1" title="Previous ${unit}" aria-label="Previous ${unit}">${ic('chevL', 16)}</button><button data-act="ctNav" data-n="1" title="Next ${unit}" aria-label="Next ${unit}">${ic('chevR', 16)}</button></div><b aria-live="polite">${title}</b><span>${nOf(n)}</span></div>`;
 
-  function board() {
-    const q = B.q.trim().toLowerCase(), all = list();
-    const show = (c) => (!q || String(c.title || '').toLowerCase().includes(q)) && (!B.pf.size || ((c.brief || {}).pf || []).some((k) => B.pf.has(k)));
-    const nets = Object.keys(PLATFORMS).filter((k) => all.some((c) => ((c.brief || {}).pf || []).includes(k)));
-    const cols = columns(approveOn());
-    const chips = nets.map((k) => `<button class="chip ${B.pf.has(k) ? 'on' : ''}" data-act="ctNet" data-k="${k}" aria-pressed="${B.pf.has(k)}">${esc(PLATFORMS[k].n)}</button>`).join('');
-    return `<div class="ct-bar"><label class="lib-q">${ic('search', 16)}<input id="ctq" type="search" placeholder="Search content" value="${esc(B.q)}" aria-label="Search content"></label>
-      <div class="chips ct-nets">${chips}</div></div>
-    <div class="ct-board" style="--cols:${cols.length}">${cols.map(({ status, label }) => {
-      // a card whose status has no column (In review with approval off) shows in Writing, its stored status unchanged
-      const L = all.filter((c) => (c.status === status || (status === 'Writing' && !cols.some((k) => k.status === c.status))) && show(c));
-      return `<section class="ct-col" data-ctcol="${esc(status)}" aria-label="${esc(label)}"><header><b>${esc(label)}</b><span class="ct-n">${L.length}</span></header>
-        <div class="ct-list">${L.map(card).join('') || '<p class="ct-nil xs-t muted">Nothing here</p>'}</div></section>`;
-    }).join('')}</div>`;
+  function monthView() {
+    const f = new Date(C.mo.getFullYear(), C.mo.getMonth(), 1), s = monday(f), today = iso(new Date()), all = shown();
+    let cells = [...Array(42)].map((_, i) => addD(s, i)); if (cells[35].getMonth() !== f.getMonth()) cells = cells.slice(0, 35);
+    return `<div class="cal mcal">${calBar(fmt(f, { month: 'long', year: 'numeric' }), inMonth(all, iso(f).slice(0, 7)).length, 'month')}<div class="mc-head">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<span>${x}</span>`).join('')}</div><div class="mc-grid" style="--rows:${cells.length / 7}">${cells.map((d) => {
+      const k = iso(d), cs = onDay(all, k), empty = !cs.length && canPlan();
+      return `<div class="day mcd ${d.getMonth() !== f.getMonth() ? 'other' : ''} ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}"${empty ? ` data-act="ctNew" data-date="${k}" aria-label="New content on ${dlabel(k)}"` : ''}><div class="mcd-h"><b>${d.getDate()}</b>${cs.length ? `<small>${cs.length}</small>` : ''}${addBtn(k)}</div>${cs.slice(0, cs.length > 3 ? 2 : 3).map(tile).join('')}${cs.length > 3 ? `<button class="more7" data-act="ctDay" data-date="${k}">+${cs.length - 2} more</button>` : ''}</div>`;
+    }).join('')}</div></div>`;
   }
+  function weekView() {
+    if (!C.ws) C.ws = monday(new Date());
+    const all = [...Array(7)].map((_, i) => addD(C.ws, i)), today = iso(new Date()), cs = shown();
+    if (!C.focus || !all.some((d) => iso(d) === C.focus)) C.focus = all.some((d) => iso(d) === today) ? today : iso(all[0]);
+    const days = narrow() ? all.filter((d) => iso(d) === C.focus) : all;
+    const col = (d) => {
+      const k = iso(d), L = onDay(cs, k);
+      return `<div class="day ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}">
+        <div class="dh"><b>${fmt(d, { weekday: 'short' })}</b><span>${d.getDate()}</span>${L.length ? `<em class="cn7">${L.length}</em>` : ''}${addBtn(k)}</div>
+        ${L.map(tile).join('')}${canPlan() ? `<button class="slot" data-act="ctNew" data-date="${k}" aria-label="New content on ${dlabel(k)}">${ic('plus', 16)}</button>` : ''}</div>`;
+    };
+    const strip = narrow() ? `<div class="cal-strip" role="tablist">${all.map((d) => { const k = iso(d), n = onDay(cs, k).length; return `<button role="tab" aria-selected="${k === C.focus}" class="${k === C.focus ? 'on' : ''} ${k === today ? 'today' : ''}" data-act="ctFocus" data-date="${k}"><small>${fmt(d, { weekday: 'short' })}</small><b>${d.getDate()}</b>${n ? '<i></i>' : ''}</button>`; }).join('')}</div>` : '';
+    const title = all[0].getMonth() === all[6].getMonth() ? fmt(all[0], { month: 'long', year: 'numeric' }) : `${fmt(all[0], { month: 'short' })} – ${fmt(all[6], { month: 'short', year: 'numeric' })}`;
+    const n = cs.filter((c) => c.date && c.date >= iso(all[0]) && c.date <= iso(all[6])).length;
+    return `<div class="cal ${narrow() ? 'one' : ''}">${calBar(title, n, 'week')}${strip}<div class="week w7 ct-week" style="--days:${days.length}">${days.map(col).join('')}</div></div>`;
+  }
+  function listView() {
+    const cs = shown(), today = iso(new Date()), tomorrow = iso(addD(new Date(), 1));
+    if (!cs.length) return `<div class="empty7">${ic('cal', 28)}<b>${list().length ? 'No content matches these filters' : 'No content yet'}</b><p class="sm-t">${list().length ? 'Clear a filter or plan something new.' : 'Plan a post: write it here, then send it to Studio.'}</p>${canPlan() ? `<button class="btn primary sm" data-act="ctNew">${ic('plus', 16)}New content</button>` : ''}</div>`;
+    const dated = cs.filter((c) => c.date).sort((a, b) => a.date.localeCompare(b.date) || STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || String(a.title || '').localeCompare(String(b.title || '')));
+    const row = (c) => `<div class="l7r ct-l7r" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}"><span class="tt"><i class="pdot" style="--c:${stColor(c.status)}"></i></span><div class="thumbbox ct-ib">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 18)}</div><div style="min-width:0"><p>${esc(c.title || 'Untitled content')}</p><small>${esc(fmtOf(c))}${badges(c) ? ' ' + badges(c) : ''}</small></div><span class="pfs">${nets(c).map(netIc).join('')}</span><span class="chip ct-stat"><span class="ct-dot" style="background:${stColor(c.status)}"></span>${esc(label(c.status))}</span><span class="ra"></span></div>`;
+    let last = '', out = '';
+    dated.forEach((c) => {
+      if (c.date !== last) { last = c.date; out += `<div class="l7d">${fmt(dparse(c.date), { weekday: 'long', day: 'numeric', month: 'long', year: c.date.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric' })}${c.date === today ? '<small>Today</small>' : c.date === tomorrow ? '<small>Tomorrow</small>' : ''}</div>`; }
+      out += row(c);
+    });
+    const un = unplanned(cs).sort((a, b) => STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || String(a.title || '').localeCompare(String(b.title || '')));
+    if (un.length) out += `<div class="l7d">Not planned yet</div>${un.map(row).join('')}`;
+    return `<div class="l7">${out}</div>`;
+  }
+  function side() {
+    const L = unplanned(shown());
+    const card = (c) => `<div class="dcard ct-dcard" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}" style="--sc:${stColor(c.status)}"><div class="thumbbox ct-ib">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 18)}</div><div class="grow"><p class="sm-t">${esc(c.title || 'Untitled content')}</p><small class="xs-t muted"><i class="pdot" style="--c:${stColor(c.status)}"></i>${esc(label(c.status))} · ${esc(fmtOf(c))}</small></div></div>`;
+    return `<div class="widget pside ct-side" data-ctside><div class="pside-h"><b>Unplanned</b><span class="xs-t muted">${L.length}</span></div><p class="xs-t muted">${canPlan() ? 'Drag onto a day to plan it.' : 'Content with no planned date.'}</p>
+      <div class="pside-list">${L.length ? `<div class="tray">${L.map(card).join('')}</div>` : '<p class="xs-t muted">Everything has a date.</p>'}</div></div>`;
+  }
+  function calendar() {
+    const openK = C.openDd; C.openDd = null;
+    const active = C.st ? C.st.size : 0, ap = approveOn();
+    const fRow = (v, on, dot, l) => `<button type="button" role="menuitemcheckbox" aria-checked="${on}" data-act="ctfSt" data-v="${esc(v)}" class="pf-row ${on ? 'on' : ''}" style="--c:${dot || 'var(--accent)'}"><span class="pf-check ${on ? 'on' : ''}" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>${dot ? '<i class="pdot"></i>' : ''}<span class="grow">${esc(l)}</span></button>`;
+    // In review is offered with approval on, or when some content still sits there
+    const sts = STATUSES.filter((s) => s !== 'In review' || ap || list().some((c) => c.status === s) || (C.st && C.st.has(s)));
+    const filter = `<div class="dd pdd pfilter ${active ? 'pdd-on' : ''}" data-k="ctflt"><button type="button" class="ddb" data-act="ddt" aria-haspopup="menu" aria-label="Filter content${active ? `, ${active} active` : ''}">${ic('filter', 15)}<span>Filter</span>${active ? `<em class="pf-n">${active}</em>` : ''}</button>
+      <div class="ddm ${openK === 'flt' ? 'noanim' : ''}" role="menu" ${openK === 'flt' ? '' : 'hidden'}><div class="pdd-h">Status</div>${fRow('All', !C.st, '', 'All statuses')}<div class="pdd-sep"></div>${sts.map((s) => fRow(s, !!C.st && C.st.has(s), stColor(s), label(s))).join('')}
+        ${active ? `<div class="pdd-sep"></div><button type="button" class="pf-reset" data-act="ctfReset">Clear filters</button>` : ''}</div></div>`;
+    const views = [['month', 'Month'], ['week', 'Week'], ['list', 'List']];
+    return `<div class="ptool ct-tool">
+      <div class="ptool-l"><button class="btn secondary ptoday" data-act="ctNav" data-n="0">Today</button><div class="pviews" role="tablist">${views.map(([k, l]) => `<button role="tab" aria-selected="${C.view === k}" class="${C.view === k ? 'on' : ''}" data-act="ctView" data-v="${k}">${l}</button>`).join('')}</div></div>
+      <div class="ptool-r"><label class="psearch">${ic('search', 18)}<input id="ctQ" type="search" placeholder="Search..." value="${esc(C.q)}" aria-label="Search content" autocomplete="off"></label>
+        ${filter}<button class="picon ${C.side ? 'on' : ''}" data-act="ctSide" aria-pressed="${C.side}" title="${C.side ? 'Hide' : 'Show'} the unplanned panel" aria-label="Unplanned panel">${ic('panelR', 18)}</button></div></div>
+      <div class="pl7 ct-pl7 ${C.side ? '' : 'noside'}"><div class="widget pcal ct-cal ${C.view === 'week' ? 'ctweek' : C.view}" style="padding:${C.view === 'list' ? 10 : 0}px">${C.view === 'month' ? monthView() : C.view === 'list' ? listView() : weekView()}</div>${C.side ? side() : ''}</div>${(setTimeout(fitCal, 0), '')}`;
+  }
+  /** The calendar and the side panel run down to the bottom of the window (like the Planner) */
+  function fitCal() {
+    const g = document.querySelector('.ct-pl7'); if (!g) return;
+    const top = g.getBoundingClientRect().top + win.scrollY;
+    let h = Math.max(420, Math.round(win.innerHeight - top - 16)); g.style.setProperty('--plh', h + 'px');
+    const over = document.documentElement.scrollHeight - win.innerHeight; if (over > 0 && h - over >= 420) g.style.setProperty('--plh', h - over + 'px');
+  }
+  let calWide = !narrow();
+  addEventListener('resize', () => {
+    if (!/^#\/content\/?$/.test(location.hash)) return;
+    if (calWide !== !narrow() && C.view === 'week') { calWide = !narrow(); return rerender(); }
+    fitCal();
+  });
 
   /* ============================================================
      The content page (#/content/:id): header (title, status, Saved, Send to Studio), Brief, Copy, Slides (carousel)
@@ -97,6 +174,17 @@ export function installContent(ctx) {
     if (!moves.length && !reviewing) return `<span class="chip ct-stat">${now}</span>`;
     return `<div class="dd ct-st"><button type="button" class="ddb" data-act="ddt" aria-haspopup="true" aria-label="Status: ${esc(label(c.status))}. Change status"><span class="grow">${now}</span>${ic('chevD', 16)}</button>
       <div class="ddm" hidden>${moves.map((s) => `<button type="button" data-act="ctSetStatus" data-to="${esc(s)}">${c.status === 'In review' && s === 'Approved' ? 'Approve' : 'Move to ' + esc(label(s))}</button>`).join('')}${reviewing ? '<button type="button" data-act="ctReqChanges">Request changes</button>' : ''}</div></div>`;
+  }
+  /** The planned date: planning metadata, so approved content keeps its approval (only viewers and In review lock it) */
+  function dateField(c) {
+    const d = canEdit(c) ? '' : 'disabled';
+    return `<span class="ct-date"><label for="ctDate">Planned</label><input type="date" class="inp" id="ctDate" data-ct-date value="${esc(c.date || '')}" aria-label="Planned date" ${d}>${c.date && !d ? `<button type="button" class="btn ghost icon sm" data-act="ctDateClear" title="Clear the date" aria-label="Clear the planned date">${ic('x', 14)}</button>` : ''}</span>`;
+  }
+  function setDate(c, v) {
+    if (!c || !canEdit(c)) { paint(); return toast(role() === 'viewer' ? 'View only' : 'In review: only an Owner can change it now'); }
+    flush(); c = find(c.id); if (!c || (c.date || '') === (v || '')) return;
+    let n; try { n = planDate(c, v || null); } catch (err) { paint(); return toast('Pick a valid date'); }
+    saveContent(n); setSaved('Saved'); paint();
   }
   function sendBtn(c) {
     const r = readyToSend(c, approveOn()), why = role() === 'viewer' ? 'View only' : r.ok ? '' : r.missing;
@@ -194,7 +282,7 @@ export function installContent(ctx) {
     return `<div class="ct-page" data-cid="${esc(c.id)}"${locked(c) ? ' data-ct-locked' : ''}>
       <header class="ct-head"><a class="btn ghost sm" href="#/content">${ic('chevL', 16)}Content</a>
         <input class="ct-title" data-ctf="title" value="${esc(c.title)}" placeholder="Untitled content" aria-label="Title" maxlength="140" ${ro(c)}>
-        <div class="ct-hact">${statusMenu(c)}<span class="ct-saved xs-t muted" data-ct-saved aria-live="polite">${P.dirty ? 'Saving…' : 'Saved'}</span>${sendBtn(c)}</div></header>
+        <div class="ct-hact">${dateField(c)}${statusMenu(c)}<span class="ct-saved xs-t muted" data-ct-saved aria-live="polite">${P.dirty ? 'Saving…' : 'Saved'}</span>${sendBtn(c)}</div></header>
       ${banners(c)}
       <div class="ct-wrap"><div class="ct-main">${briefSec(c)}${copySec(c)}${carousel ? slidesSec(c) : ''}${reviewSec(c)}</div>
         <aside class="ct-rail" data-ct-rail data-cid="${esc(c.id)}" aria-label="AI suggestions"></aside></div></div>`;
@@ -299,6 +387,7 @@ export function installContent(ctx) {
     c.slides = editSlides(c, (arr) => { arr.splice(i + 1, 0, copy); return arr; }); commit(c); paint(); focusSlide(copy.id);
   });
   ACT.ctSlideDel = edit((c, a) => { c.slides = editSlides(c, (arr) => arr.filter((s) => s.id !== a.dataset.sid)); commit(c); paint(); });
+  ACT.ctDateClear = (a) => setDate(cur(a), null);
   ACT.ctSetStatus = (a) => { const c = cur(a); if (c && STATUSES.includes(a.dataset.to)) setStatus(c, a.dataset.to); };
   ACT.ctSubmit = (a) => { const c = cur(a); if (c) setStatus(c, 'In review'); };
   ACT.ctApprove = (a) => { const c = cur(a); if (!c) return; if (role() !== 'admin') return toast('Only Owners can approve content'); setStatus(c, 'Approved'); };
@@ -466,6 +555,7 @@ export function installContent(ctx) {
     if (locked(c)) { t.value = s.type; return unlock(c, () => { const x = find(c.id), y = x && (x.slides || []).find((z) => z.id === s.id); if (y) { y.type = v; commit(x); paint(); } }); }
     s.type = v; commit(c);
   });
+  document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && 'ctDate' in t.dataset) setDate(cur(t), t.value); });
   document.addEventListener('toggle', (e) => { const d = e.target; if (d && d.matches && d.matches('[data-ct-sec]')) P.open[d.dataset.ctSec] = d.open; }, true);
   /* approved content: typing into a field asks first; arrows on a slide's grip move the slide */
   const editKey = (e) => (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey) || ['Backspace', 'Delete', 'Enter'].includes(e.key) || ((e.ctrlKey || e.metaKey) && ['v', 'x'].includes(String(e.key).toLowerCase()));
@@ -661,12 +751,14 @@ export function installContent(ctx) {
   PAGES.content = {
     t: 'Content', s: 'Plan and write posts before you design them',
     actions: () => (persist.readOnly || location.hash.split('/')[2] ? '' : `<button class="btn primary" data-act="ctNew">${ic('plus')}New content</button>`),
-    view: (arg) => { if (!arg) return board(); setTimeout(() => mounted(pageEl())); return page(decodeURIComponent(arg)); },
+    view: (arg) => { if (!arg) return calendar(); setTimeout(() => mounted(pageEl())); return page(decodeURIComponent(arg)); },
   };
 
-  ACT.ctNew = () => {
-    if (persist.readOnly) return toast('View only: ask an admin or editor to add content');
-    const c = newContent({ title: 'Untitled content', by: user.name, brand: brand() });
+  /* New content (top bar), or planned on a day (calendar: data-date) */
+  ACT.ctNew = (a) => {
+    if (persist.readOnly || role() === 'viewer') return toast('View only: ask an admin or editor to add content');
+    let c = newContent({ title: 'Untitled content', by: user.name, brand: brand() });
+    const d = a && a.dataset && a.dataset.date; if (d) { try { c = planDate(c, d); } catch (err) { /* a bad day: unplanned */ } }
     saveContent(c); goto(c.id);
   };
   ACT.ctOpen = (a) => { if (a.dataset.cid) goto(a.dataset.cid); };
@@ -682,41 +774,58 @@ export function installContent(ctx) {
     }
     goto(c.id);
   };
-  ACT.ctNet = (a) => { const k = a.dataset.k; B.pf.has(k) ? B.pf.delete(k) : B.pf.add(k); rerender(); };
+  /* ---------- calendar actions ---------- */
+  ACT.ctNav = (a) => {
+    const n = +a.dataset.n;
+    if (C.view === 'month') C.mo = n === 0 ? new Date() : new Date(C.mo.getFullYear(), C.mo.getMonth() + n, 1);
+    else if (C.view === 'week') { C.ws = n === 0 ? monday(new Date()) : addD(C.ws || monday(new Date()), 7 * n); if (n === 0) C.focus = iso(new Date()); }
+    else return;
+    rerender();
+  };
+  ACT.ctView = (a) => {
+    const v = a.dataset.v; if (!['month', 'week', 'list'].includes(v)) return;
+    if (v === 'month' && C.view === 'week' && C.ws) C.mo = addD(C.ws, 3);
+    if (v === 'week' && C.view === 'month') { const n = new Date(); C.ws = C.mo.getMonth() === n.getMonth() && C.mo.getFullYear() === n.getFullYear() ? monday(n) : monday(new Date(C.mo.getFullYear(), C.mo.getMonth(), 1)); }
+    C.view = v; rerender();
+  };
+  ACT.ctDay = (a) => { C.view = 'week'; C.ws = monday(dparse(a.dataset.date)); C.focus = a.dataset.date; rerender(); };
+  ACT.ctFocus = (a) => { C.focus = a.dataset.date; rerender(); };
+  ACT.ctfSt = (a) => { const v = a.dataset.v; if (v === 'All') C.st = null; else if (STATUSES.includes(v)) { const s = new Set(C.st || []); s.has(v) ? s.delete(v) : s.add(v); C.st = s.size ? s : null; } C.openDd = 'flt'; rerender(); };
+  ACT.ctfReset = () => { C.st = null; rerender(); };
+  ACT.ctSide = () => { C.side = !C.side; rerender(); };
 
   document.addEventListener('input', (e) => {
-    if (e.target.id !== 'ctq') return;
-    B.q = e.target.value; const p = e.target.selectionStart; rerender();
-    const n = document.getElementById('ctq'); if (n) { n.focus(); n.setSelectionRange(p, p); }
+    if (e.target.id !== 'ctQ') return;
+    C.q = e.target.value; const p = e.target.selectionStart; rerender();
+    const n = document.getElementById('ctQ'); if (n) { n.focus(); n.setSelectionRange(p, p); }
   });
-  document.addEventListener('keydown', (e) => { // Enter on a focused card opens it
-    const c = e.target.closest && e.target.closest('.ct-card');
+  document.addEventListener('keydown', (e) => { // Enter or Space on a focused card opens it
+    const c = e.target.closest && e.target.closest('[data-act="ctOpen"][data-cid]');
     if (c && e.target === c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); goto(c.dataset.cid); }
   });
 
-  /* drag a card to another column: canMove decides, a refusal leaves it where it was and says why */
+  /* drag a card onto a day to plan it, or onto the Unplanned panel to clear its date (the status never changes here).
+     Capture phase, so the Planner's own .day drop handler (engine.js) never sees a content drag. */
+  const ctDrag = (e) => !!(e.dataTransfer && [...e.dataTransfer.types].includes('text/content'));
+  const target = (e) => e.target.closest && (e.target.closest('[data-ctday]') || e.target.closest('[data-ctside]'));
+  const clearOver = (keep) => document.querySelectorAll('[data-ctday].over,[data-ctside].over').forEach((x) => x !== keep && x.classList.remove('over'));
   document.addEventListener('dragstart', (e) => {
-    const c = e.target.closest && e.target.closest('[data-ctdrag]'); if (!c) return;
+    const c = e.target.closest && e.target.closest('[data-ctdrag]'); if (!c || !canPlan()) return;
     e.dataTransfer.setData('text/content', c.dataset.ctdrag); e.dataTransfer.effectAllowed = 'move'; c.classList.add('dragging');
   });
-  document.addEventListener('dragend', () => document.querySelectorAll('.ct-card.dragging,.ct-col.over').forEach((x) => x.classList.remove('dragging', 'over')));
+  document.addEventListener('dragend', () => { document.querySelectorAll('[data-ctdrag].dragging').forEach((x) => x.classList.remove('dragging')); clearOver(null); });
   document.addEventListener('dragover', (e) => {
-    const col = e.target.closest && e.target.closest('.ct-col'); if (!col || !e.dataTransfer || ![...e.dataTransfer.types].includes('text/content')) return;
-    e.preventDefault(); document.querySelectorAll('.ct-col.over').forEach((x) => x !== col && x.classList.remove('over')); col.classList.add('over');
-  });
+    if (!ctDrag(e)) return; const t = target(e); clearOver(t); if (!t) return;
+    e.preventDefault(); e.stopImmediatePropagation(); e.dataTransfer.dropEffect = 'move'; t.classList.add('over');
+  }, true);
   document.addEventListener('drop', (e) => {
-    const col = e.target.closest && e.target.closest('.ct-col'); if (!col || !e.dataTransfer || ![...e.dataTransfer.types].includes('text/content')) return;
+    if (!ctDrag(e)) return; const t = target(e); clearOver(null); if (!t) return;
     e.preventDefault(); e.stopImmediatePropagation();
-    const c = find(e.dataTransfer.getData('text/content')), to = col.dataset.ctcol;
-    document.querySelectorAll('.ct-col.over').forEach((x) => x.classList.remove('over'));
-    if (!c || c.status === to) return;
-    const approve = approveOn(), o = { role: role(), approveRequired: approve }, m = canMove(c, to, o);
-    if (!m.ok) { toast(m.reason); return rerender(); }
-    // in review (approval on): only an Owner moves it, and only to Approved; changes go through the note on the page
-    if (!statusMoves(c, o).includes(to)) { toast(role() === 'admin' ? 'Open it and use Request changes' : 'Waiting for an Owner’s review'); return rerender(); }
-    if (c.status === 'Idea') fillDefaults(c);
-    c.status = to;
-    if (to === 'Approved' && approve) c.review = { ...(c.review || {}), by: user.name, at: Date.now(), note: '' };
-    saveContent(c); rerender();
-  });
+    if (!canPlan()) return toast('View only');
+    const c = find(e.dataTransfer.getData('text/content')); if (!c) return;
+    const to = t.dataset.ctday || null; if ((c.date || null) === to) return;
+    let n; try { n = planDate(c, to); } catch (err) { return toast('That day can’t be used'); }
+    saveContent(n); rerender();
+    toast(to ? 'Planned for ' + dlabel(to) : 'Date cleared');
+  }, true);
 }

@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { columns, canMove, readyToSend, carouselSlides, ideaId, migrateIdeas, ideasFrom, designGone, newContent,
-  starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, newSlide, withBrandDefaults } from './content-model.js';
+import { canMove, readyToSend, carouselSlides, ideaId, migrateIdeas, ideasFrom, designGone, newContent,
+  starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, newSlide, withBrandDefaults,
+  CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate } from './content-model.js';
 
 describe('content model', () => {
-  it('approval off: hides In review and labels Approved as Ready', () => {
-    expect(columns(false).map((c) => c.label)).toEqual(['Idea', 'Writing', 'Ready', 'In design']);
-    expect(columns(true).map((c) => c.label)).toEqual(['Idea', 'Writing', 'In review', 'Approved', 'In design']);
-  });
   it('only Owners approve', () => {
     const c = { status: 'In review', copy: { hook: 'h' }, brief: { message: 'm' } };
     expect(canMove(c, 'Approved', { role: 'editor', approveRequired: true })).toEqual({ ok: false, reason: 'Only Owners can approve content' });
@@ -116,5 +113,61 @@ describe('content page helpers', () => {
     const kept = withBrandDefaults({ brief: { audience: 'Mine' }, copy: { cta: 'Mine too' } }, brand);
     expect([kept.brief.audience, kept.copy.cta]).toEqual(['Mine', 'Mine too']);
     expect(withBrandDefaults({}, {}).copy).toEqual({});
+  });
+});
+
+describe('content calendar helpers', () => {
+  const L = [
+    { id: 'a', title: 'Zeta', status: 'Writing', date: '2026-11-21' },
+    { id: 'b', title: 'Alpha', status: 'Approved', date: '2026-11-21' },
+    { id: 'c', title: 'Beta', status: 'Idea', date: '2026-11-21' },
+    { id: 'd', title: 'Gamma', status: 'Idea', date: '2026-12-02' },
+    { id: 'e', title: 'Undated', status: 'Writing' },
+    { id: 'f', title: 'Blank date', status: 'Idea', date: '' },
+  ];
+  it('has a colour per status', () => {
+    expect(CONTENT_COLORS).toEqual({ Idea: '#94a3b8', Writing: '#3b82f6', 'In review': '#f59e0b', Approved: '#8b5cf6', 'In design': '#16a34a' });
+  });
+  it('onDay lists a day sorted by status order then title', () => {
+    expect(onDay(L, '2026-11-21').map((c) => c.id)).toEqual(['c', 'a', 'b']);
+    expect(onDay(L, '2026-11-22')).toEqual([]);
+    expect(onDay(null, '2026-11-21')).toEqual([]);
+  });
+  it('onDay breaks status ties by title', () => {
+    expect(onDay([{ id: 'x', title: 'b', status: 'Idea', date: '2026-01-01' }, { id: 'y', title: 'a', status: 'Idea', date: '2026-01-01' }], '2026-01-01').map((c) => c.id)).toEqual(['y', 'x']);
+  });
+  it('unplanned is the content with no date', () => {
+    expect(unplanned(L).map((c) => c.id)).toEqual(['e', 'f']);
+  });
+  it('inMonth keeps the month', () => {
+    expect(inMonth(L, '2026-11').map((c) => c.id)).toEqual(['a', 'b', 'c']);
+    expect(inMonth(L, '2026-12').map((c) => c.id)).toEqual(['d']);
+  });
+  it('matches searches title, idea and hook, and filters statuses', () => {
+    const c = { title: 'Pricing post', status: 'Writing', brief: { idea: 'Explain CPI' }, copy: { hook: 'Stop guessing' } };
+    expect(matches(c, {})).toBe(true);
+    expect(matches(c, { q: 'pricing' })).toBe(true);
+    expect(matches(c, { q: 'cpi' })).toBe(true);
+    expect(matches(c, { q: ' GUESS ' })).toBe(true);
+    expect(matches(c, { q: 'nope' })).toBe(false);
+    expect(matches(c, { statuses: new Set(['Writing']) })).toBe(true);
+    expect(matches(c, { statuses: ['Idea'] })).toBe(false);
+    expect(matches(c, { statuses: new Set() })).toBe(true); // none picked = all
+    expect(matches({}, { q: 'x' })).toBe(false);
+  });
+  it('planDate sets or clears the date on a copy', () => {
+    const c = { id: 'a', status: 'Writing', date: '2026-11-21' };
+    const moved = planDate(c, '2026-12-01');
+    expect(moved).toEqual({ id: 'a', status: 'Writing', date: '2026-12-01' });
+    expect(c.date).toBe('2026-11-21');
+    const cleared = planDate(c, null);
+    expect('date' in cleared).toBe(false);
+    expect(planDate(c, '')).not.toHaveProperty('date');
+  });
+  it('planDate refuses a bad date', () => {
+    expect(() => planDate({}, '2026-13-01')).toThrow();
+    expect(() => planDate({}, '2026-02-30')).toThrow();
+    expect(() => planDate({}, '21/11/2026')).toThrow();
+    expect(() => planDate({}, 20261121)).toThrow();
   });
 });

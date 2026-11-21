@@ -13557,7 +13557,7 @@ const wrapEd = (w) => {
 };
 const edApi = { all: () => edAll(), stage: () => edStage(), panel: () => edPanel(), props: () => edProps(), pages: () => edPages(), rail: () => edRail() };
 /* the shell (video-studio.js) takes videos over: rail, transport, timeline and inspector; the footage editor is its `video` source */
-/* the Content board (#/content); the content page, AI rail and Send to Studio extend this ctx */
+/* the Content calendar (#/content); the content page, AI rail and Send to Studio extend this ctx */
 installContent({ S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, scope: runtime.scope });
 /* a design sent from Content opens with its fill notice: text that found no layer (Copy) and text longer than its box
    (Select). It is a panel over the canvas, not a modal, so Select can show the layer while every row stays; only OK or

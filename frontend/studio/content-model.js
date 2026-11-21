@@ -1,8 +1,8 @@
 /* ============================================================
    Studio Content: the model behind the Content board and page, with no DOM.
    A Content is one piece of writing (brief, copy, carousel slides) that moves Idea → Writing → (In review →)
-   Approved → In design and is then sent to a design. columns() gives the board, canMove() and readyToSend() the
-   status rules (Owners approve, viewers read only), carouselSlides() the slide texts with the first and last
+   Approved → In design and is then sent to a design. It may carry a planned date (c.date, 'YYYY-MM-DD') for the
+   Content calendar (onDay, unplanned, inMonth, matches, planDate). canMove() and readyToSend() give the status rules (Owners approve, viewers read only), carouselSlides() the slide texts with the first and last
    slide following hook and CTA until edited, and migrateIdeas()/ideasFrom() keep the old idea list and contents
    in step (contents are the source of truth). Pure, unit-tested (content-model.test.js).
    ============================================================ */
@@ -24,13 +24,6 @@ export function newContent({ title = '', by, brand = {} } = {}) {
     slides: [], review: {}, comments: [],
     by, at: now, upd: now,
   };
-}
-
-/** The board's columns; with approval off In review is hidden and Approved reads Ready */
-export function columns(approveRequired) {
-  return STATUSES
-    .filter((s) => approveRequired || s !== 'In review')
-    .map((status) => ({ status, label: !approveRequired && status === 'Approved' ? 'Ready' : status }));
 }
 
 const hasHook = (c) => !!str(c && c.copy && c.copy.hook).trim();
@@ -182,4 +175,51 @@ export function withBrandDefaults(c, brand) {
   if (!str(brief.audience).trim() && str(b.audience).trim()) brief.audience = str(b.audience);
   if (!str(copy.cta).trim() && str(b.cta).trim()) copy.cta = str(b.cta);
   return { ...c, brief, copy };
+}
+
+/* ---------- The Content calendar (Task 10): planned dates, search and status filter ---------- */
+
+/** The colour of each status: the calendar card tint and the filter dot */
+export const CONTENT_COLORS = { Idea: '#94a3b8', Writing: '#3b82f6', 'In review': '#f59e0b', Approved: '#8b5cf6', 'In design': '#16a34a' };
+
+const rank = (s) => { const i = STATUSES.indexOf(s); return i < 0 ? STATUSES.length : i; };
+const byStatusTitle = (a, b) => rank(a.status) - rank(b.status) || str(a.title).localeCompare(str(b.title));
+
+/** The content planned on a day ('YYYY-MM-DD'), sorted by status order then title */
+export function onDay(contents, key) {
+  return (contents || []).filter((c) => c && c.date === key).sort(byStatusTitle);
+}
+
+/** The content with no planned date */
+export function unplanned(contents) {
+  return (contents || []).filter((c) => c && !c.date);
+}
+
+/** The content planned in a month ('YYYY-MM') */
+export function inMonth(contents, ym) {
+  return (contents || []).filter((c) => c && typeof c.date === 'string' && c.date.slice(0, 7) === ym);
+}
+
+/** Whether content passes the search (title, idea, hook) and the status filter (empty or missing = all) */
+export function matches(c, { q = '', statuses } = {}) {
+  const st = statuses ? [...statuses] : [];
+  if (st.length && !st.includes(c && c.status)) return false;
+  const t = str(q).trim().toLowerCase();
+  if (!t) return true;
+  return [c && c.title, c && c.brief && c.brief.idea, c && c.copy && c.copy.hook].some((x) => str(x).toLowerCase().includes(t));
+}
+
+/** True for a real calendar day written 'YYYY-MM-DD' */
+export function validDate(d) {
+  if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  const [y, m, day] = d.split('-').map(Number), x = new Date(Date.UTC(y, m - 1, day));
+  return x.getUTCFullYear() === y && x.getUTCMonth() === m - 1 && x.getUTCDate() === day;
+}
+
+/** A copy of the content planned on `date`, or with no date for null/''; throws on anything else */
+export function planDate(c, date) {
+  const { date: _old, ...rest } = c || {};
+  if (date == null || date === '') return rest;
+  if (!validDate(date)) throw new Error('Planned date must be YYYY-MM-DD: ' + date);
+  return { ...rest, date };
 }
