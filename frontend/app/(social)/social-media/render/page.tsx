@@ -62,6 +62,7 @@ const persist = {
   init() {},
   load: async () => null,
   onConflict() {},
+  onRefused() {},
   isSynced: () => false,
   save() {},
   watch() {},

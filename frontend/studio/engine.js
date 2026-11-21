@@ -16,6 +16,7 @@ import { IC, ic } from './icons';
 import { RATIOS, PLATFORMS, FONTS, uid, Tx, Rc, El, Im, BG, EVENTS, EVENTS_DEFAULT, CUR_COLOR, tplCalendar, tplCalendarWeek, tplPrice, tplNews, tplQuote, tplArticle, tplStat, tplLaunch, tplFeatures, tplTestimonial, tplEvent, TPL, FIGMA_FRAMES } from './templates';
 import { BOGA_LOGO } from './assets/bogaLogo';
 import { createRuntime } from './runtime';
+import { migrateIdeas, ideasFrom } from './content-model.js';
 import * as PATH from './paths';
 import * as MO from './motion';
 import * as AUD from './audio';
@@ -281,18 +282,20 @@ MPF.templates = [
   const at = (n) => { const x = new Date(d0); x.setDate(x.getDate() + n); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
   const cal = S.designs.find((d) => d.id === 'd1');
   S.data = {
-    boga: { designs: S.designs.filter((d) => d.id !== 'd1'), posts: S.posts.filter((p) => p.d !== 'd1'), platforms: S.platforms, ideas: S.ideas.filter((i) => i.tpl !== 'calendar'), articles: S.articles },
+    boga: { designs: S.designs.filter((d) => d.id !== 'd1'), posts: S.posts.filter((p) => p.d !== 'd1'), platforms: S.platforms, ideas: [], contents: migrateIdeas(S.ideas.filter((i) => i.tpl !== 'calendar'), []), articles: S.articles },
     mpf: {
       designs: [cal, { id: 'm2', name: 'NFP Friday · Big number', tpl: 'stat', ratio: '1:1', status: 'Draft', source: 'Template', upd: 'Yesterday' }, { id: 'm3', name: 'Risk warning · Quote', tpl: 'quote', ratio: '4:5', status: 'Approved', source: 'Template', upd: '3 days ago' }],
       posts: [...S.posts.filter((p) => p.d === 'd1'), { id: 'pm2', d: 'm3', date: at(3), time: '11:00', pf: ['ig', 'x'], status: 'Scheduled' }],
       platforms: { ig: 1, li: 0, x: 1, fb: 0, tt: 0, tg: 1 },
-      ideas: [{ t: 'Weekly economic calendar, EN + AR, every Monday 08:00', cat: 'Live data', p: 80, tpl: 'calendar' }, { t: 'Explain “What is CPI?” in one quote card', cat: 'Education', p: 66, tpl: 'quote' }],
+      ideas: [], contents: migrateIdeas([{ t: 'Weekly economic calendar, EN + AR, every Monday 08:00', cat: 'Live data', p: 80, tpl: 'calendar' }, { t: 'Explain “What is CPI?” in one quote card', cat: 'Education', p: 66, tpl: 'quote' }], []),
       articles: [],
     },
   };
   S.brands = [BOGA, MPF]; S.active = 'boga';
   ['designs', 'posts', 'platforms', 'ideas', 'articles', 'kit'].forEach((k) => delete S[k]);
-  ['designs', 'posts', 'platforms', 'ideas', 'articles'].forEach((k) => Object.defineProperty(S, k, { get: () => S.data[S.active][k], set: (v) => { S.data[S.active][k] = v; }, configurable: true }));
+  ['designs', 'posts', 'platforms', 'articles', 'contents'].forEach((k) => Object.defineProperty(S, k, { get: () => S.data[S.active][k], set: (v) => { S.data[S.active][k] = v; }, configurable: true }));
+  /* ideas are the contents still in status Idea (read only: add an idea as a content, see migrateIdeas) */
+  Object.defineProperty(S, 'ideas', { get: () => ideasFrom(S.data[S.active].contents), set: (v) => { const d = S.data[S.active]; d.contents = [...(d.contents || []), ...migrateIdeas(v, d.contents)]; }, configurable: true });
 })();
 
 const brand = () => S.brands.find((b) => b.id === S.active) || S.brands[0];
@@ -476,7 +479,7 @@ function makeBrand(o) {
     voice: src ? src.voice : '', dos: src ? src.dos : '', donts: src ? src.donts : '', hashtags: '', cta: '', lang: src ? src.lang : 'English', defaultRatio: src ? src.defaultRatio : '4:5',
     colors, fonts: src ? { ...src.fonts } : { heading: 'Plus Jakarta Sans', body: 'Inter', arabic: 'Cairo' }, logos: [], assets: [], templates: [] };
   S.brands.push(b);
-  S.data[id] = { designs: [], posts: [], platforms: {}, ideas: [{ t: 'Announce ' + o.name + ' with a launch post', cat: 'Announcement', p: 80, tpl: 'launch' }, { t: 'Share a customer quote as a social proof post', cat: 'Proof', p: 60, tpl: 'testimonial' }], articles: [] };
+  S.data[id] = { designs: [], posts: [], platforms: {}, ideas: [], contents: migrateIdeas([{ t: 'Announce ' + o.name + ' with a launch post', cat: 'Announcement', p: 80, tpl: 'launch' }, { t: 'Share a customer quote as a social proof post', cat: 'Proof', p: 60, tpl: 'testimonial' }], []), articles: [] };
   return b;
 }
 
@@ -616,7 +619,7 @@ const tplThumb = (key, ratio, bw, bh) => { const [w, h] = RATIOS[ratio]; return 
 /* ---------- Persistence (NestJS API, see src/lib/persist.ts) ---------- */
 const STORE = 'boga.studio.v2';
 function save() { persist.save({ brands: S.brands, data: S.data, active: S.active, set: S.set }, () => { if (!save.w) { save.w = 1; try { toast('Browser storage is full. Export a backup in Settings, Data.'); } catch (x) {} } }); }
-(function load() { try { const v = initialState; if (v && v.data) Object.values(v.data).forEach((d) => (d.designs || []).forEach((x) => { ensureRatio(x.ratio); (x.pages || []).forEach((pg) => (pg.layers || []).forEach(migrateLayer)); })); if (v && v.brands) v.brands.forEach((b) => (b.templates || []).forEach((t) => ensureRatio(t.ratio))); if (v && Array.isArray(v.brands) && v.brands.length && v.data) { S.brands = v.brands; S.data = v.data; S.active = v.brands.some((b) => b.id === v.active) ? v.active : v.brands[0].id; if (v.set) S.set = v.set; S.brands.forEach((b) => { if (!S.data[b.id]) S.data[b.id] = { designs: [], posts: [], platforms: {}, ideas: [], articles: [] }; }); } } catch (e) {} })();
+(function load() { try { const v = initialState; if (v && v.data) Object.values(v.data).forEach((d) => (d.designs || []).forEach((x) => { ensureRatio(x.ratio); (x.pages || []).forEach((pg) => (pg.layers || []).forEach(migrateLayer)); })); if (v && v.brands) v.brands.forEach((b) => (b.templates || []).forEach((t) => ensureRatio(t.ratio))); if (v && Array.isArray(v.brands) && v.brands.length && v.data) { S.brands = v.brands; S.data = v.data; S.active = v.brands.some((b) => b.id === v.active) ? v.active : v.brands[0].id; if (v.set) S.set = v.set; S.brands.forEach((b) => { if (!S.data[b.id]) S.data[b.id] = { designs: [], posts: [], platforms: {}, ideas: [], contents: [], articles: [] }; const d = S.data[b.id]; d.contents = d.contents || []; if ((d.ideas || []).length) { d.contents.push(...migrateIdeas(d.ideas, d.contents)); d.ideas = []; } }); } } catch (e) {} })();
 /* Brands linked to the Blog Admin list its latest live articles in "From your blog" */
 if (blogArticles) S.brands.forEach((b) => { if (b.linkBlog && S.data[b.id]) S.data[b.id].articles = blogArticles; });
 addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
@@ -2167,7 +2170,7 @@ Object.assign(ACT, {
     nb.id = 'b' + uid(); nb.name = src.name + ' (copy)'; nb.initials = initialsOf(nb.name);
     const designs = JSON.parse(JSON.stringify(od.designs)).map((d) => { const n = 'd' + uid(); map[d.id] = n; d.id = n; return d; });
     const posts = JSON.parse(JSON.stringify(od.posts)).map((p) => ({ ...p, id: 'p' + uid(), d: map[p.d] || p.d }));
-    S.brands.push(nb); S.data[nb.id] = { designs, posts, platforms: { ...od.platforms }, ideas: JSON.parse(JSON.stringify(od.ideas)), articles: JSON.parse(JSON.stringify(od.articles)) };
+    S.brands.push(nb); S.data[nb.id] = { designs, posts, platforms: { ...od.platforms }, ideas: [], contents: JSON.parse(JSON.stringify(od.contents || [])).map((c) => (c.designId && map[c.designId] ? { ...c, designId: map[c.designId] } : c)), articles: JSON.parse(JSON.stringify(od.articles)) };
     S.active = nb.id; save(); renderSide(); route(); toast('Brand duplicated. You are now in “' + nb.name + '”.');
     // templates have their own API: copy them once the new brand exists on the server (oldest first keeps the order)
     if (!persist.readOnly && nb.templates.length) persist.flush().then(async () => { for (const t of [...nb.templates].reverse()) await tplApi(nb, '', { method: 'POST', body: { id: t.id, name: t.name, ratio: t.ratio, bg: t.bg, layers: t.layers, ...(t.live ? { live: t.live } : {}), ...((t.versions || []).length ? { versions: t.versions } : {}) } }); })
@@ -5437,6 +5440,24 @@ const liveEnd = (d, st) => {
   const edited = ED.d === d && (ED.editing || ED.undo.length !== st.undo);
   if (st.clean && !edited) AUTO_LIVE.set(d.id, JSON.stringify(d)); else AUTO_LIVE.delete(d.id);
 };
+/* Content the API kept as stored (only Owners approve): show the stored copy and say why */
+persist.onRefused((list) => {
+  list.forEach(({ brandId, item }) => {
+    const D = S.data[brandId]; if (!D) return;
+    const i = (D.contents || []).findIndex((c) => c.id === item.id);
+    if (i >= 0) D.contents[i] = item;
+  });
+  toast('Only Owners can approve content');
+  if (!document.body.classList.contains('in-editor')) route();
+});
+/** Saves one content: stamps the time, puts it in S.contents and syncs */
+function saveContent(c) {
+  c.upd = Date.now();
+  const i = S.contents.findIndex((x) => x.id === c.id);
+  if (i >= 0) S.contents[i] = c; else S.contents.push(c);
+  save();
+  return c;
+}
 persist.onConflict((list) => {
   let open = null;
   list = list.filter(({ brandId, item }) => {
@@ -10007,7 +10028,7 @@ if (headless) {
   const asAll = (fn) => {
     if (!allOn()) return fn();
     const m = { designs: [], posts: [], ideas: [], articles: [], platforms: {} };
-    S.brands.forEach((b) => { const d = S.data[b.id]; if (!d) return; m.designs.push(...(d.designs || [])); m.posts.push(...(d.posts || [])); m.ideas.push(...(d.ideas || []).slice(0, 2)); Object.entries(d.platforms || {}).forEach(([k, v]) => { if (v) m.platforms[k] = v; }); });
+    S.brands.forEach((b) => { const d = S.data[b.id]; if (!d) return; m.designs.push(...(d.designs || [])); m.posts.push(...(d.posts || [])); m.ideas.push(...ideasFrom(d.contents).slice(0, 2)); Object.entries(d.platforms || {}).forEach(([k, v]) => { if (v) m.platforms[k] = v; }); });
     const saved = MERGE.map((k) => Object.getOwnPropertyDescriptor(S, k));
     MERGE.forEach((k) => Object.defineProperty(S, k, { get: () => m[k], set: () => {}, configurable: true }));
     try { return fn(); } finally { MERGE.forEach((k, i) => Object.defineProperty(S, k, saved[i])); }
@@ -14124,6 +14145,7 @@ const destroy = () => {
   document.documentElement.style.removeProperty('--brand'); document.documentElement.style.removeProperty('--brand-d');
   CANVAS.leave(); // sends a board's last edits
   persist.onConflict(undefined);
+  persist.onRefused(undefined);
   persist.dispose();
   runtime.destroy();
   EVENTS.splice(0, EVENTS.length, ...EVENTS_DEFAULT.map((e) => ({ ...e })));

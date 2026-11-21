@@ -267,3 +267,41 @@ describe("persist: design revisions", () => {
     expect(sent[1].rev).toBe(2);
   });
 });
+
+describe("persist: contents", () => {
+  let api: ReturnType<typeof fakeApi>;
+  const patches = () => api.fetch.mock.calls.filter(([, i]) => i?.method === "PATCH").map(([, i]) => JSON.parse(String(i!.body)));
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    api = fakeApi();
+    vi.stubGlobal("fetch", api.fetch);
+    browser();
+    api.seed({ id: "d1", name: "Key events" });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("a changed content sends only that item, with no brand upsert; a removed one is deleted; a reorder sends contentOrder", async () => {
+    const p = await page();
+    p.state.data.b.contents = [{ id: "c1", title: "One", status: "Idea" }, { id: "c2", title: "Two", status: "Idea" }];
+    await p.persist.flush();
+    p.state.data.b.contents[0].title = "One!";
+    await p.persist.flush();
+    const second = patches().at(-1);
+    expect(second.contents).toEqual([{ brandId: "b", item: { id: "c1", title: "One!", status: "Idea" } }]);
+    expect(second.brands).toBeUndefined();
+    expect(second.contentOrder).toBeUndefined();
+
+    p.state.data.b.contents.reverse();
+    await p.persist.flush();
+    expect(patches().at(-1).contentOrder).toEqual({ b: ["c2", "c1"] });
+
+    p.state.data.b.contents = p.state.data.b.contents.filter((c: any) => c.id !== "c2");
+    await p.persist.flush();
+    const del = patches().at(-1);
+    expect(del.deleted.contents).toEqual([{ brandId: "b", id: "c2" }]);
+    expect(del.brands).toBeUndefined();
+  });
+});
