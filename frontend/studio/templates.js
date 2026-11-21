@@ -7,6 +7,8 @@ export const PLATFORMS = {
   tt: { n: 'TikTok', c: '#14b8a6', s: 'Tk' }, tg: { n: 'Telegram', c: '#229ed9', s: 'Tg' },
   yt: { n: 'YouTube', c: '#ff0033', s: 'YT' },
 };
+/** Caption length limit per network (characters): the Schedule dialog's checks and the content page's counter */
+export const CAPTION_LIMITS = { ig: 2200, li: 3000, x: 280, fb: 63206, tt: 2200, tg: 4096, yt: 5000 };
 export const FONTS = ['Poppins', 'Cairo', 'Inter', 'Plus Jakarta Sans', 'Montserrat', 'DM Sans', 'Space Grotesk', 'Playfair Display', 'Tajawal', 'Georgia'];
 export const uid = () => Math.random().toString(36).slice(2, 9);
 

@@ -13,7 +13,7 @@
        bootStudio() returns destroy(), so switching workspaces needs no reload.
    ============================================================ */
 import { IC, ic } from './icons';
-import { RATIOS, PLATFORMS, FONTS, uid, Tx, Rc, El, Im, BG, EVENTS, EVENTS_DEFAULT, CUR_COLOR, tplCalendar, tplCalendarWeek, tplPrice, tplNews, tplQuote, tplArticle, tplStat, tplLaunch, tplFeatures, tplTestimonial, tplEvent, TPL, FIGMA_FRAMES } from './templates';
+import { RATIOS, PLATFORMS, CAPTION_LIMITS, FONTS, uid, Tx, Rc, El, Im, BG, EVENTS, EVENTS_DEFAULT, CUR_COLOR, tplCalendar, tplCalendarWeek, tplPrice, tplNews, tplQuote, tplArticle, tplStat, tplLaunch, tplFeatures, tplTestimonial, tplEvent, TPL, FIGMA_FRAMES } from './templates';
 import { BOGA_LOGO } from './assets/bogaLogo';
 import { createRuntime } from './runtime';
 import { migrateIdeas, ideasFrom } from './content-model.js';
@@ -1313,9 +1313,21 @@ const BKP = {
     return `<div class="phead"><div><h2>Brand settings</h2><p>Defaults that apply only to ${esc(b.name)}.</p></div></div>`
       + fgrid(fld('Default canvas', dd('b:defaultRatio', b.defaultRatio || '4:5', [['1:1', 'Square 1:1'], ['4:5', 'Portrait 4:5'], ['9:16', 'Story 9:16']])) + fld('Caption language', dd('b:lang', b.lang || 'English', LANGS.map((l) => [l, l])))
         + fld('Default hashtags', `<textarea class="inp ta" data-b="hashtags" style="min-height:70px" placeholder="#yourbrand #topic">${esc(b.hashtags)}</textarea>`, { full: 1, hint: 'Added to AI-written captions.' }) + fld('Call to action', ip('cta', 'e.g. Link in bio, example.com'), { full: 1, hint: 'Added to AI-written captions.' }))
+      + approveRow(b)
       + `<div><span class="label">Connected accounts</span><div class="row" style="flex-wrap:wrap;gap:8px">${connected.map(([k, v]) => `<span class="chip on">${v.n}</span>`).join('') || '<span class="sm-t muted">None connected yet</span>'}<button class="btn secondary sm" data-act="goAccounts">Manage accounts</button></div></div>`
       + `<div><span class="label">Brand actions</span><div class="acts"><button class="btn secondary" data-act="dupBrand">${ic('copy')}Duplicate brand</button><button class="btn secondary" data-act="delBrand" style="color:var(--neg)" ${S.brands.length < 2 ? 'disabled' : ''}>${ic('trash')}Delete brand</button></div>${S.brands.length < 2 ? '<p class="hint">You need at least one brand.</p>' : ''}</div>`;
   },
+};
+/* Content approval (content-ui.js): Owner-only on the server too, so only Owners get the switch */
+function approveRow(b) {
+  const t = 'Approve content before design', on = !!b.approveContent;
+  if (user.role !== 'admin' || persist.readOnly) return `<div class="swlist"><div class="swrow"><div class="grow"><b>${t}</b><p>Approval before design: ${on ? 'On' : 'Off'}. Only Owners can change this.</p></div></div></div>`;
+  return `<div class="swlist"><div class="swrow"><div class="grow"><b>${t}</b><p>Content waits for an Owner’s approval before it goes to Studio. Editors submit it for review.</p></div>${sw(on, 'bkApprove', '', t)}</div></div>`;
+}
+ACT.bkApprove = () => {
+  if (user.role !== 'admin' || persist.readOnly) return toast('Only Owners can change content approval');
+  const b = brand(); b.approveContent = !b.approveContent; save(); rerender();
+  toast(b.approveContent ? 'Content now needs an Owner’s approval before design' : 'Content no longer needs approval');
 };
 /* ---------- Brand kit · Design system: Claude reads the brand's templates and approved designs and writes its style sheet ----------
    The system lives on the brand (brand().designSystem) and goes through tidySystem on every write, so the limits always hold.
@@ -4857,7 +4869,7 @@ Object.assign(IC, {
 (function () {
   const clone = (o) => JSON.parse(JSON.stringify(o)), pad = (n) => String(n).padStart(2, '0');
   const conn = () => Object.keys(PLATFORMS).filter((k) => S.platforms[k]);
-  const LIM = { ig: 2200, li: 3000, x: 280, fb: 63206, tt: 2200, tg: 4096, yt: 5000 };
+  const LIM = CAPTION_LIMITS;
   const hm = (t) => pad(Math.floor(t)) + ':' + pad(Math.round((t % 1) * 60));
   const tmin = (s) => { const [h, m] = String(s || '0:0').split(':').map(Number); return h * 60 + (m || 0); };
   const dparse = (k) => new Date(k + 'T00:00');
@@ -13494,7 +13506,7 @@ const wrapEd = (w) => {
 const edApi = { all: () => edAll(), stage: () => edStage(), panel: () => edPanel(), props: () => edProps(), pages: () => edPages(), rail: () => edRail() };
 /* the shell (video-studio.js) takes videos over: rail, transport, timeline and inspector; the footage editor is its `video` source */
 /* the Content board (#/content); the content page, AI rail and Send to Studio extend this ctx */
-installContent({ S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, persist, createDesign, TPL, PLATFORMS, route });
+installContent({ S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route });
 const VS = installVideoStudio({ ED, ACT, IC, ic, esc, wrapEd, ed: edApi, editable: () => !persist.readOnly });
 /* the shared caption panels (Captions, for videos and reels) */
 installCaptionPanels({ ED, ACT, ic, esc, mutate, save, canEdit, toast, brand, modal, api, ed: edApi }, VS); // api: Paste script times the lines to the speech (/footage/:id/words)

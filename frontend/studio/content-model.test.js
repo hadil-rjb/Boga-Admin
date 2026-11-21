@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { columns, canMove, readyToSend, carouselSlides, ideaId, migrateIdeas, ideasFrom, designGone, newContent } from './content-model.js';
+import { columns, canMove, readyToSend, carouselSlides, ideaId, migrateIdeas, ideasFrom, designGone, newContent,
+  starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, newSlide } from './content-model.js';
 
 describe('content model', () => {
   it('approval off: hides In review and labels Approved as Ready', () => {
@@ -56,5 +57,48 @@ describe('content model', () => {
     const c = newContent({ by: 'u1', brand: { audience: 'SMEs', cta: 'Book a call' } });
     expect(c).toMatchObject({ status: 'Writing', by: 'u1', slides: [], comments: [], brief: { audience: 'SMEs', format: 'single' }, copy: { cta: 'Book a call' } });
     expect(c.id).toMatch(/^c[0-9a-z]+$/);
+  });
+});
+
+describe('content page helpers', () => {
+  it('a carousel starts with a linked hook, two points and a linked CTA', () => {
+    const s = starterSlides();
+    expect(s.map((x) => x.type)).toEqual(['hook', 'point', 'point', 'cta']);
+    expect(s.map((x) => !!x.linked)).toEqual([true, false, false, true]);
+    expect(new Set(s.map((x) => x.id)).size).toBe(4);
+  });
+  it('a linked slide that leaves its end keeps the text it showed and stops following', () => {
+    const c = { copy: { hook: 'Hook!', cta: 'Book' }, slides: starterSlides() };
+    const out = editSlides(c, (a) => moveSlide(a, 0, 2));
+    expect(out[2]).toMatchObject({ type: 'hook', linked: false, title: 'Hook!' });
+    expect(out[3].linked).toBe(true); // the CTA is still last
+  });
+  it('adding a slide before the CTA keeps both links', () => {
+    const c = { copy: { hook: 'H', cta: 'C' }, slides: starterSlides() };
+    const out = editSlides(c, (a) => { a.splice(a.length - 1, 0, newSlide()); return a; });
+    expect(out.length).toBe(5);
+    expect([out[0].linked, out[4].linked]).toEqual([true, true]);
+  });
+  it('moveSlide puts the slide at the target index', () => {
+    expect(moveSlide(['a', 'b', 'c', 'd'], 0, 3)).toEqual(['b', 'c', 'd', 'a']);
+    expect(moveSlide(['a', 'b', 'c', 'd'], 3, 1)).toEqual(['a', 'd', 'b', 'c']);
+  });
+  it('caption room uses the smallest limit of the chosen networks', () => {
+    const L = { ig: 2200, x: 280, li: 3000 };
+    expect(captionRoom('hello', ['ig', 'x'], L)).toEqual({ net: 'x', limit: 280, left: 275 });
+    expect(captionRoom('x'.repeat(300), ['x'], L).left).toBe(-20);
+    expect(captionRoom('hi', [], L)).toBeNull();
+  });
+  it('slide hint is soft and only past the limits', () => {
+    expect(slideHint({ title: 'x'.repeat(60), body: 'y'.repeat(220) })).toBe('');
+    expect(slideHint({ title: 'x'.repeat(61) })).toMatch(/title 61\/60/);
+    expect(slideHint({ body: 'y'.repeat(221) })).toMatch(/body 221\/220/);
+  });
+  it('status moves follow canMove', () => {
+    const c = { status: 'In review', copy: { hook: 'h' }, brief: { message: 'm' } };
+    expect(statusMoves(c, { role: 'editor', approveRequired: true })).toEqual(['Idea', 'Writing']);
+    expect(statusMoves(c, { role: 'admin', approveRequired: true })).toEqual(['Idea', 'Writing', 'Approved']);
+    expect(statusMoves({ status: 'Writing', copy: {}, brief: {} }, { role: 'editor', approveRequired: false })).toEqual(['Idea']);
+    expect(statusMoves(c, { role: 'viewer', approveRequired: true })).toEqual([]);
   });
 });

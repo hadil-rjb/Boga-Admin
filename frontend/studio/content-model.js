@@ -102,3 +102,69 @@ export function ideasFrom(contents) {
 export function designGone(c, designs) {
   return !!c.designId && !(designs || []).some((d) => d.id === c.designId);
 }
+
+/* ---------- The content page (Task 7): slides, caption room, length hints and status moves ---------- */
+
+const sid = () => 's' + Math.random().toString(36).slice(2, 10);
+
+/** A blank slide of a type */
+export function newSlide(type = 'point', o = {}) {
+  return { id: sid(), type, title: '', body: '', ...o };
+}
+
+/** The slides a carousel starts with: the hook (linked), two points and the CTA (linked) */
+export function starterSlides() {
+  return [newSlide('hook', { linked: true }), newSlide('point'), newSlide('point'), newSlide('cta', { linked: true })];
+}
+
+/**
+ * Changes the slide list with `fn(copy) → list` and keeps links honest: a linked slide stays linked only while it keeps
+ * its end (first stays first, last stays last); one that moves away keeps the text it showed and stops following.
+ */
+export function editSlides(c, fn) {
+  const before = c.slides || [], shown = carouselSlides(c);
+  const first = before[0], last = before[before.length - 1];
+  const next = fn(before.slice());
+  return next.map((s, i) => {
+    if (!s.linked) return s;
+    const keeps = (s === first && i === 0) || (s === last && i === next.length - 1);
+    if (keeps) return s;
+    const was = shown[before.indexOf(s)];
+    return { ...s, linked: false, title: was ? was.title : str(s.title) };
+  });
+}
+
+/** Moves one slide from index `from` to index `to` (the index it ends up at) */
+export function moveSlide(list, from, to) {
+  const a = list.slice();
+  if (from < 0 || from >= a.length) return a;
+  const [s] = a.splice(from, 1);
+  a.splice(Math.max(0, Math.min(to, a.length)), 0, s);
+  return a;
+}
+
+const chars = (s) => [...str(s)].length;
+
+/** The tightest caption limit of the chosen networks: { net, limit, left } (left < 0 when over), or null with no network */
+export function captionRoom(caption, pf, limits) {
+  const nets = (pf || []).filter((k) => limits && limits[k]);
+  if (!nets.length) return null;
+  const net = nets.reduce((a, k) => (limits[k] < limits[a] ? k : a));
+  return { net, limit: limits[net], left: limits[net] - chars(caption) };
+}
+
+export const SLIDE_TITLE_MAX = 60;
+export const SLIDE_BODY_MAX = 220;
+
+/** A soft hint when a slide's text is long for a 4:5 canvas, else '' */
+export function slideHint(s) {
+  const t = chars(s && s.title), b = chars(s && s.body), out = [];
+  if (t > SLIDE_TITLE_MAX) out.push(`title ${t}/${SLIDE_TITLE_MAX}`);
+  if (b > SLIDE_BODY_MAX) out.push(`body ${b}/${SLIDE_BODY_MAX}`);
+  return out.length ? `Long for a 4:5 slide (${out.join(', ')} characters)` : '';
+}
+
+/** The statuses a user may move this content to from where it is (canMove decides) */
+export function statusMoves(c, opts) {
+  return STATUSES.filter((s) => s !== c.status && canMove(c, s, opts).ok);
+}
