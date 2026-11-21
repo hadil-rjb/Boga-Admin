@@ -22,7 +22,7 @@ export function pageTemplates(n, tpl) {
 const TARGETS = { hook: ['hook', 'title'], title: ['title', 'hook'], body: ['body'], cta: ['cta'] };
 
 export function fillPage(layers, texts, place) {
-  const unplaced = [], filled = new Set();
+  const unplaced = [], filled = new Set(), wrote = [];
   for (const field of ['hook', 'title', 'body', 'cta']) {
     if (texts[field] == null) continue;
     const text = String(texts[field]);
@@ -33,18 +33,20 @@ export function fillPage(layers, texts, place) {
       const body = layers.find((l) => layerRole(l) === 'body');
       if (body && !filled.has(body)) layer = body;
     }
-    if (layer) { layer.text = text; if (text) filled.add(layer); }
+    if (layer) { layer.text = text; if (text) { filled.add(layer); wrote.push({ field, layerId: layer.id }); } }
     else if (text) unplaced.push({ field, text });
   }
-  return { unplaced };
+  return { unplaced, filled: wrote };
 }
 
 export function fillDesign(d, content) {
-  const unplaced = [];
+  const unplaced = [], filled = [];
   const run = (i, texts, place) => {
     const page = d.pages[i];
     if (!page) return;
-    for (const u of fillPage(page.layers, texts, place).unplaced) unplaced.push({ slide: i, ...u });
+    const r = fillPage(page.layers, texts, place);
+    for (const u of r.unplaced) unplaced.push({ slide: i, ...u });
+    for (const f of r.filled) filled.push({ slide: i, ...f });
   };
   if (content.brief.format === 'carousel') {
     const slides = carouselSlides(content), last = d.pages.length - 1;
@@ -59,7 +61,8 @@ export function fillDesign(d, content) {
     const c = content.copy || {};
     run(0, { hook: c.hook, body: c.body, cta: c.cta }, 'single');
   }
-  return { unplaced };
+  /* filled: the layers given non-empty text ({ slide, layerId, field }), the only ones worth an overflow check */
+  return { unplaced, filled };
 }
 
 export function overflows(layer, measure) {

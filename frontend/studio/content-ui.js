@@ -338,8 +338,8 @@ export function installContent(ctx) {
   /** a brand template has no text it would put the hook in (and has text to choose from) */
   const needsRoles = (t) => !!t && t.own && textLayers(t.src).length > 0 && !t.src.some((l) => ['hook', 'title'].includes(layerRole(l)));
   const measure = (() => { let cv; return (text, font) => { cv = cv || document.createElement('canvas').getContext('2d'); if (!cv) return 0; cv.font = font; return cv.measureText(text).width; }; })();
-  /** layers given content text that don't fit their box: { slide, layerId, field } */
-  const overflowList = (d) => d.pages.flatMap((pg, i) => pg.layers.filter((l) => ['hook', 'title', 'body', 'cta'].includes(layerRole(l)) && overflows(l, measure)).map((l) => ({ slide: i, layerId: l.id, field: layerRole(l) })));
+  /** of the layers fillDesign wrote text into (its `filled`), those that don't fit their box: { slide, layerId, field } */
+  const overflowList = (d, filled) => filled.filter((f) => { const l = (d.pages[f.slide] || { layers: [] }).layers.find((x) => x.id === f.layerId); return l && overflows(l, measure); });
   const slideCount = (c) => ((c.brief || {}).format === 'carousel' ? Math.max(1, (c.slides || []).length) : 1);
 
   ACT.ctSend = (a) => {
@@ -426,7 +426,7 @@ export function installContent(ctx) {
           map = brandTplMap(st.ratio, st.picks);
           const cover = map[st.cover];
           const d = createDesign({ name: String(x.title || 'Untitled content').slice(0, 80), tpl: tpl(), ratio: st.ratio, slides: slideCount(x), source: 'Content', tpls: map,
-            mutate: (d) => { const res = fillDesign(d, x); d.contentId = x.id; if (cover) d.fromTpl = cover.tid; d.fillNotice = [...res.unplaced, ...overflowList(d)]; } });
+            mutate: (d) => { const res = fillDesign(d, x); d.contentId = x.id; if (cover) d.fromTpl = cover.tid; d.fillNotice = [...res.unplaced, ...overflowList(d, res.filled)]; } });
           const bk = brand(); bk.contentTpl = carousel ? { cover: st.cover, middle: st.middle, end: st.end } : { ...(bk.contentTpl || {}), cover: st.cover };
           x.designId = d.id; x.status = 'In design'; saveContent(x);
           close(); toast('Sent to Studio'); location.hash = '#/editor/' + d.id;

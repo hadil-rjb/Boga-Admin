@@ -77,4 +77,13 @@ describe('content-fill', () => {
     const a = buildPages(2, 'quote', TPL, 1080, 1350);
     expect(a[0]).not.toBe(a[1]);
   });
+  it('fillDesign reports the layers it wrote text into, not template placeholders', () => {
+    const pg = (id) => ({ layers: [{ id: id + 't', type: 'text', name: 'Title', text: 'placeholder' }, { id: id + 'b', type: 'text', name: 'Body', text: 'placeholder body' }] });
+    const d = { pages: [pg('a'), pg('b'), pg('c')] };
+    const r = fillDesign(d, { brief: { format: 'carousel' }, copy: { cta: 'Book' }, slides: [{ id: '1', type: 'hook', title: 'Hi', body: '' }, { id: '2', type: 'point', title: '', body: 'Only body' }, { id: '3', type: 'cta', title: 'End', body: '' }] });
+    expect(r.filled).toEqual([{ slide: 0, field: 'title', layerId: 'at' }, { slide: 1, field: 'body', layerId: 'bb' }, { slide: 2, field: 'title', layerId: 'ct' }, { slide: 2, field: 'cta', layerId: 'cb' }]);
+    expect(r.unplaced).toEqual([]);
+    const L = [{ id: 'x', type: 'text', name: 'Title' }];
+    expect(fillPage(L, { title: 'T', body: 'B' }, 'cover')).toEqual({ unplaced: [{ field: 'body', text: 'B' }], filled: [{ field: 'title', layerId: 'x' }] });
+  });
 });

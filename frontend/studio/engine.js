@@ -919,6 +919,7 @@ Object.assign(ACT, {
   dDup: (a) => {
     const d = getD(a.dataset.id); if (!d || !canEdit()) return;
     const c = JSON.parse(JSON.stringify(d));
+    delete c.fillNotice; // the original's notice about its own text
     c.id = 'd' + uid(); c.name = (d.name + ' (copy)').slice(0, 80); c.status = 'Draft'; c.upd = 'Just now', c.at = Date.now();
     // the copy is a design of its own: it is not linked to the Figma frame of the original
     if (c.source === 'Figma') { c.source = 'Template'; delete c.figma; }
@@ -13558,38 +13559,44 @@ const edApi = { all: () => edAll(), stage: () => edStage(), panel: () => edPanel
 /* the shell (video-studio.js) takes videos over: rail, transport, timeline and inspector; the footage editor is its `video` source */
 /* the Content board (#/content); the content page, AI rail and Send to Studio extend this ctx */
 installContent({ S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages });
-/* a design sent from Content opens once with its fill notice: text that found no layer (Copy) and text longer than its box (Select) */
+/* a design sent from Content opens with its fill notice: text that found no layer (Copy) and text longer than its box
+   (Select). It is a panel over the canvas, not a modal, so Select can show the layer while every row stays; only OK or
+   the close button dismisses it, which deletes d.fillNotice (synced like any edit). Left open, it shows again next time. */
 {
   const _oeFill = openEditor;
   openEditor = function () {
     const r = _oeFill.apply(this, arguments), d = ED.d;
     if (d && Array.isArray(d.fillNotice) && $('.ed')) {
-      const list = d.fillNotice; delete d.fillNotice; save(); // shown once: the deletion syncs like any edit
-      if (list.length) fillNoticeModal(d, list);
+      if (d.fillNotice.length) fillNoticePanel(d, d.fillNotice); else { delete d.fillNotice; save(); }
     }
     return r;
   };
+  addEventListener('hashchange', () => { if (!/^#\/editor\//.test(location.hash)) { const x = $('#fillNt'); if (x) x.remove(); } });
 }
-function fillNoticeModal(d, list) {
+function fillNoticePanel(d, list) {
+  const old = $('#fillNt'); if (old) old.remove();
+  const stage = $('.ed-stage'); if (!stage) return;
   const many = d.pages.length > 1, FL = { hook: 'hook', title: 'title', body: 'body', cta: 'call to action', kicker: 'kicker', handle: 'handle' };
   const where = (x) => (many ? `Slide ${x.slide + 1} ` : 'The ') + (FL[x.field] || 'text');
   const un = list.filter((x) => !x.layerId && x.text), ov = list.filter((x) => x.layerId);
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-  modal(`<div class="mh"><h2>Check the text</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
-    <div class="mb fill-nt">${un.length ? `<p class="sm-t"><b>${un.length} piece${un.length > 1 ? 's' : ''} of text had no place in this template</b></p>
+  const el = document.createElement('section'); el.id = 'fillNt'; el.className = 'fill-nt card'; el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Check the text');
+  el.innerHTML = `<div class="row" style="gap:8px"><b class="grow">Check the text</b><button class="btn ghost icon sm" data-fok aria-label="Dismiss">${ic('x', 16)}</button></div>
+    <div class="fill-b">${un.length ? `<p class="sm-t">${un.length} piece${un.length > 1 ? 's' : ''} of text had no place in this template</p>
       <ul class="fill-l">${un.map((x, i) => `<li class="row" style="gap:10px;align-items:flex-start"><div class="grow"><small class="xs-t muted">${esc(cap(where(x)))}</small><p class="sm-t" style="margin:2px 0 0;white-space:pre-wrap">${esc(x.text)}</p></div><button class="btn secondary sm" data-fcopy="${i}">${ic('copy', 14)}Copy</button></li>`).join('')}</ul>` : ''}
       ${ov.length ? `<ul class="fill-l">${ov.map((x, i) => `<li class="row" style="gap:10px"><span class="grow sm-t">${ic('alert', 14)} ${esc(where(x))} is longer than its box</span><button class="btn secondary sm" data-fsel="${i}">Select</button></li>`).join('')}</ul>` : ''}</div>
-    <div class="mf"><button class="btn primary" data-close>OK</button></div>`, {
-    onMount: (bg, close) => bg.addEventListener('click', (e) => {
-      const c = e.target.closest('[data-fcopy]'), s = e.target.closest('[data-fsel]');
-      if (c) { const t = un[+c.dataset.fcopy].text; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Copied'), () => toast('Could not copy')); }
-      if (s) {
-        const x = ov[+s.dataset.fsel], pg = ED.d === d && d.pages[x.slide];
-        if (!pg || !pg.layers.some((l) => l.id === x.layerId)) return toast('That layer is no longer there');
-        ED.pi = x.slide; ED.sel = x.layerId; edAll(); close();
-      }
-    }),
+    <div class="row" style="justify-content:flex-end"><button class="btn primary sm" data-fok>OK</button></div>`;
+  el.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-fcopy]'), s = e.target.closest('[data-fsel]'), ok = e.target.closest('[data-fok]');
+    if (c) { const t = un[+c.dataset.fcopy].text; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Copied'), () => toast('Could not copy')); }
+    if (s) {
+      const x = ov[+s.dataset.fsel], pg = ED.d === d && d.pages[x.slide];
+      if (!pg || !pg.layers.some((l) => l.id === x.layerId)) return toast('That layer is no longer there');
+      ED.pi = x.slide; ED.sel = x.layerId; edAll(); // the panel stays: the other rows are still there
+    }
+    if (ok) { el.remove(); if (d.fillNotice) { delete d.fillNotice; save(); } }
   });
+  stage.append(el);
 }
 const VS = installVideoStudio({ ED, ACT, IC, ic, esc, wrapEd, ed: edApi, editable: () => !persist.readOnly });
 /* the shared caption panels (Captions, for videos and reels) */
