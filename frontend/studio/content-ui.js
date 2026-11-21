@@ -6,11 +6,13 @@
    a title search and network chips. Under 768px the CSS turns the columns into a list grouped by status.
    ============================================================ */
 import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError } from './content-ai.js';
-import { layerRole, textLayers, fillDesign, overflows } from './content-fill.js';
+import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './content-fill.js';
 import { STATUSES, SLIDE_TYPES, OBJECTIVES, columns, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, withBrandDefaults } from './content-model.js';
 
 export function installContent(ctx) {
   const { S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages } = ctx;
+  // the tracked page globals (runtime.js): destroy() removes these listeners and timers when the studio unmounts
+  const { document, addEventListener, setTimeout, clearTimeout } = ctx.scope;
   const B = { q: '', pf: new Set() }; // board filters
   const approveOn = () => !!(brand() || {}).approveContent;
   const role = () => (persist.readOnly ? 'viewer' : user.role);
@@ -29,7 +31,7 @@ export function installContent(ctx) {
 
   function card(c) {
     const b = c.brief || {}, n = (c.slides || []).length, fmt = b.format === 'carousel' ? 'Carousel' + (n ? ' · ' + n + ' slide' + (n > 1 ? 's' : '') : '') : 'Single';
-    const changes = c.review && c.review.note, gone = designGone(c, S.designs), drag = role() !== 'viewer';
+    const changes = c.status === 'Writing' && c.review && c.review.note, gone = designGone(c, S.designs), drag = role() !== 'viewer';
     return `<div class="ct-card" ${drag ? 'draggable="true"' : ''} data-ctdrag="${esc(c.id)}" data-act="ctOpen" data-cid="${esc(c.id)}" tabindex="0" role="button" aria-label="Open ${esc(c.title || 'Untitled content')}">
       <b class="ct-t">${esc(c.title || 'Untitled content')}</b>
       ${changes ? `<span class="ct-badge warn">Changes requested</span>` : ''}${gone ? `<span class="ct-badge off">Design deleted</span>` : ''}
@@ -72,8 +74,8 @@ export function installContent(ctx) {
   const opts = () => ({ role: role(), approveRequired: approveOn() });
   /** may the current user change this content? (viewers never; while In review, only Owners) */
   const canEdit = (c) => !!c && role() !== 'viewer' && !(approveOn() && c.status === 'In review' && role() !== 'admin');
-  /** approved with approval on: fields stay read-only until the user confirms it goes back to Writing */
-  const locked = (c) => !!c && approveOn() && c.status === 'Approved' && canEdit(c);
+  /** approved or in design with approval on: fields stay read-only until the user confirms it goes back to Writing */
+  const locked = (c) => !!c && approveOn() && (c.status === 'Approved' || c.status === 'In design') && canEdit(c);
   const ro = (c) => (!canEdit(c) || locked(c) ? 'readonly' : '');
   const dis = (c) => (canEdit(c) ? '' : 'disabled');
 
@@ -173,11 +175,11 @@ export function installContent(ctx) {
   }
   function banners(c) {
     const rv = c.review || {}, out = [];
-    if (rv.note) out.push(`<div class="note warn ct-pin" data-ct-note>${ic('alert', 16)}<div class="grow"><b>Changes requested${rv.by ? ' by ' + esc(rv.by) : ''}</b>${rv.at ? ` <span class="muted">· ${esc(when(rv.at))}</span>` : ''}<p class="ct-pre">${esc(rv.note)}</p></div></div>`);
+    if (rv.note && c.status === 'Writing') out.push(`<div class="note warn ct-pin" data-ct-note>${ic('alert', 16)}<div class="grow"><b>Changes requested${rv.by ? ' by ' + esc(rv.by) : ''}</b>${rv.at ? ` <span class="muted">· ${esc(when(rv.at))}</span>` : ''}<p class="ct-pre">${esc(rv.note)}</p></div></div>`);
     if (approveOn() && c.status === 'In review') out.push(role() === 'admin'
       ? `<div class="note ct-revbar">${ic('clock', 16)}<span class="grow">Waiting for your review</span>${approveBtns()}</div>`
       : `<div class="note">${ic('lock', 16)}<span>In review: an Owner approves it or asks for changes. You can still comment.</span></div>`);
-    else if (locked(c)) out.push(`<div class="note">${ic('check', 16)}<span>Approved${rv.by ? ' by ' + esc(rv.by) : ''}. Editing sends it back to Writing to be approved again.</span></div>`);
+    else if (locked(c)) out.push(`<div class="note">${ic('check', 16)}<span>${c.status === 'In design' ? 'In design' : 'Approved'}${rv.by ? ' (approved by ' + esc(rv.by) + ')' : ''}. Editing sends it back to Writing to be approved again.</span></div>`);
     if (persist.readOnly) out.push(`<div class="note">${ic('eye', 16)}<span>View only</span></div>`);
     return out.join('');
   }
@@ -348,8 +350,15 @@ export function installContent(ctx) {
     flush();
     const c = find(c0.id); if (!c) return;
     const r = readyToSend(c, approveOn()); if (!r.ok) return toast(r.missing);
-    if (c.designId && !designGone(c, S.designs) && !confirm('Send again? This creates a new design.')) return;
-    sendModal(c);
+    if (!c.designId || designGone(c, S.designs)) return sendModal(c);
+    modal(`<div class="mh"><h2>Send again?</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
+      <div class="mb"><p class="sm-t">This creates a new design. The one already in Studio stays as it is.</p></div>
+      <div class="mf"><button class="btn secondary" data-close>Cancel</button><button class="btn primary" data-ct-again>Send again</button></div>`, {
+      onMount: (bg, close) => {
+        const go = bg.querySelector('[data-ct-again]'); setTimeout(() => go.focus(), 30);
+        go.addEventListener('click', () => { close(); const x = find(c.id); if (x) sendModal(x); });
+      },
+    });
   };
 
   function sendModal(c) {
@@ -369,6 +378,8 @@ export function installContent(ctx) {
     };
     const chosen = () => [...new Set(slots.map(([k]) => st[k]))];
     const tpl = () => (carousel ? { cover: st.cover, middle: st.middle, end: st.end } : st.cover);
+    /** per page of an n-page design: built from a built-in template (its sample text is cleared on middle and end pages) */
+    const builtIn = (n) => pageTemplates(n, tpl()).map((k) => !!TPL[k]);
     /** brand templates picked that need roles, once each */
     const roleTpls = () => chosen().filter((k) => needsRoles(map[k]));
     function rolesHTML() {
@@ -381,7 +392,7 @@ export function installContent(ctx) {
       const k = carousel ? Math.min(n, 3) : 1, m = brandTplMap(st.ratio, st.picks);
       const slides = carousel ? (() => { const ss = carouselSlides(c), pick = k === 3 ? [ss[0], ss[1], ss[ss.length - 1]] : ss.slice(0, k); return pick.map((s) => ({ ...s, linked: false })); })() : [];
       const d = { pages: designPages(tpl(), st.ratio, k, m) };
-      fillDesign(d, carousel ? { ...c, slides } : c);
+      fillDesign(d, carousel ? { ...c, slides } : c, { builtIn: builtIn(k) });
       const lab = carousel ? (k === 3 ? ['Cover', 'Middle', 'End'] : k === 2 ? ['Cover', 'End'] : ['Cover']) : [''];
       return d.pages.map((pg, i) => `<figure class="ct-pv">${thumb(pg, st.ratio, 110, 138)}${lab[i] ? `<figcaption class="xs-t muted">${lab[i]}</figcaption>` : ''}</figure>`).join('');
     }
@@ -426,7 +437,7 @@ export function installContent(ctx) {
           map = brandTplMap(st.ratio, st.picks);
           const cover = map[st.cover];
           const d = createDesign({ name: String(x.title || 'Untitled content').slice(0, 80), tpl: tpl(), ratio: st.ratio, slides: slideCount(x), source: 'Content', tpls: map,
-            mutate: (d) => { const res = fillDesign(d, x); d.contentId = x.id; if (cover) d.fromTpl = cover.tid; d.fillNotice = [...res.unplaced, ...overflowList(d, res.filled)]; } });
+            mutate: (d) => { const res = fillDesign(d, x, { builtIn: builtIn(d.pages.length) }); d.contentId = x.id; if (cover) d.fromTpl = cover.tid; d.fillNotice = [...res.unplaced, ...overflowList(d, res.filled)]; } });
           const bk = brand(); bk.contentTpl = carousel ? { cover: st.cover, middle: st.middle, end: st.end } : { ...(bk.contentTpl || {}), cover: st.cover };
           x.designId = d.id; x.status = 'In design'; saveContent(x);
           close(); toast('Sent to Studio'); location.hash = '#/editor/' + d.id;

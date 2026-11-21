@@ -20,6 +20,8 @@ export function pageTemplates(n, tpl) {
 }
 
 const TARGETS = { hook: ['hook', 'title'], title: ['title', 'hook'], body: ['body'], cta: ['cta'] };
+/* on an end page the CTA may fall back to a title layer this pass left free (spec §6: the end slide's text → cta layer first) */
+const END_CTA = ['cta', 'title'];
 
 export function fillPage(layers, texts, place) {
   const unplaced = [], filled = new Set(), wrote = [];
@@ -27,7 +29,8 @@ export function fillPage(layers, texts, place) {
     if (texts[field] == null) continue;
     const text = String(texts[field]);
     let layer = null;
-    for (const r of TARGETS[field]) { layer = layers.find((l) => layerRole(l) === r); if (layer) break; }
+    const targets = field === 'cta' && place === 'end' ? END_CTA : TARGETS[field];
+    for (const r of targets) { layer = layers.find((l) => layerRole(l) === r && !filled.has(l)); if (layer) break; }
     /* the CTA may borrow the body layer on an end page, but only with real text and never over text filled in this pass */
     if (!layer && field === 'cta' && place === 'end' && text) {
       const body = layers.find((l) => layerRole(l) === 'body');
@@ -39,7 +42,12 @@ export function fillPage(layers, texts, place) {
   return { unplaced, filled: wrote };
 }
 
-export function fillDesign(d, content) {
+/**
+ * Fills every page of `d` from the content. `opts.builtIn[i]`: page i comes from a built-in template, whose sample
+ * kicker and unnamed text is cleared on carousel middle and end pages (Ruling 11; handles stay, brand templates untouched).
+ */
+export function fillDesign(d, content, opts = {}) {
+  const builtIn = opts.builtIn || [];
   const unplaced = [], filled = [];
   const run = (i, texts, place) => {
     const page = d.pages[i];
@@ -53,8 +61,13 @@ export function fillDesign(d, content) {
     d.pages.forEach((_, i) => {
       const s = slides[i] || { title: '', body: '' };
       const place = i === 0 ? 'cover' : i === last ? 'end' : 'middle';
-      const texts = { title: s.title, body: s.body };
-      if (place === 'end') texts.cta = (content.copy || {}).cta || '';
+      let texts = { title: s.title, body: s.body };
+      if (place === 'end') {
+        const cta = String((content.copy || {}).cta || '');
+        // the last slide carries the CTA (linked, or the same text): its text is the CTA, placed once (cta layer first)
+        texts = s.linked || String(s.title || '').trim() === cta.trim() ? { body: s.body, cta: s.title } : { ...texts, cta };
+      }
+      if (place !== 'cover' && builtIn[i]) d.pages[i] && d.pages[i].layers.forEach((l) => { const r = layerRole(l); if (l.type === 'text' && (r === 'kicker' || r == null)) l.text = ''; });
       run(i, texts, place);
     });
   } else {

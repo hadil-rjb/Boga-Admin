@@ -439,7 +439,13 @@ function createPersist() {
       cur.items.set(k, hash(stable(item)));
       cur.values.set(k, { brandId, item });
     });
-    onRefused?.(items);
+    // not fetched (refetch failed, or the item isn't there): out of the synced state, so the next save sends it again
+    const got = new Set(items.map(({ brandId, item }) => `c|${brandId}|${item.id}`));
+    list.forEach((r: any) => {
+      const k = `c|${r.brandId}|${r.id}`;
+      if (!got.has(k)) { cur.items.delete(k); cur.values.delete(k); }
+    });
+    if (items.length) onRefused?.(items);
   }
 
   async function push(): Promise<void> {

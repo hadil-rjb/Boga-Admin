@@ -304,4 +304,32 @@ describe("persist: contents", () => {
     expect(del.deleted.contents).toEqual([{ brandId: "b", id: "c2" }]);
     expect(del.brands).toBeUndefined();
   });
+
+  it.each([["the refetch fails", "fail"], ["the refetch doesn't return it", "missing"]])("a refused content: when %s, it is re-sent with the next save and not handed to the engine", async (_t, how) => {
+    let refuse = false;
+    const real = api.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+      if ((init.method || "GET") === "GET" && refuse) {
+        if (how === "fail") throw new Error("offline");
+        return real(url, init);
+      }
+      const r = await real(url, init);
+      if (init.method !== "PATCH" || !refuse) return r;
+      const out = await r.json();
+      return { ok: true, status: 200, json: async () => ({ ...out, refused: [{ brandId: "b", id: "c1" }] }) } as any;
+    }));
+    const p = await page();
+    const got: any[] = [];
+    p.persist.onRefused((list) => got.push(list));
+    p.state.data.b.contents = [{ id: "c1", title: "One", status: "Approved" }, { id: "c2", title: "Two", status: "Idea" }];
+    refuse = true;
+    await p.persist.flush();
+    refuse = false;
+    expect(got).toEqual([]);
+    const calls = () => (globalThis.fetch as any).mock.calls.filter(([, i]: any) => i?.method === "PATCH").map(([, i]: any) => JSON.parse(String(i.body)));
+    p.state.data.b.contents[1].title = "Two!";
+    await p.persist.flush();
+    expect(calls().at(-1).contents.map((u: any) => u.item.id).sort()).toEqual(["c1", "c2"]);
+  });
 });
+

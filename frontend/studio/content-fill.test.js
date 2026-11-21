@@ -86,4 +86,73 @@ describe('content-fill', () => {
     const L = [{ id: 'x', type: 'text', name: 'Title' }];
     expect(fillPage(L, { title: 'T', body: 'B' }, 'cover')).toEqual({ unplaced: [{ field: 'body', text: 'B' }], filled: [{ field: 'title', layerId: 'x' }] });
   });
+
+  describe('end slide CTA (Ruling 10)', () => {
+    const content = (last) => ({ brief: { format: 'carousel' }, copy: { hook: 'Hook', cta: 'Book a call' },
+      slides: [{ id: 'a', type: 'hook', title: '', body: '', linked: true }, { id: 'b', type: 'point', title: 'Point', body: 'Why' }, last] });
+    const linked = { id: 'c', type: 'cta', title: '', body: '', linked: true };
+    const count = (d, t) => d.pages[2].layers.filter((l) => l.text === t).length;
+    const design = (k) => ({ pages: buildPages(3, k, TPL, 1080, 1350).map((layers) => ({ layers })) });
+
+    it('quote (no cta layer): the linked CTA goes to the title layer, once', () => {
+      const d = design('quote'), r = fillDesign(d, content(linked));
+      expect(count(d, 'Book a call')).toBe(1);
+      expect(d.pages[2].layers.find((l) => layerRole(l) === 'title').text).toBe('Book a call');
+      expect(r.unplaced).toEqual([]);
+    });
+    it('launch (has a cta layer): the linked CTA goes to the cta layer, once', () => {
+      const d = design('launch'), r = fillDesign(d, content(linked));
+      expect(count(d, 'Book a call')).toBe(1);
+      expect(d.pages[2].layers.find((l) => layerRole(l) === 'cta').text).toBe('Book a call');
+      expect(r.unplaced).toEqual([]);
+    });
+    it('a template with neither a cta nor a title layer: the CTA takes the empty body, once', () => {
+      const d = { pages: [0, 1, 2].map((i) => ({ layers: [{ id: 'b' + i, type: 'text', name: 'Body', text: 'x' }] })) };
+      const r = fillDesign(d, content(linked));
+      expect(count(d, 'Book a call')).toBe(1);
+      expect(r.unplaced.filter((u) => u.slide === 2)).toEqual([]);
+    });
+    it('an unlinked last slide whose title equals the CTA is placed once, not reported', () => {
+      const d = design('launch'), r = fillDesign(d, content({ id: 'c', type: 'cta', title: 'Book a call', body: '' }));
+      expect(count(d, 'Book a call')).toBe(1);
+      expect(r.unplaced).toEqual([]);
+    });
+    it('a different last slide keeps its title and gets the CTA separately', () => {
+      const d = design('launch'); fillDesign(d, content({ id: 'c', type: 'point', title: 'Last point', body: '' }));
+      const L = d.pages[2].layers;
+      expect(L.find((l) => layerRole(l) === 'title').text).toBe('Last point');
+      expect(L.find((l) => layerRole(l) === 'cta').text).toBe('Book a call');
+    });
+    it('the CTA on the slide never overwrites a filled body; with no place it is unplaced', () => {
+      const d = { pages: [0, 1, 2].map((i) => ({ layers: [{ id: 'b' + i, type: 'text', name: 'Body', text: '' }] })) };
+      const r = fillDesign(d, content({ ...linked, body: 'Body text' }));
+      expect(d.pages[2].layers[0].text).toBe('Body text');
+      expect(r.unplaced.filter((u) => u.slide === 2)).toEqual([{ slide: 2, field: 'cta', text: 'Book a call' }]);
+    });
+  });
+
+  describe('template sample text (Ruling 11)', () => {
+    const content = { brief: { format: 'carousel' }, copy: { hook: 'Hook', cta: 'Go' }, slides: [{ id: 'a', type: 'hook', title: 'T1', body: '' }, { id: 'b', type: 'point', title: 'T2', body: '' }, { id: 'c', type: 'cta', title: 'Go', body: '' }] };
+    const byName = (pg, n) => pg.layers.find((l) => l.name === n);
+    it('built-in middle and end pages lose kicker and unnamed sample text; handles stay; the cover keeps them', () => {
+      const d = { pages: buildPages(3, 'stat', TPL, 1080, 1350).map((layers) => ({ layers })) };
+      fillDesign(d, content, { builtIn: [true, true, true] });
+      expect(byName(d.pages[0], 'Label').text).not.toBe('');
+      expect(byName(d.pages[1], 'Label').text).toBe('');
+      expect(byName(d.pages[2], 'Label').text).toBe('');
+      expect(byName(d.pages[1], 'URL').text).toBe('uxboga.com');
+      const e = { pages: buildPages(3, 'event', TPL, 1080, 1350).map((layers) => ({ layers })) };
+      fillDesign(e, content, { builtIn: [true, true, true] });
+      expect(byName(e.pages[1], 'Where').text).toBe('');
+      expect(byName(e.pages[0], 'Where').text).not.toBe('');
+    });
+    it('brand template pages and single posts are untouched', () => {
+      const d = { pages: buildPages(3, 'stat', TPL, 1080, 1350).map((layers) => ({ layers })) };
+      fillDesign(d, content, { builtIn: [true, false, false] });
+      expect(byName(d.pages[1], 'Label').text).not.toBe('');
+      const s = { pages: [{ layers: TPL.stat.fn(1080, 1350) }] };
+      fillDesign(s, { brief: { format: 'single' }, copy: { hook: 'H' } }, { builtIn: [true] });
+      expect(byName(s.pages[0], 'Label').text).not.toBe('');
+    });
+  });
 });
