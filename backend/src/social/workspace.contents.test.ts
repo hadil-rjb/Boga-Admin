@@ -124,6 +124,8 @@ describe("approval guard", () => {
     expect((await b.svc.get())!.data.b1.contents[0].status).toBe("In design");
     const c = setup(undefined, stored("In design"));
     expect(((await c.svc.applyDelta(upsert({ id: "c1", status: "In design", copy: { hook: "x" } }), { role: "editor" })) as any).refused).toBeUndefined();
+    const saved = (await c.svc.get())!.data.b1.contents[0];
+    expect(saved.status).toBe("In design"); expect(saved.copy.hook).toBe("x");
   });
 
   it("a new item with a refused status is saved as Writing", async () => {
@@ -138,8 +140,50 @@ describe("full replace", () => {
   it("contents never land in the brand's extraData, and are stored", async () => {
     const { svc, brands, contents } = setup([]);
     brands.bulkWrite = async (ops: any[]) => { brands.docs.push(...ops.map((o: any) => o.replaceOne.replacement)); return {}; };
-    await svc.replace({ brands: [{ id: "b1", name: "B" }], data: { b1: { designs: [], posts: [], contents: [{ id: "c1", status: "Idea" }] } }, active: "b1" } as any);
+    await svc.replace({ brands: [{ id: "b1", name: "B" }], data: { b1: { designs: [], posts: [], contents: [{ id: "c1", status: "Idea" }] } }, active: "b1" } as any, { role: "admin" });
     expect(brands.docs[0].extraData.contents).toBeUndefined();
     expect(contents.docs.map((c: any) => c.id)).toEqual(["c1"]);
+  });
+});
+
+describe("owner-only fields", () => {
+  const stored = (status: string, review?: any) => [{ brandId: "b1", id: "c1", order: 0, status, ...(review ? { review } : {}) }];
+
+  it("an editor's review is replaced by the stored one even when the status is allowed", async () => {
+    const { svc } = setup(undefined, stored("Writing", { by: "owner" }));
+    const r: any = await svc.applyDelta(upsert({ id: "c1", status: "In review", review: { by: "me" } }), { role: "editor" });
+    expect(r.refused).toBeUndefined();
+    const c = (await svc.get())!.data.b1.contents[0];
+    expect(c.status).toBe("In review"); expect(c.review).toEqual({ by: "owner" });
+    const n = setup();
+    await n.svc.applyDelta(upsert({ id: "n", status: "Idea", review: { by: "me" } }), { role: "editor" });
+    expect((await n.svc.get())!.data.b1.contents[0].review).toBeUndefined();
+  });
+
+  it("an editor can't switch approval off in the same delta, and the content is refused", async () => {
+    const { svc, brands } = setup(undefined, stored("In review"));
+    const r: any = await svc.applyDelta({ brands: [{ id: "b1", kit: { name: "B", approveContent: false } }], contents: [{ brandId: "b1", item: { id: "c1", status: "Approved" } }] } as any, { role: "editor" });
+    expect(r.refused).toEqual([{ brandId: "b1", id: "c1" }]);
+    expect(brands.docs.find((b: any) => b._id === "b1").approveContent).toBe(true);
+    expect((await svc.get())!.data.b1.contents[0].status).toBe("In review");
+  });
+
+  it("an owner can change the flag; a new brand from an editor gets false", async () => {
+    const { svc, brands } = setup();
+    await svc.applyDelta({ brands: [{ id: "b1", kit: { name: "B", approveContent: false } }] } as any, { role: "admin" });
+    expect(brands.docs.find((b: any) => b._id === "b1").approveContent).toBe(false);
+    await svc.applyDelta({ brands: [{ id: "b9", kit: { name: "N", approveContent: true } }] } as any, { role: "editor" });
+    expect(brands.docs.find((b: any) => b._id === "b9").approveContent).toBe(false);
+  });
+
+  it("an editor's full replace is guarded and keeps the flag", async () => {
+    const { svc, brands, contents } = setup(undefined, stored("In review", { by: "owner" }));
+    brands.bulkWrite = async (ops: any[]) => { for (const o of ops) { const i = brands.docs.findIndex((d: any) => d._id === o.replaceOne.filter._id); if (i >= 0) brands.docs[i] = o.replaceOne.replacement; else brands.docs.push(o.replaceOne.replacement); } return {}; };
+    const r: any = await svc.replace({ brands: [{ id: "b1", name: "B", approveContent: false }], data: { b1: { contents: [{ id: "c1", status: "Approved", review: { by: "me" } }, { id: "n1", status: "In design" }] } }, active: "b1" } as any, { role: "editor" });
+    expect(r.refused).toEqual([{ brandId: "b1", id: "c1" }, { brandId: "b1", id: "n1" }]);
+    expect(brands.docs[0].approveContent).toBe(true);
+    const byId = Object.fromEntries(contents.docs.map((c: any) => [c.id, c]));
+    expect(byId.c1.status).toBe("In review"); expect(byId.c1.review).toEqual({ by: "owner" });
+    expect(byId.n1.status).toBe("Writing");
   });
 });

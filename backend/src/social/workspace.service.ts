@@ -77,13 +77,27 @@ export class WorkspaceService {
    * Replaces the whole workspace with a snapshot (e.g. restoring an "Export JSON" backup).
    * Unchanged designs/posts are skipped using a content hash.
    */
-  async replace(dto: WorkspaceDto) {
+  async replace(dto: WorkspaceDto, actor: { role?: string } = {}) {
     const brandIds = dto.brands.map((b) => String(b.id));
+    const owner = actor.role === "admin";
+    // approveContent is Owner-only: anyone else keeps the stored flag (false for a new brand)
+    const flags = owner ? new Map<string, boolean>() : await this.approveFlags(brandIds);
+    const lock = (id: string) => (owner ? {} : { approveContent: flags.get(id) ?? false });
+    const refused: { brandId: string; id: string }[] = [];
+    if (!owner) {
+      for (const b of dto.brands) {
+        const id = String(b.id), d = dto.data[id];
+        if (!d?.contents?.length) continue;
+        const list = d.contents.filter((c: Item) => c && c.id).map((item: Item) => ({ brandId: id, item }));
+        refused.push(...(await this.guardContents(list, actor, flags)));
+        d.contents = list.map((u: { item: Item }) => u.item);
+      }
+    }
 
     await this.brands.bulkWrite(
       dto.brands.map(
         (b, order): AnyBulkWriteOperation => ({
-          replaceOne: { filter: { _id: String(b.id) }, replacement: this.brandDoc({ id: b.id, kit: b, content: dto.data[b.id] }, order), upsert: true },
+          replaceOne: { filter: { _id: String(b.id) }, replacement: { ...this.brandDoc({ id: b.id, kit: b, content: dto.data[b.id] }, order), ...lock(String(b.id)) }, upsert: true },
         }),
       ),
       { ordered: false },
@@ -114,7 +128,7 @@ export class WorkspaceService {
       { $set: { active: dto.active || brandIds[0], set: dto.set ?? {} } },
       { upsert: true, new: true, setDefaultsOnInsert: true },
     );
-    return { ok: true, updatedAt: (ws as any)?.updatedAt };
+    return { ok: true, updatedAt: (ws as any)?.updatedAt, ...(refused.length ? { refused } : {}) };
   }
 
   /**
@@ -139,6 +153,8 @@ export class WorkspaceService {
       ]);
     }
 
+    // The flag as stored before this request: the guard uses it, and non-Owners can't change it
+    const flags = actor.role === "admin" ? new Map<string, boolean>() : await this.approveFlags([...(dto.brands || []).map((b) => b.id), ...(dto.contents || []).map((c) => c.brandId)]);
     if (dto.brands?.length) {
       const existing = new Map((await this.brands.find({}, { order: 1 }).lean()).map((b) => [b._id, b.order]));
       let next = existing.size;
@@ -155,7 +171,7 @@ export class WorkspaceService {
       );
       await this.brands.bulkWrite(
         dto.brands.map((b): AnyBulkWriteOperation => ({
-          replaceOne: { filter: { _id: b.id }, replacement: this.brandDoc({ ...b, kit: keepDesignSystem(b.kit, systems.get(b.id)) }, orderOf(b.id)), upsert: true },
+          replaceOne: { filter: { _id: b.id }, replacement: { ...this.brandDoc({ ...b, kit: keepDesignSystem(b.kit, systems.get(b.id)) }, orderOf(b.id)), ...(actor.role === "admin" ? {} : { approveContent: flags.get(b.id) ?? false }) }, upsert: true },
         })),
         { ordered: false },
       );
@@ -171,7 +187,7 @@ export class WorkspaceService {
     await this.applyItems(this.posts, dto.posts, dto.postOrder, del.posts);
     if (dto.posts?.length || del.posts?.length) this.notion.reconcileSoon(); // Notion Calendar, when it shows every post
 
-    const refused = await this.guardContents(dto.contents, actor);
+    const refused = await this.guardContents(dto.contents, actor, flags);
     await this.applyItems(this.contents, dto.contents, dto.contentOrder, del.contents);
 
     const $set: Record<string, unknown> = {};
@@ -186,29 +202,27 @@ export class WorkspaceService {
    * set Approved (unless it already is) or In design (unless Approved or already In design). The item is still
    * saved, but keeps its stored status and review (a brand-new item becomes Writing); it's listed in the result.
    */
-  private async guardContents(upserts: { brandId: string; item: Item }[] | undefined, actor: { role?: string }) {
+  private async approveFlags(ids: string[]) {
+    const rows = await this.brands.find({ _id: { $in: [...new Set(ids.map(String))] } }, { approveContent: 1 }).lean<{ _id: string; approveContent?: boolean }[]>();
+    return new Map(rows.map((r) => [String(r._id), r.approveContent === true]));
+  }
+
+  private async guardContents(upserts: { brandId: string; item: Item }[] | undefined, actor: { role?: string }, flags: Map<string, boolean>) {
     const refused: { brandId: string; id: string }[] = [];
     if (!upserts?.length || actor.role === "admin") return refused;
-    const guarded = new Set(
-      (await this.brands.find({ _id: { $in: [...new Set(upserts.map((u) => u.brandId))] } }, { approveContent: 1 }).lean<{ _id: string; approveContent?: boolean }[]>())
-        .filter((b) => b.approveContent === true).map((b) => String(b._id)),
-    );
-    const list = upserts.filter((u) => u.item?.id && guarded.has(u.brandId));
+    const list = upserts.filter((u) => u.item?.id && flags.get(u.brandId) === true);
     if (!list.length) return refused;
     const rows = await this.contents.find({ $or: list.map(({ brandId, item }) => ({ brandId, id: item.id })) }).select("brandId id status review").lean<Record<string, any>[]>();
     const stored = new Map(rows.map((r) => [`${r.brandId}|${r.id}`, r]));
     for (const u of list) {
       const prev = stored.get(`${u.brandId}|${u.item.id}`), was = prev?.status, now = u.item.status;
       const bad = (now === "Approved" && was !== "Approved") || (now === "In design" && was !== "Approved" && was !== "In design");
-      if (!bad) continue;
-      refused.push({ brandId: u.brandId, id: u.item.id });
       const item: Item = { ...u.item };
-      if (prev) {
-        item.status = prev.status;
-        if (prev.review === undefined) delete item.review; else item.review = prev.review;
-      } else {
-        item.status = "Writing";
-        delete item.review;
+      // only Owners write review
+      if (prev?.review === undefined) delete item.review; else item.review = prev.review;
+      if (bad) {
+        refused.push({ brandId: u.brandId, id: u.item.id });
+        if (prev) item.status = prev.status; else item.status = "Writing";
       }
       u.item = item;
     }

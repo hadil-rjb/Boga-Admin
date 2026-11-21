@@ -26,8 +26,8 @@ export class SocialWorkspaceController {
 
   /** Replace everything with a snapshot, e.g. a JSON backup from Social Media Settings → Data */
   @Roles(...EDIT) @Put("workspace")
-  replace(@Body() dto: WorkspaceDto) {
-    return this.ws.replace(dto);
+  replace(@Req() r: any, @Body() dto: WorkspaceDto) {
+    return this.ws.replace(dto, { role: r.user?.role });
   }
 
   /** Wipe the social workspace (the studio seeds the demo again) */
@@ -53,9 +53,9 @@ export class SocialBrandsController {
   constructor(private readonly svc: BrandsService) {}
 
   @Get() list() { return this.svc.listBrands(); }
-  @Roles(...EDIT) @Post() create(@Body() dto: CreateBrandDto) { return this.svc.createBrand(dto); }
+  @Roles(...EDIT) @Post() create(@Req() r: any, @Body() dto: CreateBrandDto) { return this.svc.createBrand(dto, { role: r.user?.role }); }
   @Get(":brandId") get(@Param("brandId") id: string) { return this.svc.getBrand(id); }
-  @Roles(...EDIT) @Patch(":brandId") update(@Param("brandId") id: string, @Body() body: Record<string, unknown>) { return this.svc.updateBrand(id, body); }
+  @Roles(...EDIT) @Patch(":brandId") update(@Req() r: any, @Param("brandId") id: string, @Body() body: Record<string, unknown>) { return this.svc.updateBrand(id, body, { role: r.user?.role }); }
   @Roles(...EDIT) @Delete(":brandId") remove(@Param("brandId") id: string) { return this.svc.deleteBrand(id); }
 
   @Get(":brandId/designs") designs(@Param("brandId") brandId: string, @Query("q") q?: string) { return this.svc.listDesigns(brandId, q); }

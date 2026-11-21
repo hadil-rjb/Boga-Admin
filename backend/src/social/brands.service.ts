@@ -23,7 +23,8 @@ const shade = (h: string, k: number) => {
   const f = (v: number) => Math.max(0, Math.min(255, Math.round(v * (1 + k))));
   return "#" + [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(f).map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase();
 };
-const editable = (body: Record<string, unknown>) => Object.fromEntries(Object.entries(body).filter(([k]) => !LOCKED.includes(k)));
+const editable = (body: Record<string, unknown>, actor: { role?: string } = {}) =>
+  Object.fromEntries(Object.entries(body).filter(([k]) => !LOCKED.includes(k) && (k !== "approveContent" || actor.role === "admin"))); // approveContent is Owner-only
 
 /** REST access to brands, designs and posts (for integrations, scripts and future clients). */
 @Injectable()
@@ -84,7 +85,7 @@ export class BrandsService implements OnModuleInit {
     return this.brandOut(await this.mustBrand(id));
   }
 
-  async createBrand(dto: CreateBrandDto) {
+  async createBrand(dto: CreateBrandDto, actor: { role?: string } = {}) {
     const { id, color, ...rest } = dto;
     const _id = id || "b" + newId();
     const col = color || "#6366f1";
@@ -104,15 +105,15 @@ export class BrandsService implements OnModuleInit {
         { t: "Announce " + name + " with a launch post", cat: "Announcement", p: 80, tpl: "launch" },
         { t: "Share a customer quote as a social proof post", cat: "Proof", p: 60, tpl: "testimonial" },
       ],
-      ...editable(rest),
+      ...editable(rest, actor),
       _id,
       order,
     });
     return this.brandOut(doc.toObject());
   }
 
-  async updateBrand(id: string, body: Record<string, unknown>) {
-    const b = await this.brands.findByIdAndUpdate(id, { $set: editable(body) }, { new: true }).lean();
+  async updateBrand(id: string, body: Record<string, unknown>, actor: { role?: string } = {}) {
+    const b = await this.brands.findByIdAndUpdate(id, { $set: editable(body, actor) }, { new: true }).lean();
     if (!b) throw new NotFoundException(`Brand "${id}" not found`);
     return this.brandOut(b);
   }
