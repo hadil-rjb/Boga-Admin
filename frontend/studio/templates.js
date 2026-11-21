@@ -162,10 +162,10 @@ export function tplQuote(w, h) {
     BG(w, h, '#fd0e35'),
     El(w * 0.55, -w * 0.25, w * 0.9, w * 0.9, 'rgba(255,255,255,.1)', { name: 'Glow' }),
     Tx(80, 110, 200, '“', { name: 'Quote mark', size: 300, weight: 700, font: 'Plus Jakarta Sans', lh: 1 }),
-    Tx(80, h * 0.3, w - 160, 'Great design is a conversation, not a broadcast.', { name: 'Quote', size: 84, weight: 700, font: 'Plus Jakarta Sans', lh: 1.08, lines: 4, ls: -2 }),
+    Tx(80, h * 0.3, w - 160, 'Great design is a conversation, not a broadcast.', { name: 'Quote', role: 'title', size: 84, weight: 700, font: 'Plus Jakarta Sans', lh: 1.08, lines: 4, ls: -2 }),
     Rc(80, h - 250, 90, 8, '#fff', { name: 'Rule', r: 4 }),
-    Tx(80, h - 215, w - 160, 'Boğa Growth Team', { name: 'Author', size: 34, weight: 600, font: 'Plus Jakarta Sans' }),
-    Tx(80, h - 168, w - 160, 'Weekly Insights · uxboga.com', { name: 'Source', size: 26, weight: 400, color: 'rgba(255,255,255,.8)', font: 'Inter' }),
+    Tx(80, h - 215, w - 160, 'Boğa Growth Team', { name: 'Author', role: 'body', size: 34, weight: 600, font: 'Plus Jakarta Sans' }),
+    Tx(80, h - 168, w - 160, 'Weekly Insights · uxboga.com', { name: 'Source', role: 'handle', size: 26, weight: 400, color: 'rgba(255,255,255,.8)', font: 'Inter' }),
   ];
 }
 export function tplArticle(w, h) {
@@ -174,24 +174,24 @@ export function tplArticle(w, h) {
     BG(w, h, '#0b1220'),
     Im(60, 60, w - 120, ih, 'linear-gradient(135deg,#fd0e35 0%,#7c1d6f 55%,#1e293b 100%)', { name: 'Cover image', r: 36 }),
     Rc(96, 96, 230, 52, 'rgba(255,255,255,.2)', { name: 'Tag', r: 26 }),
-    Tx(96, 106, 230, 'NEW ON THE BLOG', { name: 'Tag label', size: 20, weight: 600, align: 'center', font: 'Inter', ls: 1.5 }),
-    Tx(60, ih + 110, w - 120, 'Why most onboarding flows lose users in the first 60 seconds', { name: 'Title', size: 66, weight: 700, font: 'Plus Jakarta Sans', lh: 1.08, lines: 3, ls: -1.5 }),
-    Tx(60, ih + 340, w - 120, 'A teardown of 12 apps, and the fixes that moved activation by 31%.', { name: 'Excerpt', size: 30, weight: 400, color: '#94a3b8', font: 'Inter', lh: 1.4, lines: 2 }),
+    Tx(96, 106, 230, 'NEW ON THE BLOG', { name: 'Tag label', role: 'kicker', size: 20, weight: 600, align: 'center', font: 'Inter', ls: 1.5 }),
+    Tx(60, ih + 110, w - 120, 'Why most onboarding flows lose users in the first 60 seconds', { name: 'Title', role: 'title', size: 66, weight: 700, font: 'Plus Jakarta Sans', lh: 1.08, lines: 3, ls: -1.5 }),
+    Tx(60, ih + 340, w - 120, 'A teardown of 12 apps, and the fixes that moved activation by 31%.', { name: 'Excerpt', role: 'body', size: 30, weight: 400, color: '#94a3b8', font: 'Inter', lh: 1.4, lines: 2 }),
     Rc(60, h - 160, 330, 84, '#fd0e35', { name: 'Button', r: 42 }),
-    Tx(60, h - 160 + 24, 330, 'Read the article', { name: 'Button label', size: 28, weight: 600, align: 'center', font: 'Inter' }),
-    Tx(w - 60 - 260, h - 160 + 26, 260, 'uxboga.com', { name: 'URL', size: 26, weight: 500, color: '#94a3b8', align: 'right', font: 'Inter' }),
+    Tx(60, h - 160 + 24, 330, 'Read the article', { name: 'Button label', role: 'cta', size: 28, weight: 600, align: 'center', font: 'Inter' }),
+    Tx(w - 60 - 260, h - 160 + 26, 260, 'uxboga.com', { name: 'URL', role: 'handle', size: 26, weight: 500, color: '#94a3b8', align: 'right', font: 'Inter' }),
   ];
 }
 export function tplStat(w, h) {
   const bars = [0.35, 0.5, 0.42, 0.68, 0.8, 1], bw = 90, gap = 22, bx = 80, base = h - 150, mh = Math.min(380, h * 0.28);
   const L = [
     BG(w, h, '#f8fafc'),
-    Tx(80, 90, w - 160, 'Organic traffic, last 90 days', { name: 'Label', size: 32, weight: 500, color: '#64748b', font: 'Inter' }),
-    Tx(80, 150, w - 160, '+38%', { name: 'Big number', size: 250, weight: 700, color: '#0f172a', font: 'Plus Jakarta Sans', lh: 1, ls: -8 }),
-    Tx(80, 150 + 270, w - 240, 'More people found us on Google after we rebuilt our top 20 articles.', { name: 'Caption', size: 36, weight: 500, color: '#334155', font: 'Inter', lh: 1.35, lines: 3 }),
+    Tx(80, 90, w - 160, 'Organic traffic, last 90 days', { name: 'Label', role: 'kicker', size: 32, weight: 500, color: '#64748b', font: 'Inter' }),
+    Tx(80, 150, w - 160, '+38%', { name: 'Big number', role: 'title', size: 250, weight: 700, color: '#0f172a', font: 'Plus Jakarta Sans', lh: 1, ls: -8 }),
+    Tx(80, 150 + 270, w - 240, 'More people found us on Google after we rebuilt our top 20 articles.', { name: 'Caption', role: 'body', size: 36, weight: 500, color: '#334155', font: 'Inter', lh: 1.35, lines: 3 }),
   ];
   bars.forEach((b, i) => L.push(Rc(bx + i * (bw + gap), base - mh * b, bw, mh * b, i === 5 ? '#fd0e35' : '#e2e8f0', { name: 'Bar ' + (i + 1), r: 14 })));
-  L.push(Tx(w - 80 - 300, base - 30, 300, 'uxboga.com', { name: 'URL', size: 26, weight: 500, color: '#64748b', align: 'right', font: 'Inter' }));
+  L.push(Tx(w - 80 - 300, base - 30, 300, 'uxboga.com', { name: 'URL', role: 'handle', size: 26, weight: 500, color: '#64748b', align: 'right', font: 'Inter' }));
   return L;
 }
 export function tplLaunch(w, h) {
@@ -199,15 +199,15 @@ export function tplLaunch(w, h) {
     BG(w, h, 'linear-gradient(160deg,#0b1220 0%,#1e1b4b 100%)'),
     El(w * 0.45, h * 0.12, w * 0.7, w * 0.7, 'radial-gradient(circle,#fd0e35 0%,rgba(253,14,53,0) 68%)', { name: 'Glow', op: 0.85 }),
     Rc(80, 110, 250, 54, 'rgba(255,255,255,.12)', { name: 'Chip', r: 27 }),
-    Tx(80, 122, 250, 'LAUNCH · 2026', { name: 'Chip label', size: 22, weight: 600, align: 'center', font: 'Inter', ls: 2 }),
-    Tx(80, h * 0.3, w - 160, 'Meet the new Boğa Studio', { name: 'Headline', size: 108, weight: 700, font: 'Plus Jakarta Sans', lh: 1.02, lines: 3, ls: -3 }),
-    Tx(80, h * 0.3 + 380, w - 160, 'Design, schedule and publish social posts, all from your admin.', { name: 'Sub', size: 34, weight: 400, color: '#cbd5e1', font: 'Inter', lh: 1.4, lines: 2 }),
+    Tx(80, 122, 250, 'LAUNCH · 2026', { name: 'Chip label', role: 'kicker', size: 22, weight: 600, align: 'center', font: 'Inter', ls: 2 }),
+    Tx(80, h * 0.3, w - 160, 'Meet the new Boğa Studio', { name: 'Headline', role: 'title', size: 108, weight: 700, font: 'Plus Jakarta Sans', lh: 1.02, lines: 3, ls: -3 }),
+    Tx(80, h * 0.3 + 380, w - 160, 'Design, schedule and publish social posts, all from your admin.', { name: 'Sub', role: 'body', size: 34, weight: 400, color: '#cbd5e1', font: 'Inter', lh: 1.4, lines: 2 }),
     Rc(80, h - 190, 300, 84, '#fff', { name: 'Button', r: 42 }),
-    Tx(80, h - 190 + 24, 300, 'Try it now', { name: 'Button label', size: 28, weight: 600, align: 'center', color: '#0b1220', font: 'Inter' }),
+    Tx(80, h - 190 + 24, 300, 'Try it now', { name: 'Button label', role: 'cta', size: 28, weight: 600, align: 'center', color: '#0b1220', font: 'Inter' }),
   ];
 }
 export function tplFeatures(w, h) {
-  const L = [BG(w, h, '#ffffff'), Tx(70, 80, w - 140, 'Everything in one workspace', { name: 'Headline', size: 74, weight: 700, color: '#0f172a', font: 'Plus Jakarta Sans', lh: 1.05, lines: 2, ls: -2 })];
+  const L = [BG(w, h, '#ffffff'), Tx(70, 80, w - 140, 'Everything in one workspace', { name: 'Headline', role: 'title', size: 74, weight: 700, color: '#0f172a', font: 'Plus Jakarta Sans', lh: 1.05, lines: 2, ls: -2 })];
   const items = [['Design', '#fd0e35'], ['Plan', '#0f172a'], ['Publish', '#6366f1'], ['Measure', '#16a34a']], cw = (w - 140 - 24) / 2, ch = (h - 400) / 2 - 12;
   items.forEach((it, i) => {
     const x = 70 + (i % 2) * (cw + 24), y = 330 + Math.floor(i / 2) * (ch + 24);
@@ -220,9 +220,9 @@ export function tplTestimonial(w, h) {
   return [
     BG(w, h, '#fff1f2'),
     El(w - 340, -120, 460, 460, '#ffc0c5', { name: 'Blob' }),
-    Tx(80, 150, w - 160, '“Our posts now take 6 minutes, not 2 hours.”', { name: 'Quote', size: 78, weight: 700, color: '#1e293b', font: 'Plus Jakarta Sans', lh: 1.1, lines: 4, ls: -2 }),
+    Tx(80, 150, w - 160, '“Our posts now take 6 minutes, not 2 hours.”', { name: 'Quote', role: 'title', size: 78, weight: 700, color: '#1e293b', font: 'Plus Jakarta Sans', lh: 1.1, lines: 4, ls: -2 }),
     El(80, h - 260, 100, 100, '#fd0e35', { name: 'Avatar' }),
-    Tx(204, h - 250, w - 280, 'Salma Ben Ali', { name: 'Name', size: 34, weight: 700, color: '#0f172a', font: 'Plus Jakarta Sans' }),
+    Tx(204, h - 250, w - 280, 'Salma Ben Ali', { name: 'Name', role: 'body', size: 34, weight: 700, color: '#0f172a', font: 'Plus Jakarta Sans' }),
     Tx(204, h - 205, w - 280, 'Head of Content, Nuba Capital', { name: 'Role', size: 26, weight: 400, color: '#64748b', font: 'Inter' }),
   ];
 }
@@ -230,9 +230,9 @@ export function tplEvent(w, h) {
   return [
     BG(w, h, 'linear-gradient(180deg,#fd0e35 0%,#b33c3e 100%)'),
     Tx(70, h * 0.2, w - 140, 'LIVE', { name: 'Kicker', size: 40, weight: 700, font: 'Inter', ls: 8 }),
-    Tx(70, h * 0.2 + 70, w - 140, 'Growth AMA with the Boğa team', { name: 'Headline', size: 112, weight: 700, font: 'Plus Jakarta Sans', lh: 1.02, lines: 4, ls: -3 }),
+    Tx(70, h * 0.2 + 70, w - 140, 'Growth AMA with the Boğa team', { name: 'Headline', role: 'title', size: 112, weight: 700, font: 'Plus Jakarta Sans', lh: 1.02, lines: 4, ls: -3 }),
     Rc(70, h * 0.66, w - 140, 150, 'rgba(255,255,255,.16)', { name: 'Info card', r: 32 }),
-    Tx(110, h * 0.66 + 36, w - 220, 'Thu 22 Oct · 18:00 GMT+1', { name: 'When', size: 44, weight: 600, font: 'Inter' }),
+    Tx(110, h * 0.66 + 36, w - 220, 'Thu 22 Oct · 18:00 GMT+1', { name: 'When', role: 'body', size: 44, weight: 600, font: 'Inter' }),
     Tx(110, h * 0.66 + 92, w - 220, 'Instagram Live · Free', { name: 'Where', size: 28, weight: 400, color: 'rgba(255,255,255,.85)', font: 'Inter' }),
   ];
 }

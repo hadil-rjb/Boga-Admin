@@ -1,0 +1,80 @@
+/* Filling templates from Content, pure: which text layer gets which text, which template each
+   carousel page uses, and whether text overflows its box. No DOM. */
+import { carouselSlides } from './content-model.js';
+
+export const ROLES = ['hook', 'title', 'body', 'cta', 'kicker', 'handle'];
+const NAME_ROLES = [[/^(headline|title|heading)$/i, 'title'], [/^(body|subtitle|text|description)$/i, 'body'], [/^(cta|button)$/i, 'cta'], [/^kicker$/i, 'kicker'], [/^(handle|footer)$/i, 'handle']];
+
+export function layerRole(layer) {
+  if (!layer || layer.type !== 'text') return null;
+  if (layer.role) return layer.role;
+  const n = String(layer.name || '').trim();
+  for (const [re, role] of NAME_ROLES) if (re.test(n)) return role;
+  return null;
+}
+
+export function pageTemplates(n, tpl) {
+  const t = typeof tpl === 'string' ? { cover: tpl } : tpl || {};
+  const cover = t.cover, middle = t.middle || cover, end = t.end || cover;
+  return Array.from({ length: n }, (_, i) => (i === 0 ? cover : i === n - 1 ? end : middle));
+}
+
+const TARGETS = { hook: ['hook', 'title'], title: ['title', 'hook'], body: ['body'], cta: ['cta'] };
+
+export function fillPage(layers, texts, place) {
+  const unplaced = [];
+  for (const field of ['hook', 'title', 'body', 'cta']) {
+    if (texts[field] == null) continue;
+    const text = String(texts[field]);
+    const roles = field === 'cta' && place === 'end' ? ['cta', 'body'] : TARGETS[field];
+    let layer = null;
+    for (const r of roles) { layer = layers.find((l) => layerRole(l) === r); if (layer) break; }
+    if (layer) layer.text = text;
+    else if (text) unplaced.push({ field, text });
+  }
+  return { unplaced };
+}
+
+export function fillDesign(d, content) {
+  const unplaced = [];
+  const run = (i, texts, place) => {
+    const page = d.pages[i];
+    if (!page) return;
+    for (const u of fillPage(page.layers, texts, place).unplaced) unplaced.push({ slide: i, ...u });
+  };
+  if (content.brief.format === 'carousel') {
+    const slides = carouselSlides(content), last = d.pages.length - 1;
+    d.pages.forEach((_, i) => {
+      const s = slides[i] || { title: '', body: '' };
+      const place = i === 0 ? 'cover' : i === last ? 'end' : 'middle';
+      const texts = { title: s.title, body: s.body };
+      if (place === 'end') texts.cta = content.copy.cta || '';
+      run(i, texts, place);
+    });
+  } else {
+    const c = content.copy || {};
+    run(0, { hook: c.hook, body: c.body, cta: c.cta }, 'single');
+  }
+  return { unplaced };
+}
+
+export function overflows(layer, measure) {
+  const text = String(layer.text || '');
+  if (!text) return false;
+  const size = layer.size || 40, ls = layer.ls || 0, font = `${layer.weight || 400} ${size}px ${layer.font || 'sans-serif'}`;
+  const width = (s) => measure(s, font) + ls * Math.max(0, s.length - 1);
+  let lines = 0;
+  for (const para of text.split('\n')) {
+    let cur = '';
+    lines++;
+    for (const word of para.split(' ')) {
+      const t = cur ? cur + ' ' + word : word;
+      if (cur && width(t) > layer.w) { lines++; cur = word; } else cur = t;
+    }
+  }
+  return lines * size * (layer.lh || 1.15) > layer.h + 1;
+}
+
+export function textLayers(layers) {
+  return layers.filter((l) => l.type === 'text').map((l) => ({ id: l.id, name: l.name, text: l.text, role: layerRole(l) }));
+}
