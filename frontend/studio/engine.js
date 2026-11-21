@@ -17,6 +17,7 @@ import { RATIOS, PLATFORMS, FONTS, uid, Tx, Rc, El, Im, BG, EVENTS, EVENTS_DEFAU
 import { BOGA_LOGO } from './assets/bogaLogo';
 import { createRuntime } from './runtime';
 import { migrateIdeas, ideasFrom } from './content-model.js';
+import { installContent } from './content-ui.js';
 import * as PATH from './paths';
 import * as MO from './motion';
 import * as AUD from './audio';
@@ -674,7 +675,7 @@ try { setTheme(JSON.parse(localStorage.getItem('uxb.t')) || 'dark'); } catch (e)
 
 /* ---------- Sidebar ---------- */
 const NAV = [
-  ['overview', 'Overview', 'grid'], ['studio', 'Studio', 'studio', 'New'], ['planner', 'Planner', 'cal'], ['brand', 'Brand kit', 'palette', 'New'], ['settings', 'Settings', 'settings'],
+  ['overview', 'Overview', 'grid'], ['content', 'Content', 'doc'], ['studio', 'Studio', 'studio', 'New'], ['planner', 'Planner', 'cal'], ['brand', 'Brand kit', 'palette', 'New'], ['settings', 'Settings', 'settings'],
 ];
 function renderSide() {
   $('#side').innerHTML = `
@@ -740,7 +741,7 @@ function route() {
   $('#top').innerHTML = `<button class="btn secondary icon" data-act="menu" title="Menu" style="display:${innerWidth > 1024 ? 'none' : 'inline-flex'}">${ic('menu')}</button>
     ${p.noHead ? `<div class="grow top-nohead"><h1 class="top-vh">${p.t}</h1></div>` : `<div class="grow"><h1>${p.t}</h1><p class="sub">${p.s}</p></div>`}<button class="bpill" data-act="manageBrands" title="${esc(brand().name)}: your brands" aria-label="Your brands">${pillHTML()}</button>${p.themeFirst ? '' : p.actions ? p.actions() : ''}
     <button class="btn secondary icon" data-act="theme" title="Toggle theme">${ic(S.theme === 'dark' ? 'sun' : 'moon')}</button>${p.themeFirst && p.actions ? p.actions() : ''}`;
-  $('#view').innerHTML = `<div class="page">${p.view()}</div>`; scrollTo(0, 0);
+  $('#view').innerHTML = `<div class="page">${p.view(arg)}</div>`; scrollTo(0, 0);
   sbUsageLoad();
 }
 addEventListener('hashchange', route);
@@ -998,7 +999,8 @@ function ovScheduled() {
   const max = Math.max(...vals, 1), H = 44, nP = (v) => (v ? v + ' post' + (v > 1 ? 's' : '') : 'No posts');
   // automation runs waiting for a decision in Notion, and the upcoming ones the team rejected
   const today = iso(t0), rv = S.posts.filter((p) => p.status === 'In Review' && p.date >= today && on(p)).length, rj = S.posts.filter((p) => p.status === 'Rejected' && p.date >= today && on(p)).length;
-  const review = rv || rj ? `<a class="ov-rv" href="#/planner" data-act="ovReview">${rv ? `<span class="rv-in"><i></i>${rv} waiting for approval</span>` : ''}${rj ? `<span class="rv-no"><i></i>${rj} rejected</span>` : ''}</a>` : '';
+  const cr = brand().approveContent ? S.contents.filter((c) => c.status === 'In review').length : 0;
+  const review = rv || rj || cr ? `<a class="ov-rv" href="#/planner" data-act="ovReview">${rv ? `<span class="rv-in"><i></i>${rv} waiting for approval</span>` : ''}${rj ? `<span class="rv-no"><i></i>${rj} rejected</span>` : ''}${cr ? `<span class="rv-in"><i></i>${cr} piece${cr > 1 ? 's' : ''} of content waiting for review</span>` : ''}</a>` : '';
   const dots = days.map((d, i) => `<b class="ov-dot ${vals[i] ? 'on' : ''}" style="left:${(i / 6 * 100).toFixed(2)}%;top:${((H - 3 - vals[i] / max * (H - 6)) / H * 100).toFixed(2)}%" tabindex="0" aria-label="${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}: ${nP(vals[i])}"><em>${i ? fmt(d, { weekday: 'short', day: 'numeric', month: 'short' }) : 'Today'} · ${nP(vals[i])}</em></b>`).join('');
   const nets = Object.keys(PLATFORMS).filter((k) => S.platforms[k] || S.posts.some((p) => p.pf.includes(k)));
   if (OV.pf !== 'all' && !nets.includes(OV.pf)) OV.pf = 'all';
@@ -1078,7 +1080,7 @@ function ovList() {
   if (OV.tab === 'ideas') {
     const L = S.ideas.filter((i) => hit(i.t + ' ' + i.cat));
     if (!L.length) return q ? miss : ovEmpty('No ideas yet.', 'Add new design', ovNewBtn());
-    return L.map((i) => { const lv = i.p >= 75 ? 'High' : i.p >= 45 ? 'Medium' : 'Low'; return `<div class="ov-it"><b>${esc(i.t)}</b><div class="ov-itf"><span>${esc(i.cat)}</span>${ovPill(lv, lv === 'High' ? 'r' : 'n')}</div><button class="btn secondary sm" data-act="fromTpl" data-tpl="${i.tpl}">${ic('studio', 16)}Design it</button></div>`; }).join('');
+    return L.map((i) => { const lv = i.p >= 75 ? 'High' : i.p >= 45 ? 'Medium' : 'Low'; return `<div class="ov-it"><b>${esc(i.t)}</b><div class="ov-itf"><span>${esc(i.cat)}</span>${ovPill(lv, lv === 'High' ? 'r' : 'n')}</div><div class="row" style="gap:6px"><button class="btn secondary sm" data-act="ctWrite" data-cid="${esc(i.cid)}">${ic('doc', 16)}Write it</button><button class="btn secondary sm" data-act="fromTpl" data-tpl="${i.tpl}">${ic('studio', 16)}Design it</button></div></div>`; }).join('');
   }
   if (OV.tab === 'blog') {
     const L = S.articles.map((a, i) => ({ a, i })).filter(({ a }) => hit(a.t + ' ' + a.c));
@@ -1090,7 +1092,7 @@ function ovList() {
     .map((p) => ({ p, d: getD(p.d) })).filter(({ d }) => d && hit(d.name)).sort((a, b) => (a.p.date + a.p.time).localeCompare(b.p.date + b.p.time));
   const day = L.filter(({ p }) => p.date === OV.day), later = L.filter(({ p }) => p.date > OV.day && (OV.st !== 'all' || p.status !== 'Published')).slice(0, 4);
   const dl = OV.day === iso(new Date()) ? 'Today' : fmt(new Date(OV.day + 'T00:00'), { weekday: 'long', day: 'numeric', month: 'short' });
-  if (!day.length && !later.length) return q ? miss : ovEmpty(`No ${OV.st === 'all' ? 'posts' : OV.st.toLowerCase() + ' posts'} from ${dl === 'Today' ? 'today' : dl} on.`, 'Add new design', ovNewBtn());
+  if (!day.length && !later.length) return q ? miss : ovEmpty(`No ${OV.st === 'all' ? 'posts' : OV.st.toLowerCase() + ' posts'} from ${dl === 'Today' ? 'today' : dl} on.`, 'Add new design', ovNewBtn() + '<a class="ov-link" href="#/content">Start with content</a>');
   const grp = (t, n) => `<div class="ov-grp"><span>${t}</span>${n ? `<b>${n}</b>` : ''}</div>`;
   return grp(dl, day.length) + (day.length ? ovPosts(day) : `<p class="ov-nil">Nothing planned for this day. <a href="#/planner">Plan a post</a></p>`) + (later.length ? grp('Coming next') + ovPosts(later) : '');
 }
@@ -1180,7 +1182,7 @@ PAGES.planner = {
     };
     const tray = P.tray === 'designs'
       ? S.designs.filter((d) => !S.posts.some((p) => p.d === d.id)).concat(S.designs.filter((d) => S.posts.some((p) => p.d === d.id)).slice(0, 2)).map((d) => { const dd = getD(d.id); return `<div class="dcard" draggable="true" data-drag="${d.id}"><div class="thumbbox" style="width:52px;height:52px;background:transparent">${thumb(dd.pages[0], d.ratio, 48, 48)}</div><div class="grow"><p class="sm-t" style="font-weight:500;line-height:1.3">${esc(d.name)}</p><p class="xs-t muted">${ratioLabel(d.ratio)} · ${d.status}</p></div></div>`; }).join('')
-      : S.ideas.map((i) => `<div class="idea"><p>${esc(i.t)}</p><div class="row sp"><span class="xs-t muted">${i.cat}</span><button class="btn secondary sm" data-act="fromTpl" data-tpl="${i.tpl}">Design it</button></div></div>`).join('');
+      : S.ideas.map((i) => `<div class="idea"><p>${esc(i.t)}</p><div class="row sp"><span class="xs-t muted">${i.cat}</span><span class="row" style="gap:6px"><button class="btn secondary sm" data-act="ctWrite" data-cid="${esc(i.cid)}">Write it</button><button class="btn secondary sm" data-act="fromTpl" data-tpl="${i.tpl}">Design it</button></span></div></div>`).join('');
     return `<div class="row sp" style="flex-wrap:wrap"><b style="font:600 16px var(--jak)">${fmt(days[0], { day: 'numeric', month: 'long' })} – ${fmt(days[6], { day: 'numeric', month: 'long', year: 'numeric' })}</b>
       <div class="chips">${Object.entries(PLATFORMS).filter(([k]) => S.platforms[k]).map(([k, v]) => `<span class="chip on">${v.n}</span>`).join('')}</div></div>
       <div class="plan"><div class="widget" style="padding:10px"><div class="week">${days.map(col).join('')}</div></div>
@@ -1226,7 +1228,7 @@ PAGES.studio = {
     if (ST.tab === 1) body = ts.length ? `<div class="cards">${shown.map(tplCard).join('')}</div>${pager}` : q && tpls.length ? miss()
       : none('layout', 'No templates yet', 'Open a design and choose “Save page as brand template” to reuse its layout here.', S.designs.length ? '' : `<button class="btn primary sm" data-act="newDesign" data-ratio="4:5">${ic('plus', 16)}New design</button>`);
     else body = ds.length ? `<div class="cards">${shown.map((d) => designCard(d)).join('')}</div>${pager}` : q && S.designs.length ? miss()
-      : none('image', 'No designs yet', 'Pick a format above to start, or import frames from Figma.', `<button class="btn primary sm" data-act="newDesign" data-ratio="4:5">${ic('plus', 16)}New design</button>`);
+      : none('image', 'No designs yet', 'Pick a format above to start, or import frames from Figma.', `<button class="btn primary sm" data-act="newDesign" data-ratio="4:5">${ic('plus', 16)}New design</button><a class="ov-link" href="#/content">Start with content</a>`);
     const tab = (i, l, n) => `<button class="${ST.tab === i ? 'on' : ''}" data-act="stab" data-i="${i}" role="tab" aria-selected="${ST.tab === i}">${l}<span class="lib-n">${n}</span></button>`;
     return `<div class="tiles">${tile('1:1', 'Square post', '1080 × 1080', 26, 26)}${tile('4:5', 'Portrait post', '1080 × 1350', 22, 28)}${tile('9:16', 'Story / Reel', '1080 × 1920', 18, 32)}${tile('4:5', 'Carousel', '3 slides · 4:5', 22, 28, 3)}</div>
     <div class="lib-bar"><div class="tabs lib-tabs" role="tablist">${tab(0, 'Designs', listedDesigns().length)}${tab(1, 'Templates', tpls.length)}</div>
@@ -13491,6 +13493,8 @@ const wrapEd = (w) => {
 };
 const edApi = { all: () => edAll(), stage: () => edStage(), panel: () => edPanel(), props: () => edProps(), pages: () => edPages(), rail: () => edRail() };
 /* the shell (video-studio.js) takes videos over: rail, transport, timeline and inspector; the footage editor is its `video` source */
+/* the Content board (#/content); the content page, AI rail and Send to Studio extend this ctx */
+installContent({ S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, persist, createDesign, TPL, PLATFORMS, route });
 const VS = installVideoStudio({ ED, ACT, IC, ic, esc, wrapEd, ed: edApi, editable: () => !persist.readOnly });
 /* the shared caption panels (Captions, for videos and reels) */
 installCaptionPanels({ ED, ACT, ic, esc, mutate, save, canEdit, toast, brand, modal, api, ed: edApi }, VS); // api: Paste script times the lines to the speech (/footage/:id/words)
