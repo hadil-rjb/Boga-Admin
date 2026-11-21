@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, canInsert } from './content-ai.js';
 
-const c = { brief: { idea: 'i', pf: ['instagram'], format: 'carousel' }, copy: { hook: 'Hook', body: 'B', cta: 'Buy', caption: 'C' },
+const c = { brief: { idea: 'i', pf: ['ig'], format: 'carousel' }, copy: { hook: 'Hook', body: 'B', cta: 'Buy', caption: 'C' },
   slides: [{ id: 'a', type: 'hook', title: '', body: '', linked: true }, { id: 'b', type: 'cta', title: '', body: 'x', linked: true }] };
 const brand = { name: 'Acme', voice: 'warm', dos: 'd', donts: 'n', lang: 'French', audience: 'devs', cta: 'Join', hashtags: '#a' };
 
 describe('content ai', () => {
   it('builds the request from content and brand, with linked slides resolved', () => {
     const r = aiRequest('hooks', c, brand);
-    expect(r).toMatchObject({ action: 'hooks', brand: 'Acme', voice: 'warm', lang: 'French', audience: 'devs', networks: ['instagram'] });
+    expect(r).toMatchObject({ action: 'hooks', brand: 'Acme', voice: 'warm', lang: 'French', audience: 'devs', networks: ['ig'] });
     expect(r.slides).toEqual([{ type: 'hook', title: 'Hook', body: '' }, { type: 'cta', title: 'Buy', body: 'x' }]);
     expect(r.field).toBeUndefined();
     expect(aiRequest('check', {}, {}).lang).toBe('English');
