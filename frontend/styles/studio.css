@@ -4326,6 +4326,6 @@ textarea.ds-sum{min-height:84px;max-width:none}
 .ct-page{max-width:880px}
 @media (max-width:767px){
   .ct-board{display:flex;flex-direction:column;overflow:visible}
-  .ct-col{min-height:0}
+  .ct-col{min-height:0;width:100%;box-sizing:border-box;flex:none}
   .ct-bar .lib-q{width:100%}
 }

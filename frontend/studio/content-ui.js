@@ -35,10 +35,10 @@ export function installContent(ctx) {
     const cols = columns(approveOn());
     const chips = nets.map((k) => `<button class="chip ${B.pf.has(k) ? 'on' : ''}" data-act="ctNet" data-k="${k}" aria-pressed="${B.pf.has(k)}">${esc(PLATFORMS[k].n)}</button>`).join('');
     return `<div class="ct-bar"><label class="lib-q">${ic('search', 16)}<input id="ctq" type="search" placeholder="Search content" value="${esc(B.q)}" aria-label="Search content"></label>
-      <div class="chips ct-nets">${chips}</div><span class="grow"></span>
-      ${persist.readOnly ? '' : `<button class="btn primary" data-act="ctNew">${ic('plus')}New content</button>`}</div>
+      <div class="chips ct-nets">${chips}</div></div>
     <div class="ct-board" style="--cols:${cols.length}">${cols.map(({ status, label }) => {
-      const L = all.filter((c) => c.status === status && show(c));
+      // a card whose status has no column (In review with approval off) shows in Writing, its stored status unchanged
+      const L = all.filter((c) => (c.status === status || (status === 'Writing' && !cols.some((k) => k.status === c.status))) && show(c));
       return `<section class="ct-col" data-ctcol="${esc(status)}" aria-label="${esc(label)}"><header><b>${esc(label)}</b><span class="ct-n">${L.length}</span></header>
         <div class="ct-list">${L.map(card).join('') || '<p class="ct-nil xs-t muted">Nothing here</p>'}</div></section>`;
     }).join('')}</div>`;

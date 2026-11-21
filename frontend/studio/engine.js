@@ -999,8 +999,8 @@ function ovScheduled() {
   const max = Math.max(...vals, 1), H = 44, nP = (v) => (v ? v + ' post' + (v > 1 ? 's' : '') : 'No posts');
   // automation runs waiting for a decision in Notion, and the upcoming ones the team rejected
   const today = iso(t0), rv = S.posts.filter((p) => p.status === 'In Review' && p.date >= today && on(p)).length, rj = S.posts.filter((p) => p.status === 'Rejected' && p.date >= today && on(p)).length;
-  const cr = brand().approveContent ? S.contents.filter((c) => c.status === 'In review').length : 0;
-  const review = rv || rj || cr ? `<a class="ov-rv" href="#/planner" data-act="ovReview">${rv ? `<span class="rv-in"><i></i>${rv} waiting for approval</span>` : ''}${rj ? `<span class="rv-no"><i></i>${rj} rejected</span>` : ''}${cr ? `<span class="rv-in"><i></i>${cr} piece${cr > 1 ? 's' : ''} of content waiting for review</span>` : ''}</a>` : '';
+  const cr = brand().approveContent ? (S.contents || []).filter((c) => c.status === 'In review').length : 0;
+  const review = rv || rj || cr ? `<a class="ov-rv" href="${rv || rj ? '#/planner' : '#/content'}"${rv || rj ? ' data-act="ovReview"' : ''}>${rv ? `<span class="rv-in"><i></i>${rv} waiting for approval</span>` : ''}${rj ? `<span class="rv-no"><i></i>${rj} rejected</span>` : ''}${cr ? `<span class="rv-in"><i></i>${cr} piece${cr > 1 ? 's' : ''} of content waiting for review</span>` : ''}</a>` : '';
   const dots = days.map((d, i) => `<b class="ov-dot ${vals[i] ? 'on' : ''}" style="left:${(i / 6 * 100).toFixed(2)}%;top:${((H - 3 - vals[i] / max * (H - 6)) / H * 100).toFixed(2)}%" tabindex="0" aria-label="${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}: ${nP(vals[i])}"><em>${i ? fmt(d, { weekday: 'short', day: 'numeric', month: 'short' }) : 'Today'} · ${nP(vals[i])}</em></b>`).join('');
   const nets = Object.keys(PLATFORMS).filter((k) => S.platforms[k] || S.posts.some((p) => p.pf.includes(k)));
   if (OV.pf !== 'all' && !nets.includes(OV.pf)) OV.pf = 'all';
@@ -1080,7 +1080,7 @@ function ovList() {
   if (OV.tab === 'ideas') {
     const L = S.ideas.filter((i) => hit(i.t + ' ' + i.cat));
     if (!L.length) return q ? miss : ovEmpty('No ideas yet.', 'Add new design', ovNewBtn());
-    return L.map((i) => { const lv = i.p >= 75 ? 'High' : i.p >= 45 ? 'Medium' : 'Low'; return `<div class="ov-it"><b>${esc(i.t)}</b><div class="ov-itf"><span>${esc(i.cat)}</span>${ovPill(lv, lv === 'High' ? 'r' : 'n')}</div><div class="row" style="gap:6px"><button class="btn secondary sm" data-act="ctWrite" data-cid="${esc(i.cid)}">${ic('doc', 16)}Write it</button><button class="btn secondary sm" data-act="fromTpl" data-tpl="${i.tpl}">${ic('studio', 16)}Design it</button></div></div>`; }).join('');
+    return L.map((i) => { const lv = i.p >= 75 ? 'High' : i.p >= 45 ? 'Medium' : 'Low'; return `<div class="ov-it"><b>${esc(i.t)}</b><div class="ov-itf"><span>${esc(i.cat)}</span>${ovPill(lv, lv === 'High' ? 'r' : 'n')}</div><div class="row" style="gap:6px">${i.cid ? `<button class="btn secondary sm" data-act="ctWrite" data-cid="${esc(i.cid)}">${ic('doc', 16)}Write it</button>` : ''}<button class="btn secondary sm" data-act="fromTpl" data-tpl="${i.tpl}">${ic('studio', 16)}Design it</button></div></div>`; }).join('');
   }
   if (OV.tab === 'blog') {
     const L = S.articles.map((a, i) => ({ a, i })).filter(({ a }) => hit(a.t + ' ' + a.c));
@@ -1182,7 +1182,7 @@ PAGES.planner = {
     };
     const tray = P.tray === 'designs'
       ? S.designs.filter((d) => !S.posts.some((p) => p.d === d.id)).concat(S.designs.filter((d) => S.posts.some((p) => p.d === d.id)).slice(0, 2)).map((d) => { const dd = getD(d.id); return `<div class="dcard" draggable="true" data-drag="${d.id}"><div class="thumbbox" style="width:52px;height:52px;background:transparent">${thumb(dd.pages[0], d.ratio, 48, 48)}</div><div class="grow"><p class="sm-t" style="font-weight:500;line-height:1.3">${esc(d.name)}</p><p class="xs-t muted">${ratioLabel(d.ratio)} · ${d.status}</p></div></div>`; }).join('')
-      : S.ideas.map((i) => `<div class="idea"><p>${esc(i.t)}</p><div class="row sp"><span class="xs-t muted">${i.cat}</span><span class="row" style="gap:6px"><button class="btn secondary sm" data-act="ctWrite" data-cid="${esc(i.cid)}">Write it</button><button class="btn secondary sm" data-act="fromTpl" data-tpl="${i.tpl}">Design it</button></span></div></div>`).join('');
+      : S.ideas.map((i) => `<div class="idea"><p>${esc(i.t)}</p><div class="row sp"><span class="xs-t muted">${i.cat}</span><span class="row" style="gap:6px">${i.cid ? `<button class="btn secondary sm" data-act="ctWrite" data-cid="${esc(i.cid)}">Write it</button>` : ''}<button class="btn secondary sm" data-act="fromTpl" data-tpl="${i.tpl}">Design it</button></span></div></div>`).join('');
     return `<div class="row sp" style="flex-wrap:wrap"><b style="font:600 16px var(--jak)">${fmt(days[0], { day: 'numeric', month: 'long' })} – ${fmt(days[6], { day: 'numeric', month: 'long', year: 'numeric' })}</b>
       <div class="chips">${Object.entries(PLATFORMS).filter(([k]) => S.platforms[k]).map(([k, v]) => `<span class="chip on">${v.n}</span>`).join('')}</div></div>
       <div class="plan"><div class="widget" style="padding:10px"><div class="week">${days.map(col).join('')}</div></div>
