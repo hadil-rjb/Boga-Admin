@@ -680,7 +680,6 @@ function renderSide() {
     <div class="menu" id="wsMenu" hidden>
       <div class="cap">Switch workspace</div>
       <button class="it" data-act="goWs" data-href="/"><span class="ico">${ic('doc', 16)}</span><span class="grow"><b>Blog Admin</b><small>Content &amp; Articles</small></span></button>
-      <button class="it" data-act="goWs" data-href="/bot/overview"><span class="ico">${ic('chat', 16)}</span><span class="grow"><b>Chatbot Admin</b><small>AI &amp; Conversations</small></span><span class="soon">Soon</span></button>
       <button class="it on" data-act="ws"><span class="ico">${ic('globe', 16)}</span><span class="grow"><b>Social Media Admin</b><small>Social &amp; Publishing</small></span>${ic('check', 14, 'faint')}</button>
     </div>
   </div>

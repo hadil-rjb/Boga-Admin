@@ -16,13 +16,6 @@ import { toggleTheme } from "@/lib/theme";
 import { usePathname, useRouter } from "next/navigation";
 import { useArticleDrawer } from "@/components/ArticleDrawerHost";
 
-const BT: Record<string, [string, string]> = {
-  overview: ["Chatbot Overview", "How your website assistant is doing with visitors."],
-  conversations: ["Conversations", "Read what visitors asked and how the assistant answered."],
-  knowledge: ["Knowledge base", "What the assistant knows, and the questions it couldn't answer."],
-  leads: ["Leads", "Visitors who asked to be contacted through the assistant."],
-  settings: ["Chatbot Settings", "Connect the chatbot server and get the website widget code."],
-};
 const T: Record<string, [string, string]> = {
   "/articles": ["Articles", "Write, optimize and publish your blog content."],
   "/calendar": ["Editorial Calendar", "Plan what goes live and when. Drag an article to another day to reschedule it."],
@@ -50,11 +43,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }, []);
   const pn = usePathname();
   const path = "/" + (pn.split("/")[1] || "");
-  const inBot = path === "/bot";
-  const workspacePage = pn.split("/")[2];
-  const [h, sub] = inBot
-    ? BT[workspacePage] || ["Chatbot Admin", "Chatbot Admin workspace."]
-    : T[path] || [`Welcome back, ${user.name.split(" ")[0]}`, "Here’s how your content and SEO performance are doing."];
+  const [h, sub] = T[path] || [`Welcome back, ${user.name.split(" ")[0]}`, "Here’s how your content and SEO performance are doing."];
   const can = user.role === "admin" || user.role === "editor";
   const others = viewers.filter((v) => !v.you);
   useEffect(() => { if (link && !/^\/(articles|calendar)/.test(location.pathname)) router.replace("/articles"); }, [link, router, path]);
@@ -74,7 +63,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           {!link && <button onClick={() => setShare(true)} className={btn("secondary")}><Icon k="users" /><span className="max-sm:hidden">Share</span></button>}
           <IconBtn title="Toggle theme" onClick={toggleTheme}><Icon k="sun" className="hidden dark:block" /><Icon k="moon" className="dark:hidden" /></IconBtn>
           {!link && <NotificationBell />}
-          {can && !inBot && <button onClick={() => openNewArticle()} className={btn("primary")} aria-label="New Article"><Icon k="plus" /><span className="max-sm:hidden">New Article</span></button>}
+          {can && <button onClick={() => openNewArticle()} className={btn("primary")} aria-label="New Article"><Icon k="plus" /><span className="max-sm:hidden">New Article</span></button>}
         </div>
         <Suspense><OAuthResult /></Suspense>
         {share && <ShareDialog onClose={() => setShare(false)} />}
