@@ -56,7 +56,10 @@ export function installContent(ctx) {
   /** A content card on the month grid or in a week day: format icon, title, format and networks, tinted by status */
   const tile = (c) => `<div class="cal-post ct-cp" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}" style="--sc:${stColor(c.status)}" aria-label="${esc(c.title || 'Untitled content')}, ${esc(label(c.status))}" title="${esc(c.title || 'Untitled content')} · ${esc(label(c.status))}">
     <span class="cp-th">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 16)}</span><span class="cp-b"><span class="cp-t">${esc(c.title || 'Untitled content')}</span><b>${esc(fmtOf(c))}</b>${badges(c)}</span><span class="cp-f">${nets(c).map((k) => `<span title="${esc(PLATFORMS[k].n)}">${ic('net_' + k, 15)}</span>`).join('')}</span></div>`;
-  const addBtn = (k) => (canPlan() ? `<button class="add7" data-act="ctNew" data-date="${k}" title="New content on ${dlabel(k)}" aria-label="New content on ${dlabel(k)}">${ic('plus', 14)}</button>` : '');
+  /** a day before today: content can't be planned there (no +, no click to add, no drop) */
+  const past = (k) => !!k && k < iso(new Date());
+  const pastMsg = 'That day has passed. Plan it for today or later.';
+  const addBtn = (k) => (canPlan() && !past(k) ? `<button class="add7" data-act="ctNew" data-date="${k}" title="New content on ${dlabel(k)}" aria-label="New content on ${dlabel(k)}">${ic('plus', 14)}</button>` : '');
   const nOf = (n) => `${n} piece${n === 1 ? '' : 's'}`;
   const calBar = (title, n, unit) => `<div class="cal-bar"><div class="cal-gut"><button data-act="ctNav" data-n="-1" title="Previous ${unit}" aria-label="Previous ${unit}">${ic('chevL', 16)}</button><button data-act="ctNav" data-n="1" title="Next ${unit}" aria-label="Next ${unit}">${ic('chevR', 16)}</button></div><b aria-live="polite">${title}</b><span>${nOf(n)}</span></div>`;
 
@@ -64,7 +67,7 @@ export function installContent(ctx) {
     const f = new Date(C.mo.getFullYear(), C.mo.getMonth(), 1), s = monday(f), today = iso(new Date()), all = shown();
     let cells = [...Array(42)].map((_, i) => addD(s, i)); if (cells[35].getMonth() !== f.getMonth()) cells = cells.slice(0, 35);
     return `<div class="cal mcal">${calBar(fmt(f, { month: 'long', year: 'numeric' }), inMonth(all, iso(f).slice(0, 7)).length, 'month')}<div class="mc-head">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<span>${x}</span>`).join('')}</div><div class="mc-grid" style="--rows:${cells.length / 7}">${cells.map((d) => {
-      const k = iso(d), cs = onDay(all, k), empty = !cs.length && canPlan();
+      const k = iso(d), cs = onDay(all, k), empty = !cs.length && canPlan() && !past(k);
       return `<div class="day mcd ${d.getMonth() !== f.getMonth() ? 'other' : ''} ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}"${empty ? ` data-act="ctNew" data-date="${k}" role="button" tabindex="0" aria-label="New content on ${dlabel(k)}"` : ''}><div class="mcd-h"><b>${d.getDate()}</b>${cs.length ? `<small>${cs.length}</small>` : ''}${addBtn(k)}</div>${cs.slice(0, cs.length > 3 ? 2 : 3).map(tile).join('')}${cs.length > 3 ? `<button class="more7" data-act="ctDay" data-date="${k}">+${cs.length - 2} more</button>` : ''}</div>`;
     }).join('')}</div></div>`;
   }
@@ -77,7 +80,7 @@ export function installContent(ctx) {
       const k = iso(d), L = onDay(cs, k);
       return `<div class="day ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}">
         <div class="dh"><b>${fmt(d, { weekday: 'short' })}</b><span>${d.getDate()}</span>${L.length ? `<em class="cn7">${L.length}</em>` : ''}${addBtn(k)}</div>
-        ${L.map(tile).join('')}${canPlan() ? `<button class="slot" data-act="ctNew" data-date="${k}" aria-label="New content on ${dlabel(k)}">${ic('plus', 16)}</button>` : ''}</div>`;
+        ${L.map(tile).join('')}${canPlan() && !past(k) ? `<button class="slot" data-act="ctNew" data-date="${k}" aria-label="New content on ${dlabel(k)}">${ic('plus', 16)}</button>` : ''}</div>`;
     };
     const strip = narrow() ? `<div class="cal-strip" role="tablist">${all.map((d) => { const k = iso(d), n = onDay(cs, k).length; return `<button role="tab" aria-selected="${k === C.focus}" class="${k === C.focus ? 'on' : ''} ${k === today ? 'today' : ''}" data-act="ctFocus" data-date="${k}"><small>${fmt(d, { weekday: 'short' })}</small><b>${d.getDate()}</b>${n ? '<i></i>' : ''}</button>`; }).join('')}</div>` : '';
     const title = all[0].getMonth() === all[6].getMonth() ? fmt(all[0], { month: 'long', year: 'numeric' }) : `${fmt(all[0], { month: 'short' })} – ${fmt(all[6], { month: 'short', year: 'numeric' })}`;
@@ -180,11 +183,12 @@ export function installContent(ctx) {
   /** The planned date: planning metadata, so approved content keeps its approval (only viewers and In review lock it) */
   function dateField(c) {
     const d = canEdit(c) ? '' : 'disabled';
-    return `<span class="ct-date"><label for="ctDate">Planned</label><input type="date" class="inp" id="ctDate" data-ct-date value="${validDate(c.date) ? esc(c.date) : ''}" aria-label="Planned date" ${d}>${validDate(c.date) && !d ? `<button type="button" class="btn ghost icon sm" data-act="ctDateClear" title="Clear the date" aria-label="Clear the planned date">${ic('x', 14)}</button>` : ''}</span>`;
+    return `<span class="ct-date"><label for="ctDate">Planned</label><input type="date" class="inp" id="ctDate" data-ct-date value="${validDate(c.date) ? esc(c.date) : ''}" aria-label="Planned date" ${d ? d : `min="${iso(new Date())}"`}>${validDate(c.date) && !d ? `<button type="button" class="btn ghost icon sm" data-act="ctDateClear" title="Clear the date" aria-label="Clear the planned date">${ic('x', 14)}</button>` : ''}</span>`;
   }
   function setDate(c, v) {
     if (!c || !canEdit(c)) { paint(); return toast(role() === 'viewer' ? 'View only' : 'In review: only an Owner can change it now'); }
     flush(); c = find(c.id); if (!c || (validDate(c.date) ? c.date : '') === (v || '')) return;
+    if (past(v)) { paint(); return toast(pastMsg); }
     let n; try { n = planDate(c, v || null); } catch (err) { paint(); return toast('Pick a valid date'); }
     saveContent(n); setSaved('Saved'); paint();
   }
@@ -841,7 +845,8 @@ export function installContent(ctx) {
   ACT.ctNew = (a) => {
     if (persist.readOnly || role() === 'viewer') return toast('View only: ask an admin or editor to add content');
     let c = newContent({ title: 'Untitled content', by: user.name, brand: brand() });
-    const d = a && a.dataset && a.dataset.date; if (d) { try { c = planDate(c, d); } catch (err) { /* a bad day: unplanned */ } }
+    const d = a && a.dataset && a.dataset.date; if (past(d)) return toast(pastMsg);
+    if (d) { try { c = planDate(c, d); } catch (err) { /* a bad day: unplanned */ } }
     saveContent(c); onCal() ? openItem(c.id, a) : goto(c.id);
   };
   ACT.ctOpen = (a) => { if (a.dataset.cid) onCal() ? openItem(a.dataset.cid, a) : goto(a.dataset.cid); };
@@ -901,6 +906,7 @@ export function installContent(ctx) {
   document.addEventListener('dragend', () => { document.querySelectorAll('[data-ctdrag].dragging').forEach((x) => x.classList.remove('dragging')); clearOver(null); });
   document.addEventListener('dragover', (e) => {
     if (!ctDrag(e)) return; const t = target(e); clearOver(t); if (!t) return;
+    if (past(t.dataset.ctday)) { e.stopImmediatePropagation(); e.dataTransfer.dropEffect = 'none'; t.classList.remove('over'); return; } // no drop on a past day
     e.preventDefault(); e.stopImmediatePropagation(); e.dataTransfer.dropEffect = 'move'; t.classList.add('over');
   }, true);
   document.addEventListener('drop', (e) => {
@@ -909,6 +915,7 @@ export function installContent(ctx) {
     if (!canPlan()) return toast('View only');
     const c = find(e.dataTransfer.getData('text/content')); if (!c) return;
     const to = t.dataset.ctday || null; if ((validDate(c.date) ? c.date : null) === to) return;
+    if (past(to)) return toast(pastMsg);
     let n; try { n = planDate(c, to); } catch (err) { return toast('That day can’t be used'); }
     saveContent(n); rerender();
     toast(to ? 'Planned for ' + dlabel(to) : 'Date cleared');

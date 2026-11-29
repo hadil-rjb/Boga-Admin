@@ -4312,6 +4312,8 @@ textarea.ds-sum{min-height:84px;max-width:none}
 .ct-cal .cal-post .cp-th{color:var(--sc);background:color-mix(in srgb,var(--sc) 10%,var(--surface))}
 .ct-cal .cal-post .ct-badge{align-self:flex-start;font-size:10.5px;padding:0 6px;margin-top:2px}
 .ct-cal .day.past>*:not(.dh):not(.mcd-h){opacity:.6}.ct-cal .mcd.past .mcd-h b{opacity:.6}
+/* past days take no new content: hatched like the Planner's past cells, no hover affordance */
+.ct-cal .day.past{background-image:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--text-3) 7%,transparent) 6px 7px);cursor:default}
 .ct-cal .mcd[data-act]{cursor:pointer}
 .pcal.ctweek{display:block;overflow:hidden;border-radius:16px;min-height:var(--plh)}
 .ct-week{display:grid;grid-template-columns:repeat(var(--days,7),minmax(0,1fr));gap:0;overflow:visible;flex:1;min-height:0}
