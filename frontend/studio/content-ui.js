@@ -1,0 +1,1116 @@
+/* ============================================================
+   Studio Content UI: the Content calendar (#/content), the content page (#/content/:id), the AI rail and Send to Studio.
+   installContent(ctx) registers PAGES.content and the ACT.ct* actions. The calendar looks and works like the Planner
+   (Month / Week / List, search, status filter, an Unplanned side panel); dragging a card only changes its planned date.
+   ============================================================ */
+import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError } from './content-ai.js';
+import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './content-fill.js';
+import { OCCASION_GROUPS, occasionsIn, brandGroups, suggestGroups, isFintech, hasOccasion, seasonalContent } from './occasions.js';
+import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
+
+export function installContent(ctx) {
+  const { S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, save: saveAll, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages } = ctx;
+  // the tracked page globals (runtime.js): destroy() removes these listeners and timers when the studio unmounts
+  const { document, addEventListener, setTimeout, clearTimeout } = ctx.scope;
+  /** Saves one content; with the content modal open, the calendar behind it shows the change too */
+  const saveContent = (c) => { const r = saveRaw(c); if (M.id) calSync(); return r; };
+  const approveOn = () => !!(brand() || {}).approveContent;
+  const role = () => (persist.readOnly ? 'viewer' : user.role);
+  const list = () => S.contents || [];
+  const find = (id) => list().find((c) => c.id === id);
+  const initials = (n) => { const w = String(n || '').trim().split(/\s+/).filter(Boolean); return w.length ? (w[0][0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase() : '?'; };
+  const netIc = (k) => PLATFORMS[k] ? `<span class="pf" title="${esc(PLATFORMS[k].n)}" style="background:${PLATFORMS[k].c}">${ic('net_' + k, 12)}</span>` : '';
+  const goto = (id) => { location.hash = '#/content/' + id; };
+  /** Fills an empty brief audience and CTA from the brand (never overwrites); true when something changed */
+  const fillDefaults = (c) => {
+    const n = withBrandDefaults(c, brand()), changed = n.brief.audience !== (c.brief || {}).audience || n.copy.cta !== (c.copy || {}).cta;
+    if (changed) { c.brief = n.brief; c.copy = n.copy; }
+    return changed;
+  };
+  const rerender = () => { const h = location.hash.split('?')[0].split('/'); if (h[1] === 'content' && !h[2] && ctx.route) ctx.route(); };
+
+  /* ============================================================
+     The Content calendar (#/content), in the Planner's look (its classes: .ptool, .pviews, .psearch, .pfilter, .cal,
+     .cal-bar, .mcal, .mc-grid, .mcd, .cal-post, .week/.day, .l7, .pside, .tray, .dcard). Month (default), Week (day
+     columns, no hours: content has no time; one day and a day strip on phones) and List (by date, undated last).
+     The side panel lists unplanned content. Dragging a card only changes its planned date (onto a day, or back onto
+     the panel to clear it); status never changes here, that stays on the content page. Viewers only look.
+     ============================================================ */
+  const { window: win } = ctx.scope;
+  const C = { view: 'month', mo: new Date(), ws: null, focus: null, q: '', st: null, side: true, openDd: null }; // st: statuses shown (a Set), null = all
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const iso = (d) => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  const dparse = (k) => new Date(k + 'T00:00');
+  const addD = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const monday = (d) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+  const fmt = (d, o) => d.toLocaleDateString('en', o);
+  const dlabel = (k) => fmt(dparse(k), { weekday: 'short', day: 'numeric', month: 'short' });
+  const narrow = () => win.innerWidth <= 760;
+  const canPlan = () => role() !== 'viewer';
+  const stColor = (s) => CONTENT_COLORS[s] || '#94a3b8';
+  const vis = (c) => matches(c, { q: C.q, statuses: C.st });
+  const shown = () => list().filter(vis);
+  const fmtOf = (c) => { const b = c.brief || {}, n = (c.slides || []).length; return b.format === 'carousel' ? 'Carousel' + (n ? ' · ' + n : '') : ''; }; // a single post says nothing: it is the default
+  const nets = (c) => ((c.brief || {}).pf || []).filter((k) => PLATFORMS[k]);
+  const badges = (c) => (c.status === 'Writing' && c.review && c.review.note ? '<span class="ct-badge warn">Changes requested</span>' : '') + (designGone(c, S.designs) ? '<span class="ct-badge off">Design deleted</span>' : '');
+  const drag = (c) => (canPlan() ? `draggable="true" data-ctdrag="${esc(c.id)}"` : '');
+  /** The ⋯ button on a card (shown on hover and focus): the same menu as a right-click */
+  const moreBtn = (c) => (canPlan() ? `<button type="button" class="ct-more" data-act="ctMenu" data-cid="${esc(c.id)}" aria-haspopup="menu" aria-label="More actions for ${esc(c.title || 'Untitled content')}" tabindex="-1">${ic('more', 16)}</button>` : '');
+  /** A content card on the month grid or in a week day: format icon, title, format and networks, tinted by status */
+  const tile = (c) => `<div class="cal-post ct-cp" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}" style="--sc:${stColor(c.status)}" aria-label="${esc(c.title || 'Untitled content')}, ${esc(label(c.status))}${c.occasion ? ', seasonal' : ''}">
+    <span class="cp-th">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 16)}</span><span class="cp-b"><span class="cp-t">${c.occasion ? `<span><i class="ct-star" aria-hidden="true">${ic('star', 11)}</i>${esc(c.title || 'Untitled content')}</span>` : esc(c.title || 'Untitled content')}</span>${fmtOf(c) ? `<b>${esc(fmtOf(c))}</b>` : ''}${badges(c)}</span><span class="cp-f">${nets(c).map((k) => `<span title="${esc(PLATFORMS[k].n)}">${ic('net_' + k, 15)}</span>`).join('')}</span>${moreBtn(c)}</div>`;
+  /** a day before today: content can't be planned there (no +, no click to add, no drop) */
+  const past = (k) => !!k && k < iso(new Date());
+  const pastMsg = 'That day has passed. Plan it for today or later.';
+  const addBtn = (k) => (canPlan() && !past(k) ? `<button class="add7" data-act="ctNew" data-date="${k}" title="New content on ${dlabel(k)}" aria-label="New content on ${dlabel(k)}">${ic('plus', 14)}</button>` : '');
+  /** Occasions on the visible days (the brand's groups), by date */
+  const occMap = (from, to) => { const m = {}; occasionsIn(from, to, brandGroups(brand()), { fintech: isFintech(brand()) }).forEach((o) => { (m[o.date] = m[o.date] || []).push(o); }); return m; };
+  /** A day's occasion labels: on a day still to come, a click plans a seasonal post for it (once) */
+  const occTags = (L, k) => (L || []).filter((o) => !list().some((c) => c.occasion === o.id && c.date === k)).map((o) => { // its post on that day says it already
+    const done = hasOccasion(list(), o), tip = `${o.name}${o.lunar ? ' (the date may move by a day)' : ''}`;
+    return canPlan() && !past(k) && !done
+      ? `<button type="button" class="ct-occ" data-act="ctOcc" data-oid="${esc(o.id)}" title="${esc(tip)}: plan a seasonal post" aria-label="Plan a post for ${esc(o.name)}">${ic('star', 11)}<span>${esc(o.name)}</span></button>`
+      : `<span class="ct-occ ${done ? 'done' : ''}" title="${esc(tip)}${done ? ': planned' : ''}">${ic(done ? 'check' : 'star', 11)}<span>${esc(o.name)}</span></span>`;
+  }).join('');
+  const nOf = (n) => `${n} piece${n === 1 ? '' : 's'}`;
+  const calBar = (title, n, unit) => `<div class="cal-bar"><div class="cal-gut"><button data-act="ctNav" data-n="-1" title="Previous ${unit}" aria-label="Previous ${unit}">${ic('chevL', 16)}</button><button data-act="ctNav" data-n="1" title="Next ${unit}" aria-label="Next ${unit}">${ic('chevR', 16)}</button></div><b aria-live="polite">${title}</b><span>${nOf(n)}</span></div>`;
+
+  function monthView() {
+    const f = new Date(C.mo.getFullYear(), C.mo.getMonth(), 1), s = monday(f), today = iso(new Date()), all = shown();
+    let cells = [...Array(42)].map((_, i) => addD(s, i)); if (cells[35].getMonth() !== f.getMonth()) cells = cells.slice(0, 35);
+    const occ = occMap(iso(cells[0]), iso(cells[cells.length - 1]));
+    return `<div class="cal mcal">${calBar(fmt(f, { month: 'long', year: 'numeric' }), inMonth(all, iso(f).slice(0, 7)).length, 'month')}<div class="mc-head">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<span>${x}</span>`).join('')}</div><div class="mc-grid" style="--rows:${cells.length / 7}">${cells.map((d) => {
+      const k = iso(d), cs = onDay(all, k), empty = !cs.length && canPlan() && !past(k);
+      return `<div class="day mcd ${d.getMonth() !== f.getMonth() ? 'other' : ''} ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}"${empty ? ` data-act="ctNew" data-date="${k}" role="button" tabindex="0" aria-label="New content on ${dlabel(k)}"` : ''}><div class="mcd-h"><b>${d.getDate()}</b>${cs.length > 3 ? `<small>${cs.length}</small>` : ''}${addBtn(k)}</div>${occTags(occ[k], k)}${cs.slice(0, cs.length > 3 ? 2 : 3).map(tile).join('')}${cs.length > 3 ? `<button class="more7" data-act="ctDay" data-date="${k}">+${cs.length - 2} more</button>` : ''}</div>`;
+    }).join('')}</div></div>`;
+  }
+  function weekView() {
+    if (!C.ws) C.ws = monday(new Date());
+    const all = [...Array(7)].map((_, i) => addD(C.ws, i)), today = iso(new Date()), cs = shown();
+    if (!C.focus || !all.some((d) => iso(d) === C.focus)) C.focus = all.some((d) => iso(d) === today) ? today : iso(all[0]);
+    const days = narrow() ? all.filter((d) => iso(d) === C.focus) : all, occ = occMap(iso(all[0]), iso(all[6]));
+    const col = (d) => {
+      const k = iso(d), L = onDay(cs, k);
+      return `<div class="day ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}">
+        <div class="dh"><b>${fmt(d, { weekday: 'short' })}</b><span>${d.getDate()}</span>${L.length ? `<em class="cn7">${L.length}</em>` : ''}${addBtn(k)}</div>
+        ${occTags(occ[k], k)}${L.map(tile).join('')}${canPlan() && !past(k) ? `<button class="slot" data-act="ctNew" data-date="${k}" aria-label="New content on ${dlabel(k)}">${ic('plus', 16)}</button>` : ''}</div>`;
+    };
+    const strip = narrow() ? `<div class="cal-strip" role="tablist">${all.map((d) => { const k = iso(d), n = onDay(cs, k).length; return `<button role="tab" aria-selected="${k === C.focus}" class="${k === C.focus ? 'on' : ''} ${k === today ? 'today' : ''}" data-act="ctFocus" data-date="${k}"><small>${fmt(d, { weekday: 'short' })}</small><b>${d.getDate()}</b>${n ? '<i></i>' : ''}</button>`; }).join('')}</div>` : '';
+    const title = all[0].getMonth() === all[6].getMonth() ? fmt(all[0], { month: 'long', year: 'numeric' }) : `${fmt(all[0], { month: 'short' })} – ${fmt(all[6], { month: 'short', year: 'numeric' })}`;
+    const n = cs.filter((c) => validDate(c.date) && c.date >= iso(all[0]) && c.date <= iso(all[6])).length;
+    return `<div class="cal ${narrow() ? 'one' : ''}">${calBar(title, n, 'week')}${strip}<div class="week w7 ct-week" style="--days:${days.length}">${days.map(col).join('')}</div></div>`;
+  }
+  function listView() {
+    const cs = shown(), today = iso(new Date()), tomorrow = iso(addD(new Date(), 1));
+    if (!cs.length) return `<div class="empty7">${ic('cal', 28)}<b>${list().length ? 'No content matches these filters' : 'No content yet'}</b><p class="sm-t">${list().length ? 'Clear a filter or plan something new.' : 'Plan a post: write it here, then send it to Studio.'}</p>${canPlan() ? `<button class="btn primary sm" data-act="ctNew">${ic('plus', 16)}New content</button>` : ''}</div>`;
+    const dated = cs.filter((c) => validDate(c.date)).sort((a, b) => a.date.localeCompare(b.date) || STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || String(a.title || '').localeCompare(String(b.title || '')));
+    const row = (c) => `<div class="l7r ct-l7r" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}"><span class="tt"><i class="pdot" style="--c:${stColor(c.status)}"></i></span><div class="thumbbox ct-ib">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 18)}</div><div style="min-width:0"><p>${esc(c.title || 'Untitled content')}</p>${fmtOf(c) || badges(c) ? `<small>${esc(fmtOf(c))}${badges(c) ? ' ' + badges(c) : ''}</small>` : ''}</div><span class="pfs">${nets(c).map(netIc).join('')}</span><span class="chip ct-stat"><span class="ct-dot" style="background:${stColor(c.status)}"></span>${esc(label(c.status))}</span>${moreBtn(c)}</div>`;
+    let last = '', out = '';
+    dated.forEach((c) => {
+      if (c.date !== last) { last = c.date; out += `<div class="l7d">${fmt(dparse(c.date), { weekday: 'long', day: 'numeric', month: 'long', year: c.date.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric' })}${c.date === today ? '<small>Today</small>' : c.date === tomorrow ? '<small>Tomorrow</small>' : ''}</div>`; }
+      out += row(c);
+    });
+    const un = unplanned(cs).sort((a, b) => STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || String(a.title || '').localeCompare(String(b.title || '')));
+    if (un.length) out += `<div class="l7d">Not planned yet</div>${un.map(row).join('')}`;
+    return `<div class="l7">${out}</div>`;
+  }
+  function side() {
+    const L = unplanned(shown());
+    const card = (c) => `<div class="dcard ct-dcard" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}" style="--sc:${stColor(c.status)}"><div class="thumbbox ct-ib">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 18)}</div><div class="grow"><p class="sm-t">${esc(c.title || 'Untitled content')}</p><small class="xs-t muted"><i class="pdot" style="--c:${stColor(c.status)}"></i>${esc([label(c.status), fmtOf(c)].filter(Boolean).join(' · '))}</small></div>${moreBtn(c)}</div>`;
+    return `<div class="widget pside ct-side" data-ctside><div class="pside-h"><b>Unplanned</b><span class="xs-t muted">${L.length}</span></div><p class="xs-t muted">${canPlan() ? 'Drag onto a day to plan it.' : 'Content with no planned date.'}</p>
+      <div class="pside-list">${L.length ? `<div class="tray">${L.map(card).join('')}</div>` : '<p class="xs-t muted">Everything has a date.</p>'}</div></div>`;
+  }
+  function calendar() {
+    const openK = C.openDd; C.openDd = null;
+    const active = C.st ? C.st.size : 0, ap = approveOn();
+    const fRow = (v, on, dot, l) => `<button type="button" role="menuitemcheckbox" aria-checked="${on}" data-act="ctfSt" data-v="${esc(v)}" class="pf-row ${on ? 'on' : ''}" style="--c:${dot || 'var(--accent)'}"><span class="pf-check ${on ? 'on' : ''}" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>${dot ? '<i class="pdot"></i>' : ''}<span class="grow">${esc(l)}</span></button>`;
+    // In review is offered with approval on, or when some content still sits there
+    const sts = STATUSES.filter((s) => s !== 'In review' || ap || list().some((c) => c.status === s) || (C.st && C.st.has(s)));
+    const filter = `<div class="dd pdd pfilter ${active ? 'pdd-on' : ''}" data-k="ctflt"><button type="button" class="ddb" data-act="ddt" aria-haspopup="menu" aria-label="Filter content${active ? `, ${active} active` : ''}">${ic('filter', 15)}<span>Filter</span>${active ? `<em class="pf-n">${active}</em>` : ''}</button>
+      <div class="ddm ${openK === 'flt' ? 'noanim' : ''}" role="menu" ${openK === 'flt' ? '' : 'hidden'}><div class="pdd-h">Status</div>${fRow('All', !C.st, '', 'All statuses')}<div class="pdd-sep"></div>${sts.map((s) => fRow(s, !!C.st && C.st.has(s), stColor(s), label(s))).join('')}
+        ${active ? `<div class="pdd-sep"></div><button type="button" class="pf-reset" data-act="ctfReset">Clear filters</button>` : ''}</div></div>`;
+    const views = [['month', 'Month'], ['week', 'Week'], ['list', 'List']];
+    return `<div class="ptool ct-tool">
+      <div class="ptool-l"><button class="btn secondary ptoday" data-act="ctNav" data-n="0">Today</button><div class="pviews" role="tablist">${views.map(([k, l]) => `<button role="tab" aria-selected="${C.view === k}" class="${C.view === k ? 'on' : ''}" data-act="ctView" data-v="${k}">${l}</button>`).join('')}</div></div>
+      <div class="ptool-r"><label class="psearch">${ic('search', 18)}<input id="ctQ" type="search" placeholder="Search..." value="${esc(C.q)}" aria-label="Search content" autocomplete="off"></label>
+        ${canPlan() ? `<button class="btn secondary ct-seas" data-act="ctSeasons" title="Plan greetings and seasonal posts">${ic('star', 16)}<span>Seasonal</span></button>` : ''}${filter}<button class="picon ${C.side ? 'on' : ''}" data-act="ctSide" aria-pressed="${C.side}" title="${C.side ? 'Hide' : 'Show'} the unplanned panel" aria-label="Unplanned panel">${ic('panelR', 18)}</button></div></div>
+      <div class="pl7 ct-pl7 ${C.side ? '' : 'noside'}"><div class="widget pcal ct-cal ${C.view === 'week' ? 'ctweek' : C.view}" style="padding:${C.view === 'list' ? 10 : 0}px">${C.view === 'month' ? monthView() : C.view === 'list' ? listView() : weekView()}</div>${C.side ? side() : ''}</div>${(setTimeout(fitCal, 0), '')}`;
+  }
+  /** The calendar and the side panel run down to the bottom of the window (like the Planner) */
+  function fitCal() {
+    const g = document.querySelector('.ct-pl7'); if (!g) return;
+    const top = g.getBoundingClientRect().top + win.scrollY;
+    let h = Math.max(420, Math.round(win.innerHeight - top - 16)); g.style.setProperty('--plh', h + 'px');
+    const over = document.documentElement.scrollHeight - win.innerHeight; if (over > 0 && h - over >= 420) g.style.setProperty('--plh', h - over + 'px');
+  }
+  let calWide = !narrow();
+  addEventListener('resize', () => {
+    if (!onCal()) return;
+    if (calWide !== !narrow() && C.view === 'week') { calWide = !narrow(); return rerender(); }
+    fitCal();
+  });
+
+  /* ============================================================
+     The content page (#/content/:id): header (title, status, Saved, Send to Studio), Brief, Copy, Slides (carousel)
+     and Review/Comments, with an empty AI rail (data-ct-rail) beside it. Typing changes the content at once and saves
+     600 ms after the last keystroke, without re-rendering (focus and caret stay); only the dependent bits update.
+     Clicks (chips, format, slides, status) save at once and repaint the page in place (the rail node is kept).
+     ============================================================ */
+  const P = { id: null, t: 0, dirty: null, open: {}, mounted: [] };
+  const LIMITS = ctx.CAPTION_LIMITS || {};
+  const FIELDS = new Set(['title', 'brief.idea', 'brief.audience', 'brief.message', 'copy.hook', 'copy.body', 'copy.cta', 'copy.caption']);
+  const label = (s) => (!approveOn() && s === 'Approved' ? 'Ready' : s);
+  const getP = (o, path) => path.split('.').reduce((x, k) => (x == null ? x : x[k]), o);
+  const setP = (o, path, v) => { const ks = path.split('.'), last = ks.pop(); ks.reduce((x, k) => (x[k] = x[k] && typeof x[k] === 'object' ? x[k] : {}), o)[last] = v; };
+  const capWord = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const when = (t) => (t ? new Date(t).toLocaleString('en', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+  const pageEl = () => document.querySelector('.ct-page[data-cid]');
+  const cur = (a) => { const el = a && a.closest && a.closest('.ct-page[data-cid]'); return el ? find(el.dataset.cid) : null; };
+  const opts = () => ({ role: role(), approveRequired: approveOn() });
+  /** may the current user change this content? (viewers never; while In review, only Owners) */
+  const canEdit = (c) => !!c && role() !== 'viewer' && !(approveOn() && c.status === 'In review' && role() !== 'admin');
+  /** approved or in design with approval on: fields stay read-only until the user confirms it goes back to Writing */
+  const locked = (c) => !!c && approveOn() && (c.status === 'Approved' || c.status === 'In design') && canEdit(c);
+  const ro = (c) => (!canEdit(c) || locked(c) ? 'readonly' : '');
+  const dis = (c) => (canEdit(c) ? '' : 'disabled');
+
+  /* ---------- saving ---------- */
+  const setSaved = (t) => { const el = document.querySelector('[data-ct-saved]'); if (el) el.textContent = t; };
+  function flush() {
+    clearTimeout(P.t); P.t = 0; if (!P.dirty) return;
+    const c = find(P.dirty); P.dirty = null; if (c) saveContent(c); setSaved('Saved');
+  }
+  function queue(c) { P.dirty = c.id; setSaved('Saving…'); clearTimeout(P.t); P.t = setTimeout(flush, 600); }
+  function commit(c) { clearTimeout(P.t); P.t = 0; P.dirty = null; saveContent(c); setSaved('Saved'); }
+  addEventListener('hashchange', flush); addEventListener('pagehide', flush);
+
+  /* ---------- pieces ---------- */
+  function statusMenu(c) {
+    const moves = statusMoves(c, opts()), now = `<span class="ct-dot" data-s="${esc(c.status)}"></span>${esc(label(c.status))}`;
+    // an Owner reviewing: Approve (a move) or Request changes (a note, then Writing), nothing that skips the note
+    const reviewing = approveOn() && c.status === 'In review' && role() === 'admin';
+    if (!moves.length && !reviewing) return `<span class="chip ct-stat">${now}</span>`;
+    return `<div class="dd ct-st"><button type="button" class="ddb" data-act="ddt" aria-haspopup="true" aria-label="Status: ${esc(label(c.status))}. Change status"><span class="grow">${now}</span>${ic('chevD', 16)}</button>
+      <div class="ddm" hidden>${moves.map((s) => `<button type="button" data-act="ctSetStatus" data-to="${esc(s)}">${c.status === 'In review' && s === 'Approved' ? 'Approve' : 'Move to ' + esc(label(s))}</button>`).join('')}${reviewing ? '<button type="button" data-act="ctReqChanges">Request changes</button>' : ''}</div></div>`;
+  }
+  /** The planned date: planning metadata, so approved content keeps its approval (only viewers and In review lock it) */
+  function dateField(c) {
+    const d = canEdit(c) ? '' : 'disabled';
+    return `<span class="ct-date"><label for="ctDate">Planned</label><input type="date" class="inp" id="ctDate" data-ct-date value="${validDate(c.date) ? esc(c.date) : ''}" aria-label="Planned date" ${d ? d : `min="${iso(new Date())}"`}>${validDate(c.date) && !d ? `<button type="button" class="btn ghost icon sm" data-act="ctDateClear" title="Clear the date" aria-label="Clear the planned date">${ic('x', 14)}</button>` : ''}</span>`;
+  }
+  function setDate(c, v) {
+    if (!c || !canEdit(c)) { paint(); return toast(role() === 'viewer' ? 'View only' : 'In review: only an Owner can change it now'); }
+    flush(); c = find(c.id); if (!c || (validDate(c.date) ? c.date : '') === (v || '')) return;
+    if (past(v)) { paint(); return toast(pastMsg); }
+    let n; try { n = planDate(c, v || null); } catch (err) { paint(); return toast('Pick a valid date'); }
+    saveContent(n); setSaved('Saved'); paint();
+  }
+  function sendBtn(c) {
+    const r = readyToSend(c, approveOn()), why = role() === 'viewer' ? 'View only' : r.ok ? '' : r.missing;
+    return `<span class="ct-send" data-ct-send-wrap title="${esc(why)}"><button type="button" class="btn primary sm" data-act="ctSend" data-ct-send data-cid="${esc(c.id)}" ${why ? 'disabled aria-disabled="true"' : ''}>Send to Studio${ic('chevR', 16)}</button></span>`;
+  }
+  function capInfo(c) {
+    const r = captionRoom((c.copy || {}).caption, (c.brief || {}).pf, LIMITS);
+    if (!r) return { t: 'Pick networks in the brief to see the limit', cls: '' };
+    const n = PLATFORMS[r.net] ? PLATFORMS[r.net].n : r.net;
+    return r.left >= 0 ? { t: `${r.left.toLocaleString('en')} left (${n})`, cls: r.left < r.limit * 0.1 ? 'near' : '' } : { t: `${(-r.left).toLocaleString('en')} over (${n})`, cls: 'over' };
+  }
+  const briefSum = (c) => { const b = c.brief || {}; return [b.objective, b.format === 'carousel' ? 'Carousel' : 'Single', (b.pf || []).filter((k) => PLATFORMS[k]).map((k) => PLATFORMS[k].n).join(', '), b.message].filter(Boolean).join(' · '); };
+  const copySum = (c) => String((c.copy || {}).hook || '').trim() || 'No hook yet';
+  const netList = (pf) => { const L = Object.keys(PLATFORMS).filter((k) => (S.platforms || {})[k] || pf.includes(k)); return L.length ? L : Object.keys(PLATFORMS); };
+
+  function sec(key, title, sum, body, openDef) {
+    const open = key in P.open ? P.open[key] : openDef;
+    return `<details class="ct-sec card" data-ct-sec="${key}" ${open ? 'open' : ''}><summary><b>${title}</b><span class="ct-sum xs-t muted" data-ct-sum="${key}">${esc(sum)}</span>${ic('chevD', 16, 'ct-chev')}</summary><div class="ct-sb">${body}</div></details>`;
+  }
+  function field(c, path, lab, { area, req, ph, rows = 3, extra = '' } = {}) {
+    const id = 'ctf-' + path.replace('.', '-'), v = getP(c, path) || '';
+    const a = `id="${id}" data-ctf="${path}" placeholder="${esc(ph || '')}" ${ro(c)}${req ? ' aria-required="true"' : ''}`;
+    return `<div class="ct-f" data-ct-field="${path}"><div class="ct-fl"><label for="${id}">${lab}${req ? '<i class="ct-req" aria-hidden="true">*</i>' : ''}</label><span class="ct-fx" data-ct-fx="${path}"></span>${extra}</div>
+      ${area ? `<textarea class="inp ta" rows="${rows}" ${a}>${esc(v)}</textarea>` : `<input class="inp" ${a} value="${esc(v)}">`}</div>`;
+  }
+
+  function briefSec(c) {
+    const b = c.brief || {}, pf = b.pf || [], d = dis(c), carousel = b.format === 'carousel';
+    const obj = `<div class="ct-f"><div class="ct-fl"><span class="ct-lab" id="ctObjL">Objective</span></div><div class="chips" role="group" aria-labelledby="ctObjL">${OBJECTIVES.map((o) => `<button type="button" class="chip ${b.objective === o ? 'on' : ''}" data-act="ctObj" data-v="${esc(o)}" aria-pressed="${b.objective === o}" ${d}>${esc(o)}</button>`).join('')}</div></div>`;
+    const fmt = `<div class="ct-f"><div class="ct-fl"><span class="ct-lab" id="ctFmtL">Format</span></div><div class="seg ct-fmt" role="group" aria-labelledby="ctFmtL">${[['single', 'Single'], ['carousel', 'Carousel']].map(([v, l]) => `<button type="button" class="${(v === 'carousel') === carousel ? 'on' : ''}" data-act="ctFmt" data-v="${v}" aria-pressed="${(v === 'carousel') === carousel}" ${d}>${l}</button>`).join('')}</div></div>`;
+    const nets = `<div class="ct-f"><div class="ct-fl"><span class="ct-lab" id="ctPfL">Networks</span><span class="xs-t muted">Sets the caption limit</span></div><div class="chips" role="group" aria-labelledby="ctPfL">${netList(pf).map((k) => `<button type="button" class="chip ${pf.includes(k) ? 'on' : ''}" data-act="ctNetPick" data-k="${k}" aria-pressed="${pf.includes(k)}" ${d}>${esc(PLATFORMS[k].n)}</button>`).join('')}</div></div>`;
+    const filled = !!(String(b.message || '').trim() && b.objective && pf.length);
+    return sec('brief', 'Brief', briefSum(c), field(c, 'brief.idea', 'Idea', { ph: 'One line: what is this post about?' }) + obj
+      + field(c, 'brief.audience', 'Audience', { area: 1, rows: 2, ph: 'Who it is for' })
+      + field(c, 'brief.message', 'Key message', { req: 1, ph: 'The one sentence people should remember' })
+      + `<div class="ct-two">${fmt}${nets}</div>`, !filled);
+  }
+  function copySec(c) {
+    const k = capInfo(c);
+    return sec('copy', 'Copy', copySum(c), field(c, 'copy.hook', 'Hook', { req: 1, ph: 'The first line that stops the scroll' })
+      + field(c, 'copy.body', 'Body', { area: 1, rows: 4, ph: 'The post text' })
+      + field(c, 'copy.cta', 'Call to action', { ph: 'What should people do next?' })
+      + field(c, 'copy.caption', 'Caption', { area: 1, rows: 4, ph: 'The caption that goes out with the post', extra: `<span class="ct-cnt xs-t ${k.cls}" data-ct-cap aria-live="polite">${esc(k.t)}</span>` }), true);
+  }
+  function slideRow(c, s, i, shown) {
+    const v = shown[i] || s, ed = canEdit(c), d = dis(c), r = ro(c), hint = slideHint(v), n = i + 1;
+    return `<li class="ct-slide" data-ct-slide="${esc(s.id)}">
+      <button type="button" class="ct-grip" ${ed ? 'draggable="true"' : 'disabled'} data-ct-grip="${esc(s.id)}" aria-label="Move slide ${n}: drag, or press the up and down arrows" title="Drag to reorder">${ic('menu', 16)}</button>
+      <span class="ct-sn" aria-hidden="true">${n}</span>
+      <div class="ct-sf">
+        <div class="ct-srow"><select class="field ct-stype" data-cts="type" aria-label="Slide ${n} type" ${d}>${SLIDE_TYPES.map((t) => `<option value="${t}" ${s.type === t ? 'selected' : ''}>${capWord(t)}</option>`).join('')}</select>
+          ${s.linked ? `<span class="chip ct-link" data-ct-link>Follows the ${i === 0 ? 'hook' : 'CTA'}</span>` : ''}<span class="grow"></span>
+          <button type="button" class="btn ghost icon sm" data-act="ctSlideDup" data-sid="${esc(s.id)}" title="Duplicate" aria-label="Duplicate slide ${n}" ${d}>${ic('copy', 16)}</button>
+          <button type="button" class="btn ghost icon sm" data-act="ctSlideDel" data-sid="${esc(s.id)}" title="Delete" aria-label="Delete slide ${n}" ${d}>${ic('trash', 16)}</button></div>
+        <input class="inp" data-cts="title" value="${esc(v.title)}" placeholder="Title" aria-label="Slide ${n} title" ${r}>
+        <textarea class="inp ta ct-sbody" data-cts="body" rows="2" placeholder="Body (optional)" aria-label="Slide ${n} body" ${r}>${esc(v.body)}</textarea>
+        <p class="ct-hint xs-t" data-ct-hint ${hint ? '' : 'hidden'}>${ic('alert', 14)}<span>${esc(hint)}</span></p>
+      </div></li>`;
+  }
+  function slidesSec(c) {
+    const list = c.slides || [], shown = carouselSlides(c);
+    return sec('slides', 'Slides', list.length + ' slide' + (list.length === 1 ? '' : 's'), `<ol class="ct-slides">${list.map((s, i) => slideRow(c, s, i, shown)).join('')}</ol>
+      <button type="button" class="btn secondary sm" data-act="ctSlideAdd" ${dis(c)}>${ic('plus', 16)}Add slide</button>`, true);
+  }
+  const approveBtns = () => `<button type="button" class="btn primary sm" data-act="ctApprove">${ic('check', 16)}Approve</button><button type="button" class="btn secondary sm" data-act="ctReqChanges">Request changes</button>`;
+  function reviewSec(c) {
+    const on = approveOn(), r = role(), rv = c.review || {}, cms = c.comments || [];
+    let acts = '';
+    if (on && c.status === 'In review') acts = r === 'admin' ? approveBtns() : '<p class="sm-t muted">Waiting for an Owner to review. You can still comment.</p>';
+    else if (on && c.status === 'Writing' && r !== 'viewer') acts = `<button type="button" class="btn primary sm" data-act="ctSubmit">${ic('send', 16)}Submit for review</button><span class="xs-t muted">An Owner approves it before it goes to Studio</span>`;
+    else if (on && (c.status === 'Approved' || c.status === 'In design') && rv.by && !rv.note) acts = `<p class="sm-t muted">${ic('check', 14)} Approved by ${esc(rv.by)}${rv.at ? ' · ' + esc(when(rv.at)) : ''}</p>`;
+    const list = cms.map((m) => `<li class="ct-cm"><span class="ct-by" aria-hidden="true">${esc(initials(m.by))}</span><div class="grow"><p class="xs-t muted"><b>${esc(m.by || 'Someone')}</b> · ${esc(when(m.at))}</p><p class="sm-t ct-pre">${esc(m.text)}</p></div></li>`).join('');
+    const add = r === 'viewer' ? '' : `<div class="ct-cadd"><textarea class="inp ta" id="ctComment" rows="2" maxlength="2000" placeholder="Add a comment" aria-label="Add a comment"></textarea><button type="button" class="btn secondary sm" data-act="ctComment">Comment</button></div>`;
+    return sec('review', on ? 'Review' : 'Comments', cms.length ? cms.length + ' comment' + (cms.length > 1 ? 's' : '') : 'No comments yet',
+      `${acts ? `<div class="ct-racts">${acts}</div>` : ''}<ul class="ct-cms">${list || '<li class="xs-t muted">No comments yet</li>'}</ul>${add}`, true);
+  }
+  function banners(c) {
+    const rv = c.review || {}, out = [];
+    if (rv.note && c.status === 'Writing') out.push(`<div class="note warn ct-pin" data-ct-note>${ic('alert', 16)}<div class="grow"><b>Changes requested${rv.by ? ' by ' + esc(rv.by) : ''}</b>${rv.at ? ` <span class="muted">· ${esc(when(rv.at))}</span>` : ''}<p class="ct-pre">${esc(rv.note)}</p></div></div>`);
+    if (approveOn() && c.status === 'In review') out.push(role() === 'admin'
+      ? `<div class="note ct-revbar">${ic('clock', 16)}<span class="grow">Waiting for your review</span>${approveBtns()}</div>`
+      : `<div class="note">${ic('lock', 16)}<span>In review: an Owner approves it or asks for changes. You can still comment.</span></div>`);
+    else if (locked(c)) out.push(`<div class="note">${ic('check', 16)}<span>${c.status === 'In design' ? 'In design' : 'Approved'}${rv.by ? ' (approved by ' + esc(rv.by) + ')' : ''}. Editing sends it back to Writing to be approved again.</span></div>`);
+    if (persist.readOnly) out.push(`<div class="note">${ic('eye', 16)}<span>View only</span></div>`);
+    return out.join('');
+  }
+  function page(id) {
+    const c = find(id);
+    if (!c) return `<div class="ct-page">${M.id ? `<div class="ct-head"><span class="grow"></span><span class="ct-mx"><button type="button" class="btn ghost icon sm" data-ct-close title="Close (Esc)" aria-label="Close">${ic('x', 18)}</button></span></div>` : `<a class="btn ghost sm" href="#/content">${ic('chevL', 16)}Content</a>`}<div class="empty">${ic('doc', 28)}<p>This content isn’t in ${esc((brand() || {}).name || 'this brand')}. It was deleted, or it belongs to another brand.</p></div></div>`;
+    if (P.id !== id) {
+      flush(); P.id = id; P.open = {};
+      if (c.status === 'Writing' && role() !== 'viewer' && fillDefaults(c)) saveContent(c); // brand audience and CTA in empty fields
+    }
+    const carousel = (c.brief || {}).format === 'carousel';
+    return `<div class="ct-page" data-cid="${esc(c.id)}"${locked(c) ? ' data-ct-locked' : ''}>
+      <header class="ct-head">${M.id ? '' : `<a class="btn ghost sm" href="#/content">${ic('chevL', 16)}Content</a>`}
+        <input class="ct-title" data-ctf="title" value="${esc(c.title)}" placeholder="Untitled content" aria-label="Title" maxlength="140" ${ro(c)}>
+        ${M.id ? `<span class="ct-mx">${canPlan() && canEdit(c) ? `<button type="button" class="btn ghost icon sm" data-act="ctDelete" data-cid="${esc(c.id)}" title="Delete" aria-label="Delete this content">${ic('trash', 16)}</button>` : ''}<a class="btn ghost icon sm" href="#/content/${encodeURIComponent(c.id)}" title="Open as a page" aria-label="Open as a page">${ic('ext', 16)}</a><button type="button" class="btn ghost icon sm" data-ct-close title="Close (Esc)" aria-label="Close">${ic('x', 18)}</button></span>` : ''}
+        <div class="ct-hact">${dateField(c)}${statusMenu(c)}<span class="ct-saved xs-t muted" data-ct-saved aria-live="polite">${P.dirty ? 'Saving…' : 'Saved'}</span>${sendBtn(c)}</div></header>
+      ${banners(c)}
+      <div class="ct-wrap"><div class="ct-main">${briefSec(c)}${copySec(c)}${carousel ? slidesSec(c) : ''}${reviewSec(c)}</div>
+        <aside class="ct-rail" data-ct-rail data-cid="${esc(c.id)}" aria-label="AI suggestions"></aside></div></div>`;
+  }
+  function mounted(el) { const c = el && el.dataset.cid ? find(el.dataset.cid) : null; if (c) P.mounted.forEach((f) => { try { f(el, c); } catch (e) { console.error(e); } }); }
+  /** Repaints the page in place after a click (scroll kept; the rail node, a draft comment and the focused field kept) */
+  function paint() {
+    const el = pageEl(); if (!el) return;
+    const rail = el.querySelector('[data-ct-rail]'), cm = el.querySelector('#ctComment'), draft = cm ? cm.value : '';
+    const f = document.activeElement, sel = f && el.contains(f) && f.dataset && f.dataset.ctf ? `[data-ctf="${f.dataset.ctf}"]` : null;
+    const tmp = document.createElement('div'); tmp.innerHTML = page(el.dataset.cid);
+    const next = tmp.firstElementChild, nr = next.querySelector('[data-ct-rail]');
+    if (rail && nr && rail.dataset.cid === next.dataset.cid) nr.replaceWith(rail);
+    el.replaceWith(next);
+    const ncm = next.querySelector('#ctComment'); if (ncm && draft) ncm.value = draft;
+    if (sel) { const n = next.querySelector(sel); n && n.focus(); }
+    mounted(next);
+  }
+  /** The bits that depend on what was typed: caption counter, linked slide titles, length hints, Send button, summaries */
+  function deps(el, c) {
+    const k = capInfo(c), cap = el.querySelector('[data-ct-cap]');
+    if (cap) { cap.textContent = k.t; cap.className = 'ct-cnt xs-t ' + k.cls; }
+    const shown = carouselSlides(c);
+    (c.slides || []).forEach((s, i) => {
+      const row = el.querySelector(`[data-ct-slide="${CSS.escape(s.id)}"]`); if (!row) return;
+      const t = row.querySelector('[data-cts="title"]');
+      if (s.linked && t && t !== document.activeElement && t.value !== shown[i].title) t.value = shown[i].title;
+      hintOf(row, shown[i]);
+    });
+    const w = el.querySelector('[data-ct-send-wrap]'); if (w) w.outerHTML = sendBtn(c);
+    const bs = el.querySelector('[data-ct-sum="brief"]'); if (bs) bs.textContent = briefSum(c);
+    const cs = el.querySelector('[data-ct-sum="copy"]'); if (cs) cs.textContent = copySum(c);
+  }
+  function hintOf(row, s) {
+    const h = row.querySelector('[data-ct-hint]'), t = slideHint(s); if (!h) return;
+    h.hidden = !t; const sp = h.querySelector('span'); if (sp) sp.textContent = t;
+  }
+  /** Approved content (approval on): confirm, move it back to Writing, then run `then` */
+  function unlock(c, then) {
+    if (!c) return;
+    if (!locked(c)) return then && then();
+    if (document.querySelector('[data-ct-unlock]')) return;
+    modal(`<div class="mh"><h2>Edit approved content?</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
+      <div class="mb"><p class="sm-t">This will need approval again. It goes back to Writing, and an Owner approves it again before it goes to Studio.</p></div>
+      <div class="mf"><button class="btn secondary" data-close>Cancel</button><button class="btn primary" data-ct-unlock>Edit</button></div>`, {
+      onMount: (bg, close) => {
+        const go = bg.querySelector('[data-ct-unlock]'); setTimeout(() => go.focus(), 30);
+        go.addEventListener('click', () => {
+          close(); flush(); const x = find(c.id); if (!x) return;
+          const m = canMove(x, 'Writing', opts()); if (!m.ok) return toast(m.reason);
+          x.status = 'Writing'; commit(x); paint(); then && then();
+        });
+      },
+    });
+  }
+  /** A click action that edits the content: refused for read-only users, asks first on approved content */
+  const edit = (fn) => (a, e) => {
+    const c = cur(a); if (!c) return;
+    if (!canEdit(c)) return toast(role() === 'viewer' ? 'View only' : 'In review: only an Owner can change it now');
+    if (locked(c)) return unlock(c, () => { const x = find(c.id); x && fn(x, a, e); });
+    fn(c, a, e);
+  };
+  function setStatus(c, to) {
+    flush(); c = find(c.id); if (!c || c.status === to) return;
+    const on = approveOn(), m = canMove(c, to, opts()); if (!m.ok) return toast(m.reason);
+    if (!statusMoves(c, opts()).includes(to)) return toast(on && c.status === 'In review' ? 'In review: an Owner approves it or requests changes' : 'You can’t move it there');
+    if (c.status === 'Idea') fillDefaults(c);
+    if (to === 'Approved') {
+      if (on) c.review = { by: user.name, at: Date.now() };
+      else if (c.review && c.review.note) { const { note, ...rest } = c.review; c.review = rest; }
+    }
+    c.status = to; commit(c); paint();
+    toast(to === 'In review' ? 'Submitted for review' : to === 'Approved' && on ? 'Approved' : 'Moved to ' + label(to));
+  }
+  const focusSlide = (id, what = 'title') => { const n = document.querySelector(`[data-ct-slide="${CSS.escape(id)}"] ${what === 'grip' ? '[data-ct-grip]' : `[data-cts="${what}"]`}`); n && n.focus(); };
+  function reorder(c, id, to) {
+    const a = c.slides || [], from = a.findIndex((s) => s.id === id);
+    if (from < 0 || to < 0 || to >= a.length || from === to) return false;
+    c.slides = editSlides(c, (arr) => moveSlide(arr, from, to)); commit(c); paint(); return true;
+  }
+
+  ACT.ctObj = edit((c, a) => { const b = c.brief || (c.brief = {}); b.objective = b.objective === a.dataset.v ? '' : (OBJECTIVES.includes(a.dataset.v) ? a.dataset.v : ''); commit(c); paint(); });
+  ACT.ctFmt = edit((c, a) => {
+    const b = c.brief || (c.brief = {}), v = a.dataset.v === 'carousel' ? 'carousel' : 'single'; if (b.format === v) return;
+    b.format = v;
+    if (v === 'carousel' && !(c.slides || []).length) { c.slides = starterSlides(); P.open.slides = true; }
+    commit(c); paint();
+  });
+  ACT.ctNetPick = edit((c, a) => {
+    const b = c.brief || (c.brief = {}), k = a.dataset.k; if (!PLATFORMS[k]) return;
+    const pf = new Set(b.pf || []); pf.has(k) ? pf.delete(k) : pf.add(k);
+    b.pf = Object.keys(PLATFORMS).filter((x) => pf.has(x)); commit(c); paint();
+  });
+  ACT.ctSlideAdd = edit((c) => {
+    const s = newSlide('point');
+    c.slides = editSlides(c, (arr) => { const at = arr.length && arr[arr.length - 1].type === 'cta' ? arr.length - 1 : arr.length; arr.splice(at, 0, s); return arr; });
+    commit(c); paint(); focusSlide(s.id);
+  });
+  ACT.ctSlideDup = edit((c, a) => {
+    const id = a.dataset.sid, i = (c.slides || []).findIndex((s) => s.id === id); if (i < 0) return;
+    const copy = { ...c.slides[i], title: carouselSlides(c)[i].title, id: newSlide().id, linked: false };
+    c.slides = editSlides(c, (arr) => { arr.splice(i + 1, 0, copy); return arr; }); commit(c); paint(); focusSlide(copy.id);
+  });
+  ACT.ctSlideDel = edit((c, a) => { c.slides = editSlides(c, (arr) => arr.filter((s) => s.id !== a.dataset.sid)); commit(c); paint(); });
+  ACT.ctDateClear = (a) => setDate(cur(a), null);
+  ACT.ctSetStatus = (a) => { const c = cur(a); if (c && STATUSES.includes(a.dataset.to)) setStatus(c, a.dataset.to); };
+  ACT.ctSubmit = (a) => { const c = cur(a); if (c) setStatus(c, 'In review'); };
+  ACT.ctApprove = (a) => { const c = cur(a); if (!c) return; if (role() !== 'admin') return toast('Only Owners can approve content'); setStatus(c, 'Approved'); };
+  ACT.ctReqChanges = (a) => {
+    const c0 = cur(a); if (!c0) return;
+    if (role() !== 'admin' || !approveOn()) return toast('Only Owners can ask for changes');
+    modal(`<div class="mh"><h2>Request changes</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
+      <div class="mb"><label class="lab">What should change?<textarea class="inp ta" id="ctNote" rows="4" maxlength="1000" placeholder="Shown at the top of the content and on its card"></textarea></label></div>
+      <div class="mf"><button class="btn secondary" data-close>Cancel</button><button class="btn primary" id="ctNoteGo">Send back to Writing</button></div>`, {
+      onMount: (bg, close) => {
+        const i = bg.querySelector('#ctNote'); setTimeout(() => i.focus(), 30);
+        bg.querySelector('#ctNoteGo').addEventListener('click', () => {
+          const note = i.value.trim(); if (!note) { i.focus(); return toast('Add a note so the author knows what to change'); }
+          flush(); const c = find(c0.id); if (!c) return close();
+          const m = canMove(c, 'Writing', opts()); if (!m.ok) { close(); return toast(m.reason); }
+          c.status = 'Writing'; c.review = { by: user.name, at: Date.now(), note };
+          commit(c); close(); paint(); toast('Sent back to Writing with your note');
+        });
+      },
+    });
+  };
+  ACT.ctComment = (a) => {
+    const c = cur(a); if (!c) return;
+    if (role() === 'viewer') return toast('Viewers can’t comment');
+    const i = document.getElementById('ctComment'), text = ((i && i.value) || '').trim();
+    if (!text) { i && i.focus(); return; }
+    flush();
+    c.comments = [...(c.comments || []), { id: 'm' + Math.random().toString(36).slice(2, 10), by: user.name, at: Date.now(), text: text.slice(0, 2000) }];
+    i.value = ''; commit(c); paint();
+  };
+  /* ============================================================
+     Send to Studio: pick the template (single post) or the Cover / Middle / End templates (carousel) and the size,
+     see the cover, a middle slide and the end filled in, then createDesign fills every page by role (content-fill).
+     A brand template with no hook/title text asks which text is which first; the answer is saved on the template.
+     Text with no place and text longer than its box go to the design's one-time fill notice in the editor.
+     ============================================================ */
+  const ROLE_OPTS = [['', 'Not used'], ['hook', 'Hook / title'], ['body', 'Body'], ['cta', 'Call to action']];
+  const builtIns = () => Object.keys(TPL).filter((k) => !TPL[k].live && k !== 'blank');
+  /** a brand template has no text it would put the hook in (and has text to choose from) */
+  const needsRoles = (t) => !!t && t.own && textLayers(t.src).length > 0 && !t.src.some((l) => ['hook', 'title'].includes(layerRole(l)));
+  const measure = (() => { let cv; return (text, font) => { cv = cv || document.createElement('canvas').getContext('2d'); if (!cv) return 0; cv.font = font; return cv.measureText(text).width; }; })();
+  /** of the layers fillDesign wrote text into (its `filled`), those that don't fit their box: { slide, layerId, field } */
+  const overflowList = (d, filled) => filled.filter((f) => { const l = (d.pages[f.slide] || { layers: [] }).layers.find((x) => x.id === f.layerId); return l && overflows(l, measure); });
+  const slideCount = (c) => ((c.brief || {}).format === 'carousel' ? Math.max(1, (c.slides || []).length) : 1);
+
+  ACT.ctSend = (a) => {
+    const c0 = cur(a) || (a && a.dataset && find(a.dataset.cid)); if (!c0) return;
+    if (role() === 'viewer') return toast('View only');
+    flush();
+    const c = find(c0.id); if (!c) return;
+    const r = readyToSend(c, approveOn()); if (!r.ok) return toast(r.missing);
+    if (!c.designId || designGone(c, S.designs)) return sendModal(c);
+    modal(`<div class="mh"><h2>Send again?</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
+      <div class="mb"><p class="sm-t">This creates a new design. The one already in Studio stays as it is.</p></div>
+      <div class="mf"><button class="btn secondary" data-close>Cancel</button><button class="btn primary" data-ct-again>Send again</button></div>`, {
+      onMount: (bg, close) => {
+        const go = bg.querySelector('[data-ct-again]'); setTimeout(() => go.focus(), 30);
+        go.addEventListener('click', () => { close(); const x = find(c.id); if (x) sendModal(x); });
+      },
+    });
+  };
+
+  function sendModal(c) {
+    const b = brand(), carousel = (c.brief || {}).format === 'carousel', n = slideCount(c);
+    const sizes = Object.keys(RATIOS).filter((k) => !/x/.test(k));
+    const st = { ratio: sizes.includes(b.defaultRatio) ? b.defaultRatio : sizes.includes('4:5') ? '4:5' : sizes[0], picks: {} };
+    let map = brandTplMap(st.ratio);
+    const all = () => [...builtIns(), ...Object.keys(map)], has = (k) => !!k && all().includes(k);
+    const last = b.contentTpl || {}, first = has(last.cover) ? last.cover : has('quote') ? 'quote' : all()[0];
+    st.cover = first; st.middle = carousel && has(last.middle) ? last.middle : first; st.end = carousel && has(last.end) ? last.end : first;
+    const follow = { middle: st.middle === st.cover, end: st.end === st.cover }; // Middle and End follow Cover until changed
+    const slots = carousel ? [['cover', 'Cover', 'Slide 1'], ...(n > 2 ? [['middle', 'Middle', n > 3 ? `Slides 2 to ${n - 1}` : 'Slide 2']] : []), ...(n > 1 ? [['end', 'End', `Slide ${n}`]] : [])] : [['cover', 'Template', '']];
+    const tplOf = (k) => TPL[k] || map[k];
+    const options = (sel) => {
+      const o = (k) => `<option value="${esc(k)}" ${k === sel ? 'selected' : ''}>${esc(tplOf(k).name)}</option>`, bt = Object.keys(map);
+      return `<optgroup label="Templates">${builtIns().map(o).join('')}</optgroup>${bt.length ? `<optgroup label="${esc(b.name)} templates">${bt.map(o).join('')}</optgroup>` : ''}`;
+    };
+    const chosen = () => [...new Set(slots.map(([k]) => st[k]))];
+    const tpl = () => (carousel ? { cover: st.cover, middle: st.middle, end: st.end } : st.cover);
+    /** per page of an n-page design: built from a built-in template (its sample text is cleared on middle and end pages) */
+    const builtIn = (n) => pageTemplates(n, tpl()).map((k) => !!TPL[k]);
+    /** brand templates picked that need roles, once each */
+    const roleTpls = () => chosen().filter((k) => needsRoles(map[k]));
+    function rolesHTML() {
+      const L = roleTpls(); if (!L.length) return '';
+      return L.map((k) => { const t = map[k]; return `<div class="ct-roles card"><b class="sm-t">Which text is the hook / body / CTA?</b><small class="xs-t muted">${esc(t.name)}: saved on the template, so it’s asked once</small>
+        ${textLayers(t.src).map((l) => `<label class="ct-role"><span class="grow"><b class="xs-t">${esc(l.name || 'Text')}</b><small class="xs-t muted">${esc(String(l.text || '').slice(0, 60))}</small></span><select class="field sm" data-ct-role="${esc(l.id)}" data-tk="${esc(k)}" aria-label="Role of ${esc(l.name || 'text')}">${ROLE_OPTS.map(([v, lab]) => `<option value="${v}" ${(st.picks[l.id] ?? l.role ?? '') === v ? 'selected' : ''}>${lab}</option>`).join('')}</select></label>`).join('')}</div>`; }).join('');
+    }
+    /** the cover, one middle and the end page (or the single post), filled the way Send will fill them */
+    function previewHTML() {
+      const k = carousel ? Math.min(n, 3) : 1, m = brandTplMap(st.ratio, st.picks);
+      const slides = carousel ? (() => { const ss = carouselSlides(c), pick = k === 3 ? [ss[0], ss[1], ss[ss.length - 1]] : ss.slice(0, k); return pick.map((s) => ({ ...s, linked: false })); })() : [];
+      const d = { pages: designPages(tpl(), st.ratio, k, m) };
+      fillDesign(d, carousel ? { ...c, slides } : c, { builtIn: builtIn(k) });
+      const lab = carousel ? (k === 3 ? ['Cover', 'Middle', 'End'] : k === 2 ? ['Cover', 'End'] : ['Cover']) : [''];
+      return d.pages.map((pg, i) => `<figure class="ct-pv">${thumb(pg, st.ratio, 110, 138)}${lab[i] ? `<figcaption class="xs-t muted">${lab[i]}</figcaption>` : ''}</figure>`).join('');
+    }
+    const body = () => `${slots.map(([k, lab, sub]) => `<label class="lab">${lab}${sub ? ` <small class="xs-t muted">${sub}</small>` : ''}<select class="field" data-ct-slot="${k}">${options(st[k])}</select></label>`).join('')}
+      <div class="lab"><span>Size</span><div class="seg" role="group" aria-label="Size">${sizes.map((r) => `<button type="button" class="${r === st.ratio ? 'on' : ''}" data-ct-ratio="${esc(r)}" aria-pressed="${r === st.ratio}">${esc(r)}</button>`).join('')}</div></div>
+      <div data-ct-roles>${rolesHTML()}</div>
+      <div class="ct-pvs" data-ct-pv aria-label="Preview">${previewHTML()}</div>`;
+    modal(`<div class="mh"><h2>Send to Studio</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
+      <div class="mb ct-sendm">${carousel ? `<p class="xs-t muted">${n} slide${n > 1 ? 's' : ''}: each page uses the template for its place.</p>` : ''}<div data-ct-sb>${body()}</div></div>
+      <div class="mf"><button class="btn secondary" data-close>Cancel</button><button class="btn primary" id="ctSendGo">Send to Studio${ic('chevR', 16)}</button></div>`, {
+      onMount: (bg, close) => {
+        const sb = bg.querySelector('[data-ct-sb]');
+        const redraw = () => { sb.innerHTML = body(); };
+        const pv = () => { const el = sb.querySelector('[data-ct-pv]'); if (el) el.innerHTML = previewHTML(); };
+        sb.addEventListener('change', (e) => {
+          const t = e.target;
+          if (t.dataset.ctSlot) {
+            const k = t.dataset.ctSlot; st[k] = t.value;
+            if (k === 'cover') { if (follow.middle) st.middle = t.value; if (follow.end) st.end = t.value; } else follow[k] = false;
+            return redraw();
+          }
+          if (t.dataset.ctRole != null) { st.picks[t.dataset.ctRole] = t.value; pv(); }
+        });
+        sb.addEventListener('click', (e) => {
+          const r = e.target.closest('[data-ct-ratio]'); if (!r || r.dataset.ctRatio === st.ratio) return;
+          st.ratio = r.dataset.ctRatio; map = brandTplMap(st.ratio); redraw();
+        });
+        const go = bg.querySelector('#ctSendGo');
+        go.addEventListener('click', async () => {
+          if (go.disabled) return;
+          const x = find(c.id); if (!x) { close(); return toast('This content was deleted'); }
+          const r = readyToSend(x, approveOn()); if (!r.ok) { close(); return toast(r.missing); }
+          go.disabled = true;
+          try {
+            // roles picked for brand templates are saved on them first (template API), then used like any saved role
+            for (const k of roleTpls()) {
+              const t = map[k], ids = new Set(textLayers(t.src).map((l) => l.id)), roles = {};
+              Object.entries(st.picks).forEach(([id, v]) => { if (ids.has(id)) roles[id] = v; });
+              if (Object.values(roles).some(Boolean)) await saveTplRoles(t.tid, t.vid, roles);
+            }
+          } catch (err) { go.disabled = false; return toast('Could not save the template’s text roles: ' + err.message); }
+          map = brandTplMap(st.ratio, st.picks);
+          const cover = map[st.cover];
+          const d = createDesign({ name: String(x.title || 'Untitled content').slice(0, 80), tpl: tpl(), ratio: st.ratio, slides: slideCount(x), source: 'Content', tpls: map,
+            mutate: (d) => { const res = fillDesign(d, x, { builtIn: builtIn(d.pages.length) }); d.contentId = x.id; if (cover) d.fromTpl = cover.tid; d.fillNotice = [...res.unplaced, ...overflowList(d, res.filled)]; } });
+          const bk = brand(); bk.contentTpl = carousel ? { cover: st.cover, middle: st.middle, end: st.end } : { ...(bk.contentTpl || {}), cover: st.cover };
+          x.designId = d.id; x.status = 'In design'; saveContent(x);
+          close(); toast('Sent to Studio'); location.hash = '#/editor/' + d.id;
+        });
+      },
+    });
+  }
+
+  /* typing: change the content now, save 600 ms after the last key, update only what depends on it */
+  document.addEventListener('input', (e) => {
+    const t = e.target, el = t.closest && t.closest('.ct-page[data-cid]'); if (!el) return;
+    const c = find(el.dataset.cid); if (!c || !canEdit(c) || locked(c)) return;
+    if (t.dataset.ctf) { if (!FIELDS.has(t.dataset.ctf)) return; setP(c, t.dataset.ctf, t.value); deps(el, c); return queue(c); }
+    const row = t.closest('[data-ct-slide]'), k = t.dataset.cts;
+    if (!row || (k !== 'title' && k !== 'body')) return;
+    const s = (c.slides || []).find((x) => x.id === row.dataset.ctSlide); if (!s) return;
+    s[k] = t.value;
+    if (k === 'title' && s.linked) { s.linked = false; const l = row.querySelector('[data-ct-link]'); l && l.remove(); }
+    deps(el, c); queue(c);
+  });
+  document.addEventListener('change', (e) => {
+    const t = e.target; if (!t.dataset || t.dataset.cts !== 'type') return;
+    const row = t.closest('[data-ct-slide]'), el = t.closest('.ct-page[data-cid]'); if (!row || !el) return;
+    const c = find(el.dataset.cid), s = c && (c.slides || []).find((x) => x.id === row.dataset.ctSlide), v = t.value;
+    if (!s || !canEdit(c) || !SLIDE_TYPES.includes(v)) return;
+    if (locked(c)) { t.value = s.type; return unlock(c, () => { const x = find(c.id), y = x && (x.slides || []).find((z) => z.id === s.id); if (y) { y.type = v; commit(x); paint(); } }); }
+    s.type = v; commit(c);
+  });
+  document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && 'ctDate' in t.dataset) setDate(cur(t), t.value); });
+  document.addEventListener('toggle', (e) => { const d = e.target; if (d && d.matches && d.matches('[data-ct-sec]')) P.open[d.dataset.ctSec] = d.open; }, true);
+  /* approved content: typing into a field asks first; arrows on a slide's grip move the slide */
+  const editKey = (e) => (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey) || ['Backspace', 'Delete', 'Enter'].includes(e.key) || ((e.ctrlKey || e.metaKey) && ['v', 'x'].includes(String(e.key).toLowerCase()));
+  document.addEventListener('keydown', (e) => {
+    const t = e.target; if (!t || !t.closest) return;
+    const g = t.closest('[data-ct-grip]');
+    if (g && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault(); const c = cur(g); if (!c || !canEdit(c)) return;
+      const id = g.dataset.ctGrip, go = (x) => { const i = (x.slides || []).findIndex((s) => s.id === id); if (reorder(x, id, i + (e.key === 'ArrowUp' ? -1 : 1))) focusSlide(id, 'grip'); };
+      return locked(c) ? unlock(c, () => { const x = find(c.id); x && go(x); }) : go(c);
+    }
+    if (!editKey(e) || !askEdit(t)) return;
+    e.preventDefault();
+  });
+  /* touch and mouse: pressing a read-only approved field asks too (a press is one attempt; Cancel just closes) */
+  document.addEventListener('pointerdown', (e) => { const t = e.target; if (t && t.readOnly && askEdit(t)) e.preventDefault(); });
+  /** On approved content, a field the user tries to edit opens the "needs approval again" confirm; true when it did */
+  function askEdit(t) {
+    const ds = (t && t.dataset) || {}; if (!(ds.ctf || ds.cts === 'title' || ds.cts === 'body')) return false;
+    const el = t.closest('.ct-page[data-ct-locked]'); if (!el) return false;
+    const row = t.closest('[data-ct-slide]'), sel = ds.ctf ? `[data-ctf="${ds.ctf}"]` : `[data-ct-slide="${CSS.escape(row.dataset.ctSlide)}"] [data-cts="${ds.cts}"]`;
+    unlock(find(el.dataset.cid), () => { const n = document.querySelector(sel); n && n.focus(); });
+    return true;
+  }
+
+  /* drag a slide by its grip to reorder (native HTML5 drag and drop) */
+  const clearIns = () => document.querySelectorAll('.ct-slide.ins-a,.ct-slide.ins-b,.ct-slide.dragging').forEach((x) => x.classList.remove('ins-a', 'ins-b', 'dragging'));
+  const slideDrag = (e) => !!(e.dataTransfer && [...e.dataTransfer.types].includes('text/ct-slide'));
+  document.addEventListener('dragstart', (e) => {
+    const g = e.target.closest && e.target.closest('[data-ct-grip]'); if (!g) return;
+    const row = g.closest('.ct-slide'); e.dataTransfer.setData('text/ct-slide', g.dataset.ctGrip); e.dataTransfer.effectAllowed = 'move';
+    try { e.dataTransfer.setDragImage(row, 16, 16); } catch (x) { /* older browsers drag the grip */ }
+    row.classList.add('dragging');
+  });
+  document.addEventListener('dragover', (e) => {
+    const row = e.target.closest && e.target.closest('.ct-slide'); if (!row || !slideDrag(e)) return;
+    e.preventDefault(); const r = row.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+    document.querySelectorAll('.ct-slide.ins-a,.ct-slide.ins-b').forEach((x) => x !== row && x.classList.remove('ins-a', 'ins-b'));
+    row.classList.toggle('ins-a', after); row.classList.toggle('ins-b', !after);
+  });
+  document.addEventListener('drop', (e) => {
+    const row = e.target.closest && e.target.closest('.ct-slide'); if (!row || !slideDrag(e)) return;
+    e.preventDefault();
+    const id = e.dataTransfer.getData('text/ct-slide'), after = row.classList.contains('ins-a'), over = row.dataset.ctSlide; clearIns();
+    const c = cur(row); if (!c || !canEdit(c) || id === over) return;
+    const go = (x) => {
+      const a = x.slides || [], from = a.findIndex((s) => s.id === id); let to = a.findIndex((s) => s.id === over);
+      if (from < 0 || to < 0) return; if (after) to++; if (from < to) to--; reorder(x, id, to);
+    };
+    locked(c) ? unlock(c, () => { const x = find(c.id); x && go(x); }) : go(c);
+  });
+  document.addEventListener('dragend', clearIns);
+
+  /** For the AI rail (Task 8) and Send to Studio (Task 9) */
+  ctx.ct = {
+    /** The content open on the page, or null */
+    current: () => { const el = pageEl(); return el ? find(el.dataset.cid) : null; },
+    canEdit, locked, paint, flush, find,
+    /** Runs fn(pageEl, content) after every render of the page (the rail node survives repaints, not route changes) */
+    onMount: (fn) => { P.mounted.push(fn); },
+    /** Reads a field by path ('copy.hook', 'brief.message', …) */
+    get: (path) => { const c = ctx.ct.current(); return c && FIELDS.has(path) ? getP(c, path) || '' : ''; },
+    /**
+     * Sets a field by path as if the user typed it, saves at once and updates the page. Asks first on approved
+     * content; refused (false) for read-only users or unknown paths. `then` runs once applied.
+     */
+    setField(path, value, then) {
+      const c = ctx.ct.current(); if (!c || !FIELDS.has(path) || !canEdit(c)) return false;
+      const apply = (x) => {
+        setP(x, path, String(value ?? '')); commit(x);
+        const el = pageEl(), inp = el && el.querySelector(`[data-ctf="${path}"]`); if (inp) inp.value = getP(x, path);
+        if (el) deps(el, x); then && then();
+      };
+      if (locked(c)) { unlock(c, () => { const x = find(c.id); x && apply(x); }); return true; }
+      apply(c); return true;
+    },
+    /** Replaces the slide list (switching to carousel), saves and repaints; same rules as setField */
+    setSlides(list, then) {
+      const c = ctx.ct.current(); if (!c || !canEdit(c)) return false;
+      const apply = (x) => { x.slides = (list || []).map((s) => ({ ...newSlide(), ...s, id: s.id || newSlide().id })); (x.brief || (x.brief = {})).format = 'carousel'; P.open.slides = true; commit(x); paint(); then && then(); };
+      if (locked(c)) { unlock(c, () => { const x = find(c.id); x && apply(x); }); return true; }
+      apply(c); return true;
+    },
+  };
+
+
+  /* ============================================================
+     AI rail: suggestions, never overwrites. Every result is a card with Use / Insert / Dismiss; Use keeps the previous
+     value for one Undo in the toast. Slides come as a preview (Use all / Add); Check lists issues with a Fix button.
+     All writes go through ctx.ct.setField / setSlides, so the approved lock, autosave and "needs approval again" apply.
+     ============================================================ */
+  const R = { cid: null, cards: [], slides: null, issues: null, busy: new Set(), n: 0, menu: null };
+  const RAIL = [['hooks', 'Suggest 5 hooks', 'Suggesting…'], ['body', 'Draft the body', 'Drafting…'], ['slides', 'Plan the slides', 'Planning…'], ['caption', 'Write the caption', 'Writing…'], ['check', 'Check against brand voice', 'Checking…']];
+  const railOn = (c) => !!c && canEdit(c);
+  const aiToast = (msg, undo) => {
+    document.querySelectorAll('.toast.tu').forEach((x) => x.remove());
+    const t = document.createElement('div'); t.className = 'toast tu'; t.innerHTML = ic('check', 16) + '<span>' + esc(msg) + '</span>' + (undo ? '<button type="button">Undo</button>' : ''); document.body.append(t);
+    const x = setTimeout(() => t.remove(), 6000); undo && t.querySelector('button').addEventListener('click', () => { clearTimeout(x); t.remove(); undo(); });
+  };
+  const cardsOf = (field) => R.cards.filter((k) => k.field === field);
+  function railHTML(c) {
+    const carousel = (c.brief || {}).format === 'carousel';
+    const btns = RAIL.filter(([k]) => k !== 'slides' || carousel).map(([k, l, w]) => {
+      const on = R.busy.has(k);
+      return `<button type="button" class="btn secondary sm ct-aib" data-act="ctAi" data-k="${k}" ${R.busy.size ? 'disabled' : ''} ${on ? 'aria-busy="true"' : ''}>${on ? `<i class="spin"></i>${w}` : `${ic('wand', 14)}${l}`}</button>`;
+    }).join('');
+    const cards = R.cards.map((k) => `<div class="ct-sug" data-ct-sug="${k.id}"><span class="xs-t muted ct-sugf">${esc(AI_FIELD_LABEL[k.field] || k.field)}</span><p class="ct-pre">${esc(k.text)}</p>
+      <div class="ct-sugb"><button type="button" class="btn secondary sm" data-act="ctAiUse" data-i="${k.id}">Use</button>${canInsert(k.field) ? `<button type="button" class="btn ghost sm" data-act="ctAiIns" data-i="${k.id}">Insert</button>` : ''}<button type="button" class="btn ghost sm" data-act="ctAiDis" data-i="${k.id}">Dismiss</button></div></div>`).join('');
+    const sl = R.slides ? `<div class="ct-sug" data-ct-sugs><span class="xs-t muted ct-sugf">Slides</span><ol class="ct-sugl">${R.slides.map((s, i) => `<li><b>${esc(s.title || '(no title)')}</b>${s.body ? `<span class="xs-t muted">${esc(s.body)}</span>` : ''}<button type="button" class="btn ghost sm" data-act="ctAiAdd" data-i="${i}">Add</button></li>`).join('')}</ol>
+      <div class="ct-sugb"><button type="button" class="btn secondary sm" data-act="ctAiAll">Use all</button><button type="button" class="btn ghost sm" data-act="ctAiSlDis">Dismiss</button></div></div>` : '';
+    const is = R.issues ? `<div class="ct-sug" data-ct-iss><span class="xs-t muted ct-sugf">Brand voice check</span>${R.issues.length ? R.issues.map((x, i) => `<div class="ct-iss"><b>${esc(AI_FIELD_LABEL[x.field] || x.field)}</b><p>${esc(x.problem)}</p>${x.fixable ? `<p class="xs-t muted">${esc(x.fix)}</p><button type="button" class="btn secondary sm" data-act="ctAiFix" data-i="${i}">Fix</button>` : ''}</div>`).join('') : '<p>Nothing to fix. This reads in your brand voice.</p>'}
+      <div class="ct-sugb"><button type="button" class="btn ghost sm" data-act="ctAiIsDis">Dismiss</button></div></div>` : '';
+    return `<div class="card ct-ai"><b class="ct-aih">${ic('wand', 16)}AI suggestions</b><p class="xs-t muted">Nothing changes until you press Use.</p><div class="ct-aibs">${btns}</div>${cards}${sl}${is}</div>`;
+  }
+  /** Fills the rail and the fields' ✦ slots; runs after every render of the page */
+  function railPaint() {
+    const el = pageEl(), c = el && find(el.dataset.cid); if (!el || !c) return;
+    if (R.cid !== c.id) Object.assign(R, { cid: c.id, cards: [], slides: null, issues: null, busy: new Set(), menu: null });
+    const rail = el.querySelector('[data-ct-rail]'); if (rail) rail.innerHTML = railOn(c) ? railHTML(c) : '';
+    el.querySelectorAll('[data-ct-fx]').forEach((x) => {
+      const f = x.dataset.ctFx.replace('copy.', '');
+      if (!railOn(c) || !AI_FIELDS[f]) { x.innerHTML = ''; return; }
+      const open = R.menu === f;
+      x.innerHTML = `<button type="button" class="btn ghost sm ct-fxb" data-act="ctAiFx" data-f="${f}" aria-haspopup="true" aria-expanded="${open}" aria-label="AI for ${esc(AI_FIELD_LABEL[f])}" ${R.busy.size ? 'disabled' : ''}>${R.busy.has('f:' + f) ? '<i class="spin"></i>' : ic('wand', 14)}</button>`
+        + (open ? `<span class="ct-fxm card" role="menu">${FIELD_STYLES.map(([k, l]) => `<button type="button" role="menuitem" data-act="ctAiFld" data-f="${f}" data-k="${k}">${l}</button>`).join('')}</span>` : '');
+    });
+  }
+  const railRefresh = () => { if (pageEl()) railPaint(); };
+  ctx.ct.onMount(railPaint);
+
+  /** Runs one request; the result is kept only if the same content is still open */
+  async function ask(key, body, got) {
+    const c = ctx.ct.current(); if (!c || !railOn(c) || R.busy.size) return;
+    const cid = c.id; R.busy.add(key); R.menu = null; railRefresh();
+    try {
+      const r = await api('/ai/social-content', { method: 'POST', body });
+      if (R.cid !== cid) return;
+      got(r, cid);
+    } catch (e) { toast(aiError(e)); }
+    finally { if (R.cid === cid) { R.busy.delete(key); railRefresh(); } }
+  }
+  ACT.ctAi = (a) => {
+    const c = ctx.ct.current(), k = a.dataset.k; if (!c) return;
+    if (k === 'slides') return ask('slides', aiRequest('slides', c, brand()), (r) => { const L = cleanSlides(r); R.slides = L; if (!L.length) toast('The AI returned no slides. Try again.'); });
+    if (k === 'check') return ask('check', aiRequest('check', c, brand()), (r) => { R.issues = cleanIssues(r); });
+    const field = k === 'hooks' ? 'hook' : k;
+    ask(k, aiRequest(k, c, brand()), (r) => { const L = cleanSuggestions(r); if (!L.length) return toast('The AI returned nothing. Try again.'); R.cards = R.cards.filter((x) => x.field !== field).concat(L.map((text) => ({ id: 'k' + (++R.n), field, text }))); });
+  };
+  ACT.ctAiFx = (a) => { R.menu = R.menu === a.dataset.f ? null : a.dataset.f; railRefresh(); };
+  ACT.ctAiFld = (a) => {
+    const c = ctx.ct.current(), field = a.dataset.f, mode = a.dataset.k, body = c && fieldRequest(field, mode, c, brand()); if (!body) return;
+    if (mode !== 'suggest' && !String(body.text || '').trim()) { R.menu = null; railRefresh(); return toast('Write something first, then I can improve it.'); }
+    ask('f:' + field, body, (r) => { const L = cleanSuggestions(r); if (!L.length) return toast('The AI returned nothing. Try again.'); R.cards = R.cards.filter((x) => x.field !== field).concat(L.map((text) => ({ id: 'k' + (++R.n), field, text }))); });
+  };
+  /** Writes a field through ctx.ct.setField (lock, autosave, approval prompt) and offers one Undo */
+  function put(field, text, msg, done) {
+    const path = AI_FIELDS[field], prev = ctx.ct.get(path), cid = R.cid;
+    return ctx.ct.setField(path, text, () => { done && done(); aiToast(msg, () => { const c = ctx.ct.current(); if (c && c.id === cid) ctx.ct.setField(path, prev); }); });
+  }
+  const cardOf = (a) => R.cards.find((x) => x.id === a.dataset.i);
+  const drop = (id) => { R.cards = R.cards.filter((x) => x.id !== id); railRefresh(); };
+  ACT.ctAiUse = (a) => { const k = cardOf(a); k && put(k.field, k.text, `${AI_FIELD_LABEL[k.field]} replaced`, () => drop(k.id)); };
+  ACT.ctAiIns = (a) => { const k = cardOf(a); k && canInsert(k.field) && put(k.field, applyText(ctx.ct.get(AI_FIELDS[k.field]), k.text, 'insert'), `Added to the ${AI_FIELD_LABEL[k.field].toLowerCase()}`, () => drop(k.id)); };
+  ACT.ctAiDis = (a) => drop(a.dataset.i);
+  ACT.ctAiSlDis = () => { R.slides = null; railRefresh(); };
+  ACT.ctAiIsDis = () => { R.issues = null; railRefresh(); };
+  const slidesNow = () => { const c = ctx.ct.current(); return c ? c.slides || [] : []; };
+  const useSlides = (list, msg, done) => {
+    const prev = slidesNow().map((s) => ({ ...s })), cid = R.cid;
+    return ctx.ct.setSlides(list, () => { done && done(); aiToast(msg, () => { const c = ctx.ct.current(); if (c && c.id === cid) ctx.ct.setSlides(prev); }); });
+  };
+  ACT.ctAiAll = () => {
+    if (!R.slides) return;
+    const n = slidesNow().length, go = () => { const k = R.slides.length; useSlides(R.slides, `${k} slides replaced`, () => { R.slides = null; railRefresh(); }); };
+    if (!n) return go();
+    modal(`<div class="mh"><h2>Replace your ${n} slide${n > 1 ? 's' : ''}?</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
+      <div class="mb"><p class="sm-t">The suggested slides replace the ones you have. You can undo it right after.</p></div>
+      <div class="mf"><button class="btn secondary" data-close>Cancel</button><button class="btn primary" id="ctAiRep">Replace</button></div>`,
+      { onMount: (bg, close) => bg.querySelector('#ctAiRep').addEventListener('click', () => { close(); go(); }) });
+  };
+  ACT.ctAiAdd = (a) => {
+    const s = R.slides && R.slides[+a.dataset.i]; if (!s) return;
+    const cur = slidesNow().map((x) => ({ ...x })), last = cur[cur.length - 1], at = last && last.type === 'cta' && last.linked ? cur.length - 1 : cur.length;
+    cur.splice(at, 0, { ...s, linked: false });
+    const i = +a.dataset.i; useSlides(cur, 'Slide added', () => { R.slides = R.slides && R.slides.filter((_, j) => j !== i); railRefresh(); });
+  };
+  ACT.ctAiFix = (a) => {
+    const x = R.issues && R.issues[+a.dataset.i]; if (!x || !x.fixable) return;
+    put(x.field, x.fix, `${AI_FIELD_LABEL[x.field]} fixed`, () => { R.issues = R.issues && R.issues.filter((y) => y !== x); railRefresh(); });
+  };
+  document.addEventListener('click', (e) => { if (R.menu && !(e.target.closest && e.target.closest('.ct-fx'))) { R.menu = null; railRefresh(); } });
+
+  /* ============================================================
+     The content modal (#/content?content=:id): from the calendar, a card opens the content page in a dialog over it,
+     like a Planner task. It is page() itself (same editor, autosave, rail, locks), with Close and "Open as a page" in
+     the header. Esc, the X or a click on the backdrop closes it (Back too: opening adds a history entry); focus goes
+     back to the card. Saves repaint the calendar behind it. #/content/:id still opens the full page.
+     ============================================================ */
+  const M = { id: null, bg: null, pushed: false, from: null, down: false };
+  const onCal = () => /^#\/content\/?$/.test(location.hash.split('?')[0]);
+  const qid = () => (onCal() ? new URLSearchParams(location.hash.split('?')[1] || '').get('content') : null);
+  /** Repaints the calendar under the modal (in place: no route, the scroll and the top bar stay) */
+  function calPaint() { const v = document.querySelector('#view > .page'); if (v && onCal() && v.querySelector('.ct-pl7, .ct-tool')) v.innerHTML = PAGES.content.view(); }
+  let calT = 0;
+  function calSync() { clearTimeout(calT); calT = setTimeout(calPaint, 60); }
+  /** Opens content in the modal from the calendar; `el` is what was clicked (focus goes back to it on close) */
+  function openItem(id, el) {
+    M.from = { cid: id, side: !!(el && el.closest && el.closest('[data-ctside]')) };
+    if (qid() === id) return syncModal();
+    location.hash = '#/content?content=' + encodeURIComponent(id); // the hash updates at once; hashchange comes later
+    syncModal(); M.pushed = true;
+  }
+  /** Makes the modal match the URL */
+  function syncModal() {
+    if (M.id && !(M.bg && M.bg.isConnected)) closeModal({ nav: false }); // removed by a brand switch
+    const id = qid();
+    if (M.id && M.id !== id) closeModal({ nav: false, keepFocus: !!id });
+    if (id && !M.id) openModal(id);
+  }
+  function openModal(id) {
+    flush(); M.id = id; P.id = null;
+    const c = find(id), bg = document.createElement('div'); bg.className = 'modal-bg ct-mbg';
+    bg.innerHTML = `<div class="modal ct-modal" role="dialog" aria-modal="true" tabindex="-1" aria-label="${esc((c && c.title) || 'Content')}">${page(id)}</div>`;
+    bg.addEventListener('mousedown', (e) => { M.down = e.target === bg; });
+    bg.addEventListener('click', (e) => {
+      if (e.target.closest('[data-ct-close]') || (e.target === bg && M.down)) closeModal();
+      else if (e.target.closest('.ct-mx a[href]')) { flush(); M.pushed = false; } // Open as a page: replaces the modal
+    });
+    document.getElementById('modal-root').append(bg); M.bg = bg;
+    document.body.classList.add('ct-mopen');
+    mounted(pageEl());
+    bg.querySelector('.ct-modal').focus({ preventScroll: true });
+  }
+  /** Closes the modal (saving first). nav: also takes ?content= off the URL (Back when the modal added the entry) */
+  function closeModal({ nav = true, keepFocus = false } = {}) {
+    if (!M.id) return;
+    flush(); clearTimeout(calT);
+    M.id = null; P.id = null; if (M.bg) M.bg.remove(); M.bg = null;
+    document.body.classList.remove('ct-mopen');
+    if (nav && qid()) { if (M.pushed) history.back(); else location.replace('#/content'); }
+    M.pushed = false;
+    if (!onCal()) return;
+    calPaint();
+    if (keepFocus || !M.from) return;
+    const { cid, side } = M.from; M.from = null;
+    const sel = `[data-act="ctOpen"][data-cid="${CSS.escape(cid)}"]`;
+    const el = document.querySelector((side ? '[data-ctside] ' : '.ct-cal ') + sel) || document.querySelector(sel);
+    if (el) el.focus({ preventScroll: false });
+  }
+  addEventListener('hashchange', () => { if (M.id && !onCal()) closeModal({ nav: false }); });
+  /* Esc closes it and Tab stays inside it, unless a confirm opened on top of it */
+  document.addEventListener('keydown', (e) => {
+    if (!M.id || !M.bg || e.defaultPrevented) return;
+    const root = document.getElementById('modal-root'); if (root && root.lastElementChild !== M.bg) return;
+    if (e.key === 'Escape') {
+      if (R.menu) { R.menu = null; railRefresh(); return; }
+      const dd = M.bg.querySelector('.ddm:not([hidden])'); if (dd) return;
+      e.preventDefault(); closeModal();
+    } else if (e.key === 'Tab') {
+      const L = [...M.bg.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])')].filter((x) => x.offsetParent !== null);
+      if (!L.length) return;
+      const first = L[0], last = L[L.length - 1], a = document.activeElement;
+      if (e.shiftKey && (a === first || !M.bg.contains(a) || a === M.bg.querySelector('.ct-modal'))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (a === last || !M.bg.contains(a))) { e.preventDefault(); first.focus(); }
+    }
+  });
+
+  PAGES.content = {
+    t: 'Content', s: 'Plan and write posts before you design them',
+    actions: () => (persist.readOnly || location.hash.split('/')[2] ? '' : `<button class="btn primary" data-act="ctNew">${ic('plus')}New content</button>`),
+    view: (arg) => {
+      if (!arg) { setTimeout(syncModal); return calendar(); }
+      closeModal({ nav: false }); setTimeout(() => mounted(pageEl())); return page(decodeURIComponent(arg));
+    },
+    /** only ?content= changed: open, switch or close the modal; the calendar stays as it is */
+    query: () => syncModal(),
+  };
+
+  /* New content (top bar), or planned on a day (calendar: data-date) */
+  ACT.ctNew = (a) => {
+    if (persist.readOnly || role() === 'viewer') return toast('View only: ask an admin or editor to add content');
+    let c = newContent({ title: 'Untitled content', by: user.name, brand: brand() });
+    const d = a && a.dataset && a.dataset.date; if (past(d)) return toast(pastMsg);
+    if (d) { try { c = planDate(c, d); } catch (err) { /* a bad day: unplanned */ } }
+    saveContent(c); onCal() ? openItem(c.id, a) : goto(c.id);
+  };
+  ACT.ctOpen = (a) => { if (a.dataset.cid) onCal() ? openItem(a.dataset.cid, a) : goto(a.dataset.cid); };
+  /* Idea → Writing, then open it */
+  ACT.ctWrite = (a, e) => {
+    e && e.preventDefault && e.preventDefault();
+    const c = find(a.dataset.cid);
+    if (!c) return toast('Switch to that brand to write this idea');
+    if (c.status === 'Idea') {
+      const m = canMove(c, 'Writing', { role: role(), approveRequired: approveOn() });
+      if (!m.ok) return toast(m.reason);
+      fillDefaults(c); c.status = 'Writing'; saveContent(c);
+    }
+    goto(c.id);
+  };
+  /* ============================================================
+     Seasonal posts: occasions (occasions.js) shown on the calendar days, and a dialog that plans posts for the ones
+     to come: pick the groups (saved on the brand), the period and the occasions; each becomes planned content on its
+     day (once per occasion). With "Draft with AI", the hook and caption come from POST /ai/social-content and the post
+     starts in Writing; without (or if the AI fails), it is an Idea with the brief filled, ready for the AI rail.
+     ============================================================ */
+  const occById = (id) => { const at = String(id).split('@')[1]; return at ? occasionsIn(at, at, OCCASION_GROUPS.map(([k]) => k), { fintech: isFintech(brand()) }).find((o) => o.id === id) : null; };
+  const seasonal = (o) => seasonalContent(newContent({ title: o.name, by: user.name, brand: brand() }), o, brand());
+  ACT.ctOcc = (a) => {
+    if (!canPlan()) return toast('View only');
+    const o = occById(a.dataset.oid); if (!o) return;
+    if (past(o.date)) return toast(pastMsg);
+    if (hasOccasion(list(), o)) return toast('Already planned');
+    const c = seasonal(o); saveContent(c); openItem(c.id, a);
+  };
+  /** Drafts hook and caption for a seasonal post; throws when the AI can't answer */
+  async function draftSeasonal(c) {
+    const h = cleanSuggestions(await api('/ai/social-content', { method: 'POST', body: aiRequest('hooks', c, brand()) }));
+    if (h[0]) c.copy = { ...c.copy, hook: h[0] };
+    const cap = cleanSuggestions(await api('/ai/social-content', { method: 'POST', body: aiRequest('caption', c, brand()) }));
+    if (cap[0]) c.copy = { ...c.copy, caption: cap[0] };
+    if (h[0]) c.status = 'Writing';
+  }
+  ACT.ctSeasons = () => {
+    if (!canPlan()) return toast('View only');
+    const st = { months: 3, groups: brandGroups(brand()), off: new Set(), ai: true, busy: false };
+    const today = iso(new Date());
+    const until = () => { const d = new Date(); d.setMonth(d.getMonth() + st.months); return iso(d); };
+    const items = () => occasionsIn(today, until(), st.groups, { fintech: isFintech(brand()) });
+    const free = () => items().filter((o) => !hasOccasion(list(), o));
+    const picked = () => free().filter((o) => !st.off.has(o.id));
+    const gName = (g) => (OCCASION_GROUPS.find(([k]) => k === g) || [, g])[1];
+    function listHTML() {
+      const L = items();
+      if (!st.groups.length) return '<p class="sm-t muted ct-sz-empty">Pick at least one group of occasions.</p>';
+      if (!L.length) return '<p class="sm-t muted ct-sz-empty">No occasions in this period. Try a longer period or another group.</p>';
+      let last = '', out = '';
+      L.forEach((o) => {
+        const mo = fmt(dparse(o.date), { month: 'long', year: 'numeric' });
+        if (mo !== last) { last = mo; out += `<div class="ct-sz-mo xs-t muted">${esc(mo)}</div>`; }
+        const done = hasOccasion(list(), o), on = !done && !st.off.has(o.id);
+        out += `<label class="ct-sz-row ${done ? 'done' : ''}"><input type="checkbox" data-sz-o="${esc(o.id)}" ${on ? 'checked' : ''} ${done ? 'disabled' : ''}>
+          <span class="ct-sz-d"><b>${fmt(dparse(o.date), { day: 'numeric' })}</b><small>${fmt(dparse(o.date), { weekday: 'short' })}</small></span>
+          <span class="grow"><span class="sm-t">${esc(o.name)}</span><small class="xs-t muted">${esc(gName(o.group))}${o.lunar ? ' · the date may move by a day' : ''}${done ? ' · already planned' : ` · ${esc(o.angle)}`}</small></span></label>`;
+      });
+      return out;
+    }
+    const n = () => picked().length;
+    const goLabel = () => (n() ? `Plan ${n()} post${n() > 1 ? 's' : ''}` : 'Plan posts');
+    const body = () => `<div class="ct-sz-top">
+        <div class="lab"><span>Occasions</span>${(() => { const sg = suggestGroups(brand()), same = sg.length === st.groups.length && sg.every((g) => st.groups.includes(g)), b = brand() || {};
+          return `<small class="xs-t muted ct-sz-sug">${same ? `Picked for ${esc(b.name || 'your brand')}${b.industry ? ` (${esc(b.industry)})` : ''}` : `Suggested for ${esc(b.name || 'your brand')}: ${sg.map(gName).map(esc).join(', ')}`}${same ? '' : ' <button type="button" class="ct-sz-use" data-sz-sug>Use</button>'}</small>`; })()}<div class="chips" role="group" aria-label="Occasion groups">${OCCASION_GROUPS.map(([k, l]) => `<button type="button" class="chip ${st.groups.includes(k) ? 'on' : ''}" data-sz-g="${k}" aria-pressed="${st.groups.includes(k)}">${esc(l)}</button>`).join('')}</div></div>
+        <div class="lab"><span>Period</span><div class="seg" role="group" aria-label="Period">${[[1, 'Next month'], [3, '3 months'], [6, '6 months']].map(([m, l]) => `<button type="button" class="${st.months === m ? 'on' : ''}" data-sz-m="${m}" aria-pressed="${st.months === m}">${l}</button>`).join('')}</div></div></div>
+      <div class="ct-sz-bar xs-t muted"><span class="grow" aria-live="polite">${free().length ? `${n()} of ${free().length} selected` : ''}</span>${free().length ? `<button type="button" class="btn ghost sm" data-sz-all="1">Select all</button><button type="button" class="btn ghost sm" data-sz-all="0">Clear</button>` : ''}</div>
+      <div class="ct-sz-list">${listHTML()}</div>
+      <label class="ct-sz-ai"><input type="checkbox" data-sz-ai ${st.ai ? 'checked' : ''}><span class="grow"><span class="sm-t">Draft the hook and caption with AI</span><small class="xs-t muted">In ${esc((brand() || {}).lang || 'English')}, in your brand voice. You review each post before it goes to Studio.</small></span></label>`;
+    modal(`<div class="mh"><h2>Seasonal posts</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
+      <div class="mb ct-sz" data-sz>${body()}</div>
+      <div class="mf"><span class="xs-t muted grow ct-sz-hint">Each post lands on its day in the calendar.</span><button class="btn secondary" data-close>Cancel</button><button class="btn primary" data-sz-go ${n() ? '' : 'disabled'}>${goLabel()}</button></div>`, {
+      wide: true,
+      onMount: (bg, close) => {
+        const box = bg.querySelector('[data-sz]'), go = bg.querySelector('[data-sz-go]');
+        const sync = () => { go.disabled = st.busy || !n(); if (!st.busy) go.textContent = goLabel(); const b = box.querySelector('.ct-sz-bar span'); if (b) b.textContent = free().length ? `${n()} of ${free().length} selected` : ''; };
+        const redraw = () => { const y = box.querySelector('.ct-sz-list') ? box.querySelector('.ct-sz-list').scrollTop : 0; box.innerHTML = body(); const l = box.querySelector('.ct-sz-list'); if (l) l.scrollTop = y; sync(); };
+        box.addEventListener('click', (e) => {
+          if (st.busy) return;
+          const g = e.target.closest('[data-sz-g]'), m = e.target.closest('[data-sz-m]'), all = e.target.closest('[data-sz-all]');
+          if (g) {
+            const k = g.dataset.szG; st.groups = st.groups.includes(k) ? st.groups.filter((x) => x !== k) : OCCASION_GROUPS.map(([x]) => x).filter((x) => x === k || st.groups.includes(x));
+            const b = brand(); if (b) { b.seasons = st.groups.slice(); saveAll(); rerenderSoon(); }
+            return redraw();
+          }
+          if (e.target.closest('[data-sz-sug]')) { st.groups = suggestGroups(brand()); const b = brand(); if (b) { b.seasons = st.groups.slice(); saveAll(); rerenderSoon(); } return redraw(); }
+          if (m) { st.months = +m.dataset.szM; return redraw(); }
+          if (all) { if (all.dataset.szAll === '1') st.off.clear(); else free().forEach((o) => st.off.add(o.id)); return redraw(); }
+        });
+        box.addEventListener('change', (e) => {
+          const t = e.target;
+          if (t.dataset.szO) { t.checked ? st.off.delete(t.dataset.szO) : st.off.add(t.dataset.szO); sync(); }
+          if ('szAi' in t.dataset) st.ai = t.checked;
+        });
+        go.addEventListener('click', async () => {
+          const todo = picked(); if (st.busy || !todo.length) return;
+          st.busy = true; go.disabled = true; box.querySelectorAll('input,button').forEach((x) => { x.disabled = true; });
+          let ai = st.ai, aiFail = '', made = 0;
+          for (const o of todo) {
+            if (!bg.isConnected) break; // closed: what was made stays
+            if (hasOccasion(list(), o)) continue;
+            const c = seasonal(o);
+            if (ai) {
+              go.innerHTML = `<i class="spin"></i>Drafting ${made + 1} of ${todo.length}…`;
+              try { await draftSeasonal(c); } catch (err) { ai = false; aiFail = aiError(err); }
+            }
+            saveRaw(c); made++;
+          }
+          close(); rerender();
+          toast(`${made} seasonal post${made === 1 ? '' : 's'} planned${aiFail ? `. AI drafting stopped: ${aiFail}` : ''}`);
+        });
+      },
+    });
+  };
+  let rsT = 0; const rerenderSoon = () => { clearTimeout(rsT); rsT = setTimeout(rerender, 0); };
+
+  /* ============================================================
+     Remove content from the calendar: a right-click (or the ⋯ button, the context-menu key or Shift+F10) on a card
+     opens a small menu: Open, Remove from calendar (clears the date; it goes back to Unplanned) and Delete. Delete
+     (also the Delete key on a focused card and the trash in the modal) removes it at once with an Undo toast; the
+     design already sent to Studio stays. Viewers get no menu; In review content can only be deleted by an Owner.
+     ============================================================ */
+  const undoToast = (msg, undo) => {
+    document.querySelectorAll('.toast.tu').forEach((x) => x.remove());
+    const t = document.createElement('div'); t.className = 'toast tu'; t.setAttribute('role', 'status');
+    t.innerHTML = ic('check', 16) + '<span>' + esc(msg) + '</span><button type="button">Undo</button>'; document.body.append(t);
+    const x = setTimeout(() => t.remove(), 7000);
+    t.querySelector('button').addEventListener('click', () => { clearTimeout(x); t.remove(); undo(); });
+  };
+  function deleteContent(id) {
+    const c = find(id); if (!c) return;
+    if (!canPlan()) return toast('View only');
+    if (!canEdit(c)) return toast('In review: only an Owner can delete it');
+    if (M.id === id) closeModal();
+    const arr = S.contents, i = arr.findIndex((x) => x.id === id); if (i < 0) return;
+    const [gone] = arr.splice(i, 1); saveAll(); rerender();
+    undoToast(`“${gone.title || 'Untitled content'}” deleted`, () => {
+      if (find(gone.id)) return;
+      S.contents.splice(Math.min(i, S.contents.length), 0, gone); saveAll(); rerender(); toast('Restored');
+    });
+  }
+  function unplanContent(id) {
+    const c = find(id); if (!c || !validDate(c.date)) return;
+    if (!canPlan()) return toast('View only');
+    const prev = c.date; let n; try { n = planDate(c, null); } catch (e) { return; }
+    saveContent(n); rerender();
+    undoToast('Moved to Unplanned', () => { const x = find(id); if (!x) return; try { saveContent(planDate(x, prev)); rerender(); } catch (e) { /* the day is gone */ } });
+  }
+  ACT.ctDelete = (a) => deleteContent(a.dataset.cid);
+  /* the card menu */
+  let menu = null;
+  function closeMenu(focusBack) { if (!menu) return; const { el, from } = menu; menu = null; el.remove(); if (focusBack && from && from.isConnected) from.focus(); }
+  function openMenu(card, x, y) {
+    closeMenu(false); const c = find(card.dataset.cid); if (!c || !canPlan()) return;
+    const items = [['open', 'Open', 'ext'], ...(validDate(c.date) ? [['unplan', 'Remove from calendar', 'cal']] : []), ...(canEdit(c) ? [['delete', 'Delete', 'trash']] : [])];
+    const el = document.createElement('div'); el.className = 'ct-menu'; el.setAttribute('role', 'menu'); el.setAttribute('aria-label', c.title || 'Content');
+    el.innerHTML = items.map(([k, l, i]) => `${k === 'delete' ? '<div class="ct-menu-sep" role="separator"></div>' : ''}<button type="button" role="menuitem" data-m="${k}" class="${k === 'delete' ? 'danger' : ''}">${ic(i, 15)}<span>${l}</span></button>`).join('');
+    document.body.append(el);
+    const r = el.getBoundingClientRect(), vw = win.innerWidth, vh = win.innerHeight;
+    el.style.left = Math.max(8, Math.min(x, vw - r.width - 8)) + 'px'; el.style.top = Math.max(8, Math.min(y, vh - r.height - 8)) + 'px';
+    menu = { el, from: card };
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-m]'); if (!b) return; const id = card.dataset.cid, k = b.dataset.m; closeMenu(false);
+      if (k === 'open') ACT.ctOpen(card); else if (k === 'unplan') unplanContent(id); else if (k === 'delete') deleteContent(id);
+    });
+    el.addEventListener('keydown', (e) => {
+      const bs = [...el.querySelectorAll('[data-m]')], j = bs.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); bs[(j + 1) % bs.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); bs[(j - 1 + bs.length) % bs.length].focus(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(true); }
+      else if (e.key === 'Tab') closeMenu(false);
+    });
+    el.querySelector('[data-m]').focus();
+  }
+  const cardOfEl = (t) => t && t.closest && t.closest('.ct-cal [data-act="ctOpen"][data-cid], [data-ctside] [data-act="ctOpen"][data-cid], .ct-l7r[data-cid]');
+  document.addEventListener('contextmenu', (e) => {
+    const card = cardOfEl(e.target); if (!card || !onCal() || !canPlan()) return;
+    e.preventDefault(); openMenu(card, e.clientX, e.clientY);
+  });
+  ACT.ctMenu = (a, e) => {
+    e && e.stopPropagation && e.stopPropagation();
+    const card = a.closest('[data-cid][data-act="ctOpen"]'); if (!card) return;
+    if (menu && menu.from === card) return closeMenu(true);
+    const r = a.getBoundingClientRect(); openMenu(card, r.left, r.bottom + 4);
+  };
+  document.addEventListener('pointerdown', (e) => { if (menu && !menu.el.contains(e.target) && !(e.target.closest && e.target.closest('[data-act="ctMenu"]'))) closeMenu(false); }, true);
+  addEventListener('hashchange', () => closeMenu(false)); addEventListener('scroll', () => closeMenu(false), true);
+  document.addEventListener('keydown', (e) => { // on a focused card: Delete removes it, the menu key or Shift+F10 opens the menu
+    const t = e.target; if (!t || !t.matches || !t.matches('[data-act="ctOpen"][data-cid]') || !onCal() || !canPlan()) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteContent(t.dataset.cid); }
+    else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); const r = t.getBoundingClientRect(); openMenu(t, r.left + 8, r.bottom + 4); }
+  });
+
+  /* ---------- calendar actions ---------- */
+  ACT.ctNav = (a) => {
+    const n = +a.dataset.n;
+    if (C.view === 'month') C.mo = n === 0 ? new Date() : new Date(C.mo.getFullYear(), C.mo.getMonth() + n, 1);
+    else if (C.view === 'week') { C.ws = n === 0 ? monday(new Date()) : addD(C.ws || monday(new Date()), 7 * n); if (n === 0) C.focus = iso(new Date()); }
+    else return;
+    rerender();
+  };
+  ACT.ctView = (a) => {
+    const v = a.dataset.v; if (!['month', 'week', 'list'].includes(v)) return;
+    if (v === 'month' && C.view === 'week' && C.ws) C.mo = addD(C.ws, 3);
+    if (v === 'week' && C.view === 'month') { const n = new Date(); C.ws = C.mo.getMonth() === n.getMonth() && C.mo.getFullYear() === n.getFullYear() ? monday(n) : monday(new Date(C.mo.getFullYear(), C.mo.getMonth(), 1)); }
+    C.view = v; rerender();
+  };
+  ACT.ctDay = (a) => { C.view = 'week'; C.ws = monday(dparse(a.dataset.date)); C.focus = a.dataset.date; rerender(); };
+  ACT.ctFocus = (a) => { C.focus = a.dataset.date; rerender(); };
+  ACT.ctfSt = (a) => { const v = a.dataset.v; if (v === 'All') C.st = null; else if (STATUSES.includes(v)) { const s = new Set(C.st || []); s.has(v) ? s.delete(v) : s.add(v); C.st = s.size ? s : null; } C.openDd = 'flt'; rerender(); };
+  ACT.ctfReset = () => { C.st = null; rerender(); };
+  ACT.ctSide = () => { C.side = !C.side; rerender(); };
+
+  document.addEventListener('input', (e) => {
+    if (e.target.id !== 'ctQ') return;
+    C.q = e.target.value; const p = e.target.selectionStart; rerender();
+    const n = document.getElementById('ctQ'); if (n) { n.focus(); n.setSelectionRange(p, p); }
+  });
+  document.addEventListener('keydown', (e) => { // Enter or Space on a focused card opens it; on an empty month day, plans new content there
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const t = e.target; if (!t || !t.matches) return;
+    if (t.matches('[data-act="ctOpen"][data-cid]')) { e.preventDefault(); ACT.ctOpen(t); }
+    else if (t.matches('[data-act="ctNew"][data-ctday][role="button"]')) { e.preventDefault(); ACT.ctNew(t); }
+  });
+
+  /* drag a card onto a day to plan it, or onto the Unplanned panel to clear its date (the status never changes here).
+     Capture phase, so the Planner's own .day drop handler (engine.js) never sees a content drag. */
+  const ctDrag = (e) => !!(e.dataTransfer && [...e.dataTransfer.types].includes('text/content'));
+  const target = (e) => e.target.closest && (e.target.closest('[data-ctday]') || e.target.closest('[data-ctside]'));
+  const clearOver = (keep) => document.querySelectorAll('[data-ctday].over,[data-ctside].over').forEach((x) => x !== keep && x.classList.remove('over'));
+  document.addEventListener('dragstart', (e) => {
+    const c = e.target.closest && e.target.closest('[data-ctdrag]'); if (!c || !canPlan()) return;
+    e.dataTransfer.setData('text/content', c.dataset.ctdrag); e.dataTransfer.effectAllowed = 'move'; c.classList.add('dragging');
+  });
+  document.addEventListener('dragend', () => { document.querySelectorAll('[data-ctdrag].dragging').forEach((x) => x.classList.remove('dragging')); clearOver(null); });
+  document.addEventListener('dragover', (e) => {
+    if (!ctDrag(e)) return; const t = target(e); clearOver(t); if (!t) return;
+    if (past(t.dataset.ctday)) { e.stopImmediatePropagation(); e.dataTransfer.dropEffect = 'none'; t.classList.remove('over'); return; } // no drop on a past day
+    e.preventDefault(); e.stopImmediatePropagation(); e.dataTransfer.dropEffect = 'move'; t.classList.add('over');
+  }, true);
+  document.addEventListener('drop', (e) => {
+    if (!ctDrag(e)) return; const t = target(e); clearOver(null); if (!t) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (!canPlan()) return toast('View only');
+    const c = find(e.dataTransfer.getData('text/content')); if (!c) return;
+    const to = t.dataset.ctday || null; if ((validDate(c.date) ? c.date : null) === to) return;
+    if (past(to)) return toast(pastMsg);
+    let n; try { n = planDate(c, to); } catch (err) { return toast('That day can’t be used'); }
+    saveContent(n); rerender();
+    toast(to ? 'Planned for ' + dlabel(to) : 'Date cleared');
+  }, true);
+}

@@ -32,6 +32,7 @@ import { AutomationsService } from "./automations/automations.service";
 import { NotionController } from "./notion/notion.controller";
 import { NotionService, SocialNotionPage, SocialNotionPageSchema } from "./notion/notion.service";
 import { SocialAutomation, SocialAutomationSchema } from "./schemas/automation.schema";
+import { SocialContent, SocialContentSchema } from "./schemas/content.schema";
 import { MarketsService } from "./markets/markets.service";
 import { SocialDesignVersion, SocialDesignVersionSchema } from "./schemas/version.schema";
 import { VersionsController } from "./versions.controller";
@@ -49,6 +50,7 @@ import { CommentsService } from "./comments.service";
       { name: SocialBrand.name, schema: SocialBrandSchema },
       { name: SocialDesign.name, schema: SocialDesignSchema },
       { name: SocialPost.name, schema: SocialPostSchema },
+      { name: SocialContent.name, schema: SocialContentSchema },
       { name: SocialTemplate.name, schema: SocialTemplateSchema },
       { name: SocialWorkspace.name, schema: SocialWorkspaceSchema },
       { name: SocialConnection.name, schema: SocialConnectionSchema },

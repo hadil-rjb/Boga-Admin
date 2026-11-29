@@ -1,0 +1,180 @@
+import { describe, expect, it } from 'vitest';
+import { canMove, readyToSend, carouselSlides, ideaId, migrateIdeas, ideasFrom, designGone, newContent,
+  starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, newSlide, withBrandDefaults,
+  CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate } from './content-model.js';
+
+describe('content model', () => {
+  it('only Owners approve', () => {
+    const c = { status: 'In review', copy: { hook: 'h' }, brief: { message: 'm' } };
+    expect(canMove(c, 'Approved', { role: 'editor', approveRequired: true })).toEqual({ ok: false, reason: 'Only Owners can approve content' });
+    expect(canMove(c, 'Approved', { role: 'admin', approveRequired: true }).ok).toBe(true);
+  });
+  it('viewers move nothing', () => { expect(canMove({ status: 'Idea' }, 'Writing', { role: 'viewer', approveRequired: false }).ok).toBe(false); });
+  it('approval off: Writing → Ready needs hook and key message', () => {
+    expect(canMove({ status: 'Writing', copy: { hook: '' }, brief: { message: 'm' } }, 'Approved', { role: 'editor', approveRequired: false }))
+      .toEqual({ ok: false, reason: 'Add a hook first' });
+    expect(canMove({ status: 'Writing', copy: { hook: 'h' }, brief: { message: '' } }, 'Approved', { role: 'editor', approveRequired: false }).reason)
+      .toBe('Add the key message first');
+  });
+  it('In review is unavailable when approval is off', () => {
+    expect(canMove({ status: 'Writing' }, 'In review', { role: 'editor', approveRequired: false }).reason).toBe('Approval is off for this brand');
+  });
+  it('In design cannot be dragged to by hand', () => {
+    expect(canMove({ status: 'Approved' }, 'In design', { role: 'admin', approveRequired: true }).reason).toBe('Use Send to Studio');
+  });
+  it('readyToSend respects approval', () => {
+    const c = { status: 'Writing', copy: { hook: 'h' }, brief: { message: 'm' } };
+    expect(readyToSend(c, true)).toEqual({ ok: false, missing: 'Needs approval from an Owner' });
+    expect(readyToSend(c, false).ok).toBe(true);
+    expect(readyToSend({ ...c, status: 'Approved' }, true).ok).toBe(true);
+  });
+  it('migrates ideas once, keyed by text', () => {
+    const ideas = [{ t: 'Explain CPI', cat: 'Education', p: 66, tpl: 'quote' }];
+    const first = migrateIdeas(ideas, []);
+    expect(first).toHaveLength(1); expect(first[0]).toMatchObject({ id: ideaId('Explain CPI'), status: 'Idea', title: 'Explain CPI', cat: 'Education', p: 66, brief: { idea: 'Explain CPI', tpl: 'quote' } });
+    expect(migrateIdeas(ideas, first)).toEqual([]);
+  });
+  it('ideasFrom lists only status Idea', () => {
+    expect(ideasFrom([{ id: 'a', status: 'Idea', title: 'X', cat: 'Edu', brief: { tpl: 'quote' } }, { id: 'b', status: 'Writing', title: 'Y' }]))
+      .toEqual([{ t: 'X', cat: 'Edu', p: 50, tpl: 'quote', cid: 'a' }]);
+  });
+  it('linked first and last slides follow hook and CTA until edited', () => {
+    const c = { copy: { hook: 'H', cta: 'C' }, slides: [{ type: 'hook', title: '', linked: true }, { type: 'point', title: 'P' }, { type: 'cta', title: '', linked: true }] };
+    expect(carouselSlides(c).map((s) => s.title)).toEqual(['H', 'P', 'C']);
+    expect(c.slides[0].title).toBe('');
+    const edited = { ...c, slides: [{ type: 'hook', title: 'mine', linked: false }, ...c.slides.slice(1)] };
+    expect(carouselSlides(edited)[0].title).toBe('mine');
+  });
+  it('designGone when the linked design no longer exists', () => {
+    expect(designGone({ status: 'In design', designId: 'd9' }, [{ id: 'd1' }])).toBe(true);
+    expect(designGone({ status: 'In design', designId: 'd1' }, [{ id: 'd1' }])).toBe(false);
+    expect(designGone({ status: 'Writing' }, [])).toBe(false);
+  });
+  it('newContent seeds from the brand', () => {
+    const c = newContent({ by: 'u1', brand: { audience: 'SMEs', cta: 'Book a call' } });
+    expect(c).toMatchObject({ status: 'Writing', by: 'u1', slides: [], comments: [], brief: { audience: 'SMEs', format: 'single' }, copy: { cta: 'Book a call' } });
+    expect(c.id).toMatch(/^c[0-9a-z]+$/);
+  });
+});
+
+describe('content page helpers', () => {
+  it('a carousel starts with a linked hook, two points and a linked CTA', () => {
+    const s = starterSlides();
+    expect(s.map((x) => x.type)).toEqual(['hook', 'point', 'point', 'cta']);
+    expect(s.map((x) => !!x.linked)).toEqual([true, false, false, true]);
+    expect(new Set(s.map((x) => x.id)).size).toBe(4);
+  });
+  it('a linked slide that leaves its end keeps the text it showed and stops following', () => {
+    const c = { copy: { hook: 'Hook!', cta: 'Book' }, slides: starterSlides() };
+    const out = editSlides(c, (a) => moveSlide(a, 0, 2));
+    expect(out[2]).toMatchObject({ type: 'hook', linked: false, title: 'Hook!' });
+    expect(out[3].linked).toBe(true); // the CTA is still last
+  });
+  it('adding a slide before the CTA keeps both links', () => {
+    const c = { copy: { hook: 'H', cta: 'C' }, slides: starterSlides() };
+    const out = editSlides(c, (a) => { a.splice(a.length - 1, 0, newSlide()); return a; });
+    expect(out.length).toBe(5);
+    expect([out[0].linked, out[4].linked]).toEqual([true, true]);
+  });
+  it('moveSlide puts the slide at the target index', () => {
+    expect(moveSlide(['a', 'b', 'c', 'd'], 0, 3)).toEqual(['b', 'c', 'd', 'a']);
+    expect(moveSlide(['a', 'b', 'c', 'd'], 3, 1)).toEqual(['a', 'd', 'b', 'c']);
+  });
+  it('caption room uses the smallest limit of the chosen networks', () => {
+    const L = { ig: 2200, x: 280, li: 3000 };
+    expect(captionRoom('hello', ['ig', 'x'], L)).toEqual({ net: 'x', limit: 280, left: 275 });
+    expect(captionRoom('x'.repeat(300), ['x'], L).left).toBe(-20);
+    expect(captionRoom('hi', [], L)).toBeNull();
+  });
+  it('slide hint is soft and only past the limits', () => {
+    expect(slideHint({ title: 'x'.repeat(60), body: 'y'.repeat(220) })).toBe('');
+    expect(slideHint({ title: 'x'.repeat(61) })).toMatch(/title 61\/60/);
+    expect(slideHint({ body: 'y'.repeat(221) })).toMatch(/body 221\/220/);
+  });
+  it('status moves follow canMove', () => {
+    const c = { status: 'In review', copy: { hook: 'h' }, brief: { message: 'm' } };
+    expect(statusMoves(c, { role: 'admin', approveRequired: false })).toEqual(['Idea', 'Writing', 'Approved']);
+    expect(statusMoves({ status: 'Writing', copy: {}, brief: {} }, { role: 'editor', approveRequired: false })).toEqual(['Idea']);
+    expect(statusMoves(c, { role: 'viewer', approveRequired: true })).toEqual([]);
+  });
+  it('In review with approval on: editors get no moves, Owners only Approved', () => {
+    const c = { status: 'In review', copy: { hook: 'h' }, brief: { message: 'm' } };
+    expect(statusMoves(c, { role: 'editor', approveRequired: true })).toEqual([]);
+    expect(statusMoves(c, { role: 'admin', approveRequired: true })).toEqual(['Approved']);
+    expect(statusMoves({ ...c, copy: { hook: '' } }, { role: 'admin', approveRequired: true })).toEqual([]);
+  });
+  it('brand defaults fill only empty audience and CTA', () => {
+    const brand = { audience: 'Founders', cta: 'Book a call' };
+    const c = { id: 'c1', brief: { audience: '', message: 'm' }, copy: { hook: 'h', cta: '  ' } };
+    const out = withBrandDefaults(c, brand);
+    expect(out.brief).toEqual({ audience: 'Founders', message: 'm' });
+    expect(out.copy).toEqual({ hook: 'h', cta: 'Book a call' });
+    expect(c.brief.audience).toBe(''); // pure
+    const kept = withBrandDefaults({ brief: { audience: 'Mine' }, copy: { cta: 'Mine too' } }, brand);
+    expect([kept.brief.audience, kept.copy.cta]).toEqual(['Mine', 'Mine too']);
+    expect(withBrandDefaults({}, {}).copy).toEqual({});
+  });
+});
+
+describe('content calendar helpers', () => {
+  const L = [
+    { id: 'a', title: 'Zeta', status: 'Writing', date: '2026-11-21' },
+    { id: 'b', title: 'Alpha', status: 'Approved', date: '2026-11-21' },
+    { id: 'c', title: 'Beta', status: 'Idea', date: '2026-11-21' },
+    { id: 'd', title: 'Gamma', status: 'Idea', date: '2026-12-02' },
+    { id: 'e', title: 'Undated', status: 'Writing' },
+    { id: 'f', title: 'Blank date', status: 'Idea', date: '' },
+  ];
+  it('has a colour per status', () => {
+    expect(CONTENT_COLORS).toEqual({ Idea: '#94a3b8', Writing: '#3b82f6', 'In review': '#f59e0b', Approved: '#8b5cf6', 'In design': '#16a34a' });
+  });
+  it('onDay lists a day sorted by status order then title', () => {
+    expect(onDay(L, '2026-11-21').map((c) => c.id)).toEqual(['c', 'a', 'b']);
+    expect(onDay(L, '2026-11-22')).toEqual([]);
+    expect(onDay(null, '2026-11-21')).toEqual([]);
+  });
+  it('onDay breaks status ties by title', () => {
+    expect(onDay([{ id: 'x', title: 'b', status: 'Idea', date: '2026-01-01' }, { id: 'y', title: 'a', status: 'Idea', date: '2026-01-01' }], '2026-01-01').map((c) => c.id)).toEqual(['y', 'x']);
+  });
+  it('unplanned is the content with no date', () => {
+    expect(unplanned(L).map((c) => c.id)).toEqual(['e', 'f']);
+  });
+  it('an invalid or non-string date counts as unplanned, never on a day or in a month', () => {
+    const bad = [{ id: 'n', status: 'Idea', date: 20261121 }, { id: 'o', status: 'Idea', date: { y: 2026 } }, { id: 'p', status: 'Idea', date: '2026-13-01' }, { id: 'q', status: 'Idea', date: '2026-11' }];
+    expect(unplanned(bad).map((c) => c.id)).toEqual(['n', 'o', 'p', 'q']);
+    expect(inMonth(bad, '2026-11')).toEqual([]);
+    expect(inMonth(bad, '2026-13')).toEqual([]);
+    expect(onDay([...bad, { id: 'r', status: 'Idea', date: '2026-11-21' }], '2026-11-21').map((c) => c.id)).toEqual(['r']);
+  });
+  it('inMonth keeps the month', () => {
+    expect(inMonth(L, '2026-11').map((c) => c.id)).toEqual(['a', 'b', 'c']);
+    expect(inMonth(L, '2026-12').map((c) => c.id)).toEqual(['d']);
+  });
+  it('matches searches title, idea and hook, and filters statuses', () => {
+    const c = { title: 'Pricing post', status: 'Writing', brief: { idea: 'Explain CPI' }, copy: { hook: 'Stop guessing' } };
+    expect(matches(c, {})).toBe(true);
+    expect(matches(c, { q: 'pricing' })).toBe(true);
+    expect(matches(c, { q: 'cpi' })).toBe(true);
+    expect(matches(c, { q: ' GUESS ' })).toBe(true);
+    expect(matches(c, { q: 'nope' })).toBe(false);
+    expect(matches(c, { statuses: new Set(['Writing']) })).toBe(true);
+    expect(matches(c, { statuses: ['Idea'] })).toBe(false);
+    expect(matches(c, { statuses: new Set() })).toBe(true); // none picked = all
+    expect(matches({}, { q: 'x' })).toBe(false);
+  });
+  it('planDate sets or clears the date on a copy', () => {
+    const c = { id: 'a', status: 'Writing', date: '2026-11-21' };
+    const moved = planDate(c, '2026-12-01');
+    expect(moved).toEqual({ id: 'a', status: 'Writing', date: '2026-12-01' });
+    expect(c.date).toBe('2026-11-21');
+    const cleared = planDate(c, null);
+    expect('date' in cleared).toBe(false);
+    expect(planDate(c, '')).not.toHaveProperty('date');
+  });
+  it('planDate refuses a bad date', () => {
+    expect(() => planDate({}, '2026-13-01')).toThrow();
+    expect(() => planDate({}, '2026-02-30')).toThrow();
+    expect(() => planDate({}, '21/11/2026')).toThrow();
+    expect(() => planDate({}, 20261121)).toThrow();
+  });
+});

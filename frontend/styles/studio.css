@@ -4303,3 +4303,198 @@ textarea.ds-sum{min-height:84px;max-width:none}
 .btn.primary .tgw-spin{border-color:rgba(255,255,255,.35);border-top-color:#fff}
 }
 }
+
+/* ---------- Content calendar (content-ui.js calendar()): the Planner's classes, plus these ---------- */
+.ct-by{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-size:10px;font-weight:600}
+.ct-badge{font-size:11px;font-weight:500;border-radius:999px;padding:2px 8px;border:1px solid var(--border);color:var(--text-2)}
+.ct-badge.warn{border-color:#f59e0b;color:#b45309;background:rgba(245,158,11,.1)}
+.ct-badge.off{border-color:#e11d48;color:#e11d48;background:rgba(225,29,72,.08)}
+.ct-cal .cal-post .cp-th{color:var(--sc);background:color-mix(in srgb,var(--sc) 10%,var(--surface))}
+.ct-cal .cal-post .ct-badge{align-self:flex-start;font-size:10.5px;padding:0 6px;margin-top:2px}
+.ct-cal .day.past>*:not(.dh):not(.mcd-h){opacity:.6}.ct-cal .mcd.past .mcd-h b{opacity:.6}
+/* Seasonal: occasion labels on calendar days (content-ui.js occTags) and the Seasonal posts dialog */
+.ct-occ{display:flex;align-items:center;gap:4px;max-width:100%;min-width:0;padding:1px 6px;border-radius:6px;font-size:11.5px;line-height:18px;color:#b45309;background:color-mix(in srgb,#f59e0b 12%,transparent);text-align:left}
+.ct-occ span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}.ct-occ svg{flex:none}
+[data-theme="dark"] .ct-occ{color:#fbbf24}
+button.ct-occ{cursor:pointer}button.ct-occ:hover{background:color-mix(in srgb,#f59e0b 22%,transparent)}button.ct-occ:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.ct-occ.done{color:var(--text-3);background:var(--pill)}
+.day.past .ct-occ{opacity:.6}
+.ct-seas{height:38px;gap:6px}
+@media (max-width:760px){.ct-seas span{display:none}.ct-seas{width:38px;padding:0;justify-content:center}}
+.ct-sz-top{display:flex;flex-wrap:wrap;gap:16px 24px}.ct-sz-top .lab{display:flex;flex-direction:column;gap:8px}
+.ct-sz-top .seg button{white-space:nowrap;padding:0 14px}
+.ct-sz-sug{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:-4px}
+.ct-sz-use{font:inherit;font-weight:600;color:var(--accent);text-decoration:underline;text-underline-offset:2px}.ct-sz-use:hover{color:var(--text-1)}
+.ct-sz-bar{display:flex;align-items:center;gap:4px;margin-bottom:-8px}
+.ct-sz-list{display:flex;flex-direction:column;max-height:min(46vh,420px);overflow:auto;border:1px solid var(--border);border-radius:12px;padding:4px}
+.ct-sz-mo{padding:10px 10px 4px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.ct-sz-row{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:10px;cursor:pointer}
+.ct-sz-row:hover{background:var(--pill)}.ct-sz-row.done{cursor:default;opacity:.6}
+.ct-sz-row input,.ct-sz-ai input{width:16px;height:16px;flex:none;accent-color:var(--accent)}
+.ct-sz-row .grow,.ct-sz-ai .grow{display:flex;flex-direction:column;min-width:0}
+.ct-sz-d{display:flex;flex-direction:column;align-items:center;width:34px;flex:none;line-height:1.1}.ct-sz-d b{font-size:16px;font-weight:600;color:var(--text-1)}.ct-sz-d small{font-size:11px;color:var(--text-3)}
+.ct-sz-empty{padding:18px 12px;text-align:center}
+@media (max-width:640px){.ct-sz-hint{display:none}}
+.ct-sz-ai{display:flex;align-items:flex-start;gap:10px;cursor:pointer}.ct-sz-ai input{margin-top:2px}
+/* Content calendar chips: flat (no shadow, no lift), tinted by status with a slim status bar; titles wrap to two lines
+   in the month grid instead of a browser tooltip; badges never spill out of the chip */
+.ct-cal .cal-post,.ct-cal .cal-post:hover{box-shadow:none;transform:none}
+.ct-cal .cal-post{transition:background .12s,border-color .12s}
+.ct-cal .cal-post:hover{background:color-mix(in srgb,var(--sc) 15%,var(--surface));border-color:color-mix(in srgb,var(--sc) 45%,var(--border))}
+.ct-cal .cal-post:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.ct-cal .cal-post::before{top:6px;bottom:6px;border-radius:0 3px 3px 0}
+.ct-cal .cal-post .cp-th{box-shadow:none;border:0}
+.ct-cal.month .cal-post .cp-b .cp-t{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:2;line-height:1.25;white-space:normal;word-break:break-word}
+.ct-cal .cal-post .cp-b .cp-t{color:var(--text-1);font-weight:500}
+.ct-cal .cal-post .cp-b b{display:flex;align-items:center;gap:3px;font-weight:500;color:var(--text-2)}
+.ct-star{font-style:normal;color:#d97706;margin-right:3px}.ct-star svg{display:inline;vertical-align:-1px}
+.ct-cal .cal-post .ct-badge{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ct-cal .mcd.today{background:color-mix(in srgb,var(--accent) 3%,var(--surface))}
+/* Card menu (content-ui.js openMenu) and the ⋯ button on calendar cards */
+.ct-menu{position:fixed;z-index:120;min-width:200px;padding:6px;border:1px solid var(--border);border-radius:12px;background:var(--surface);box-shadow:0 12px 32px rgba(15,23,42,.16)}
+.ct-menu button{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:8px;font-size:13.5px;color:var(--text-1);text-align:left}
+.ct-menu button .ic{color:var(--text-3)}
+.ct-menu button:hover,.ct-menu button:focus-visible{background:var(--pill);outline:0}
+.ct-menu button.danger,.ct-menu button.danger .ic{color:var(--neg,#e11d48)}
+.ct-menu button.danger:hover,.ct-menu button.danger:focus-visible{background:color-mix(in srgb,var(--neg,#e11d48) 10%,transparent)}
+.ct-menu-sep{height:1px;margin:4px 6px;background:var(--border-soft,var(--border))}
+.ct-more{position:absolute;top:4px;right:4px;z-index:3;display:grid;place-items:center;width:24px;height:24px;border-radius:7px;color:var(--text-2);background:var(--surface);border:1px solid var(--border);opacity:0;transition:opacity .12s}
+.ct-cp:hover .ct-more,.ct-cp:focus-within .ct-more,.ct-dcard:hover .ct-more,.ct-dcard:focus-within .ct-more,.ct-l7r:hover .ct-more,.ct-l7r:focus-within .ct-more{opacity:1}
+.ct-more:hover{color:var(--text-1);border-color:var(--text-3)}
+@media (hover:none){.ct-more{display:none}}
+.ct-dcard{position:relative}.ct-l7r{position:relative}
+.ct-l7r .ct-more{top:50%;transform:translateY(-50%);right:8px}
+/* past days take no new content: hatched like the Planner's past cells, no hover affordance */
+.ct-cal .day.past{background-image:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--text-3) 7%,transparent) 6px 7px);cursor:default}
+.ct-cal .mcd[data-act]{cursor:pointer}
+.pcal.ctweek{display:block;overflow:hidden;border-radius:16px;min-height:var(--plh)}
+.ct-week{display:grid;grid-template-columns:repeat(var(--days,7),minmax(0,1fr));gap:0;overflow:visible;flex:1;min-height:0}
+.ct-week .day{min-height:calc(var(--plh) - 46px);gap:8px;padding:8px;border:0;border-radius:0;border-right:1px solid var(--border);overflow-y:auto;container-type:inline-size}
+.ct-week .day:last-child{border-right:0}
+.ct-week .day.today .dh b{color:var(--accent)}
+.ct-week .day.over,.ct-side.over{background:color-mix(in srgb,var(--accent) 6%,var(--surface));box-shadow:inset 0 0 0 2px var(--accent)}
+.ct-week .cal-post{position:relative;flex:none;height:auto;min-height:56px;padding:8px;gap:8px;top:auto;left:auto;width:auto}
+.ct-week .cal-post .cp-th{width:32px;height:32px}
+.ct-week .cal-post .cp-f .ic{width:13px;height:13px}
+.cal.one .ct-week .day{min-height:calc(var(--plh) - 110px)}
+.ct-cal .cal-post.dragging,.ct-dcard.dragging,.ct-l7r.dragging{opacity:.45}
+.ct-ib{width:40px;height:40px;display:grid;place-items:center;border-radius:8px;background:var(--pill);color:var(--text-2)}
+.ct-dcard{cursor:grab}.ct-dcard[draggable=true]:active{cursor:grabbing}
+.ct-dcard small{display:flex;align-items:center;gap:6px}.ct-dcard .pdot{width:8px;height:8px;box-shadow:none}
+.ct-l7r .tt{display:grid;place-items:center}
+.ct-l7r .pfs{display:flex;gap:4px}
+.ct-l7r .ct-stat{white-space:nowrap}
+.ct-l7r small .ct-badge{margin-left:6px}
+.ct-l7r>div{min-width:0}.ct-l7r p,.ct-l7r small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* phones: dot · icon · title/format · status, one row, nothing overlaps (the Planner's .l7r rules hide the 2nd child and add a row) */
+@media (max-width:760px){
+  .l7r.ct-l7r{grid-template-columns:10px 36px minmax(0,1fr) auto;gap:10px;padding:8px 6px}
+  .l7r.ct-l7r>:nth-child(2){display:grid}
+  .l7r.ct-l7r>.pfs{display:none}
+  .ct-l7r .ct-ib{width:36px;height:36px}
+  .ct-l7r .ct-stat{justify-self:end;max-width:110px;overflow:hidden;text-overflow:ellipsis}
+}
+.ct-date{display:inline-flex;align-items:center;gap:6px}
+.ct-date label{font-size:12px;color:var(--text-2)}
+.ct-date .inp{height:34px;width:auto;padding:0 8px}
+.ct-page{max-width:1200px}
+/* ---------- Content page (content-ui.js page()) ---------- */
+.ct-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.ct-title{flex:1;min-width:200px;font:600 20px/1.3 var(--jak);color:var(--text-1);background:transparent;border:1px solid transparent;border-radius:10px;padding:6px 10px;outline:0}
+.ct-title:hover{border-color:var(--border)}.ct-title:focus{border-color:var(--accent);background:var(--pill)}
+.ct-hact{display:flex;align-items:center;gap:10px;margin-left:auto}
+.ct-st{width:auto}.ct-st .ddb{height:34px;min-width:150px}.ct-st .ddm{left:auto;right:0;min-width:200px}
+.ct-stat{display:inline-flex;align-items:center}
+.ct-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:var(--text-3);vertical-align:middle}
+.ct-dot[data-s="Idea"]{background:#94a3b8}.ct-dot[data-s="Writing"]{background:#3b82f6}.ct-dot[data-s="In review"]{background:#f59e0b}.ct-dot[data-s="Approved"]{background:#8b5cf6}.ct-dot[data-s="In design"]{background:#16a34a}
+.ct-saved{min-width:52px;text-align:right}
+.ct-send{display:inline-flex}.ct-send .btn[disabled]{pointer-events:none}
+.ct-page > .note{margin-bottom:12px}
+.ct-pin b{display:inline;font-weight:600;color:var(--text-1)}.ct-pin p{margin-top:4px}
+.ct-revbar{align-items:center;flex-wrap:wrap}
+.ct-pre{white-space:pre-wrap;word-break:break-word}
+.ct-wrap{display:flex;gap:20px;align-items:flex-start}
+.ct-main{flex:1;min-width:0;max-width:880px;display:flex;flex-direction:column;gap:12px}
+.ct-rail{width:300px;flex:none;position:sticky;top:16px}.ct-rail:empty{display:none}
+.ct-sec{display:block;padding:0;overflow:visible}
+.ct-sec > summary{display:flex;align-items:center;gap:12px;padding:14px 18px;cursor:pointer;list-style:none;border-radius:inherit}
+.ct-sec > summary::-webkit-details-marker{display:none}
+.ct-sec > summary b{font:600 15px var(--jak);color:var(--text-1);flex:none}
+.ct-sec > summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.ct-sum{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ct-sec[open] .ct-sum{visibility:hidden}
+.ct-chev{flex:none;color:var(--text-3);transition:transform .15s}.ct-sec[open] .ct-chev{transform:rotate(180deg)}
+.ct-sb{display:flex;flex-direction:column;gap:14px;padding:2px 18px 18px}
+.ct-f{display:flex;flex-direction:column;gap:6px;min-width:0}
+.ct-fl{display:flex;align-items:center;gap:8px;min-height:20px}
+.ct-fl label,.ct-lab{font-size:13px;font-weight:500;color:var(--text-2)}
+.ct-req{color:var(--accent);font-style:normal;margin-left:2px}
+.ct-fx{display:inline-flex;gap:4px}.ct-fx:empty{display:none}
+.ct-cnt{margin-left:auto;color:var(--text-3)}.ct-cnt.near{color:var(--warn)}.ct-cnt.over{color:var(--neg);font-weight:600}
+.ct-f .inp.ta{min-height:0}
+.ct-f .inp[readonly],.ct-title[readonly]{color:var(--text-2)}
+.ct-two{display:grid;grid-template-columns:auto 1fr;gap:20px}.ct-fmt{width:200px}
+.ct-slides{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.ct-slide{display:flex;align-items:flex-start;gap:8px;border:1px solid var(--border);border-radius:12px;padding:10px;background:var(--surface);position:relative}
+.ct-slide.dragging{opacity:.45}
+.ct-slide.ins-b{box-shadow:0 -3px 0 var(--accent)}.ct-slide.ins-a{box-shadow:0 3px 0 var(--accent)}
+.ct-grip{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;color:var(--text-3);cursor:grab;flex:none}
+.ct-grip:hover{background:var(--pill);color:var(--text-1)}.ct-grip[disabled]{cursor:default;opacity:.4}
+.ct-sn{display:grid;place-items:center;width:22px;height:28px;font-size:13px;font-weight:600;color:var(--text-2);flex:none}
+.ct-sf{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.ct-srow{display:flex;align-items:center;gap:6px}
+.ct-stype{width:auto;padding:5px 10px;font-size:13px}
+.ct-link{font-size:11.5px;padding:2px 8px}
+.ct-hint{display:flex;align-items:center;gap:6px;color:var(--warn)}.ct-hint[hidden]{display:none}
+.ct-racts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ct-cms{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.ct-cm{display:flex;gap:10px;align-items:flex-start}.ct-cm .ct-by{flex:none;margin-top:2px}
+.ct-cadd{display:flex;gap:8px;align-items:flex-end}.ct-cadd .inp{flex:1;min-height:0}
+@media (max-width:1024px){
+  .ct-wrap{flex-direction:column}.ct-main{max-width:none;width:100%}.ct-rail{width:100%;position:static}
+}
+@media (max-width:640px){
+  .ct-hact{margin-left:0;width:100%;flex-wrap:wrap}.ct-title{min-width:0;width:100%;flex-basis:100%}
+  .ct-two{grid-template-columns:1fr}.ct-fmt{width:100%}
+  .ct-sec > summary{padding:12px 14px}.ct-sb{padding:2px 14px 14px}
+  .ct-cadd{flex-direction:column;align-items:stretch}
+}
+/* Content modal (content-ui.js openModal): the content page in a dialog over the calendar; a full-screen sheet on phones */
+body.ct-mopen{overflow:hidden}
+.ct-mbg{padding:24px}
+.modal.ct-modal{display:block;width:min(1180px,100%);max-height:calc(100dvh - 48px);overflow:auto;overscroll-behavior:contain;padding:0 24px 24px;outline:0;animation:ctm-in .16s ease-out}
+@keyframes ctm-in{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.modal.ct-modal{animation:none}}
+.ct-modal .ct-page{max-width:none}
+.ct-modal .ct-head{position:sticky;top:0;z-index:5;margin:0 -24px 16px;padding:14px 16px 14px 24px;background:var(--surface);border-bottom:1px solid var(--border-soft)}
+.ct-modal .ct-mx{order:2;display:inline-flex;gap:2px;flex:none}
+.ct-modal .ct-rail{top:84px}
+@media (max-width:760px){
+  .ct-mbg{padding:0;place-items:stretch}
+  .modal.ct-modal{width:100%;height:100dvh;max-height:none;border:0;border-radius:0;padding:0 14px calc(16px + env(safe-area-inset-bottom));animation:ctm-up .2s ease-out}
+  @keyframes ctm-up{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
+  .ct-modal .ct-head{margin:0 -14px 12px;padding:10px 8px 10px 14px;padding-top:calc(10px + env(safe-area-inset-top))}
+  .ct-modal .ct-mx{order:0}
+  .ct-modal .ct-title{flex:1 1 calc(100% - 90px);min-width:0}
+}
+/* Content AI rail: suggestion cards (Use / Insert / Dismiss), slide preview, brand-voice issues */
+.ct-ai{display:flex;flex-direction:column;gap:10px;padding:14px}
+.ct-aih{display:flex;align-items:center;gap:8px;font:600 15px var(--jak);color:var(--text-1)}
+.ct-aibs{display:flex;flex-direction:column;gap:6px}.ct-aib{justify-content:flex-start;width:100%}
+.ct-sug{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--border,rgba(128,128,128,.25));border-radius:10px;background:var(--pill)}
+.ct-sug p{margin:0;font-size:13px;color:var(--text-1)}.ct-sugf{text-transform:uppercase;letter-spacing:.04em}
+.ct-sugb{display:flex;gap:6px;flex-wrap:wrap}
+.ct-sugl{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.ct-sugl li{display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-items:center;font-size:13px}.ct-sugl li .xs-t{grid-column:1}.ct-sugl li .btn{grid-column:2;grid-row:1 / span 2}
+.ct-iss{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.ct-fl .ct-fx{position:relative;margin-left:auto}.ct-fxb{padding:0 6px}
+.ct-fxm{position:absolute;right:0;top:100%;z-index:20;display:flex;flex-direction:column;min-width:170px;padding:4px}
+.ct-fxm button{text-align:left;padding:8px 10px;border-radius:8px;font-size:13px;background:none;border:0;color:var(--text-1);cursor:pointer}.ct-fxm button:hover,.ct-fxm button:focus-visible{background:var(--pill)}
+/* Send to Studio (content-ui sendModal) and the editor's Content chip / fill notice */
+.ct-sendm [data-ct-sb]{display:flex;flex-direction:column;gap:12px}
+.ct-pvs{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}.ct-pv{margin:0;display:flex;flex-direction:column;align-items:center;gap:4px}
+.ct-roles{display:flex;flex-direction:column;gap:8px;padding:12px}.ct-role{display:flex;align-items:center;gap:10px}.ct-role span{display:flex;flex-direction:column;min-width:0}.ct-role small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ct-role select{width:150px;flex:none}
+.ed-ct{text-decoration:none;gap:4px;flex:none}
+.fill-l{list-style:none;margin:8px 0 12px;padding:0;display:flex;flex-direction:column;gap:10px}
+.fill-nt{position:absolute;right:16px;bottom:96px;z-index:21;width:min(360px,calc(100% - 32px));max-height:min(420px,calc(100% - 140px));display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--surface);box-shadow:0 8px 24px rgba(15,23,42,.16)}
+.fill-nt .fill-b{overflow:auto;min-height:0}.fill-nt .fill-l{margin:6px 0}

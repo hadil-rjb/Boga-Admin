@@ -169,31 +169,33 @@ type Model = {
   brandOrder: string[];
   designOrder: Record<string, string[]>;
   postOrder: Record<string, string[]>;
+  contentOrder: Record<string, string[]>;
   ws: string;
 };
 
 function toModel(w: Workspace): Model {
-  const m: Model = { items: new Map(), values: new Map(), brandOrder: [], designOrder: {}, postOrder: {}, ws: hash(stable({ active: w.active, set: w.set ?? {} })) };
+  const m: Model = { items: new Map(), values: new Map(), brandOrder: [], designOrder: {}, postOrder: {}, contentOrder: {}, ws: hash(stable({ active: w.active, set: w.set ?? {} })) };
   const put = (k: string, compare: unknown, value: any) => {
     m.items.set(k, hash(stable(compare)));
     m.values.set(k, value);
   };
   for (const b of w.brands) {
     const id = String(b.id);
-    const { designs = [], posts = [], ...content } = w.data[id] || {};
+    const { designs = [], posts = [], contents = [], ...content } = w.data[id] || {};
     // Brand templates are saved through their own endpoint (/brands/:id/templates), not with the kit
     const { templates: _templates, ...kit } = b;
     m.brandOrder.push(id);
     put("b|" + id, { kit, content }, { id, kit, content });
     m.designOrder[id] = designs.filter((d: any) => d && d.id).map((d: any) => (put(`d|${id}|${d.id}`, d, { brandId: id, item: d }), d.id));
     m.postOrder[id] = posts.filter((p: any) => p && p.id).map((p: any) => (put(`p|${id}|${p.id}`, p, { brandId: id, item: p }), p.id));
+    m.contentOrder[id] = contents.filter((c: any) => c && c.id).map((c: any) => (put(`c|${id}|${c.id}`, c, { brandId: id, item: c }), c.id));
   }
   return m;
 }
 
 /** The synced state and revisions of one tab, stamped with it (`tab`) */
 const saveSynced = (tab: string, m: Model | null, r: Revs) => {
-  if (m) ls.set(BASE, JSON.stringify({ tab, items: [...m.items], brandOrder: m.brandOrder, designOrder: m.designOrder, postOrder: m.postOrder, ws: m.ws }));
+  if (m) ls.set(BASE, JSON.stringify({ tab, items: [...m.items], brandOrder: m.brandOrder, designOrder: m.designOrder, postOrder: m.postOrder, contentOrder: m.contentOrder, ws: m.ws }));
   else ls.del(BASE);
   ls.set(REVS, JSON.stringify({ tab, revs: [...r] }));
 };
@@ -274,15 +276,17 @@ type Delta = {
   designs?: { brandId: string; item: any; rev?: number; wid?: string; mine?: string[] }[];
   posts?: { brandId: string; item: any }[];
   designOrder?: Record<string, string[]>;
+  contents?: { brandId: string; item: any }[];
   postOrder?: Record<string, string[]>;
-  deleted?: { brands: string[]; designs: { brandId: string; id: string }[]; posts: { brandId: string; id: string }[] };
+  contentOrder?: Record<string, string[]>;
+  deleted?: { brands: string[]; designs: { brandId: string; id: string }[]; posts: { brandId: string; id: string }[]; contents?: { brandId: string; id: string }[] };
 };
 
 /** What changed from `base` (last state the server confirmed) to `cur`. null = nothing. */
 function diff(base: Model | null, cur: Model, ws: Workspace): Delta | null {
   const d: Delta = {};
   let changed = false;
-  const kinds = { b: "brands", d: "designs", p: "posts" } as const;
+  const kinds = { b: "brands", d: "designs", p: "posts", c: "contents" } as const;
   cur.items.forEach((json, k) => {
     if (base?.items.get(k) === json) return;
     const list = ((d as any)[kinds[k[0] as "b"]] ||= []);
@@ -290,14 +294,14 @@ function diff(base: Model | null, cur: Model, ws: Workspace): Delta | null {
     changed = true;
   });
   if (base) {
-    const del: NonNullable<Delta["deleted"]> = { brands: [], designs: [], posts: [] };
+    const del: NonNullable<Delta["deleted"]> = { brands: [], designs: [], posts: [], contents: [] };
     base.items.forEach((_, k) => {
       if (cur.items.has(k)) return;
       const [kind, brandId, id] = k.split("|");
       if (kind === "b") del.brands.push(brandId);
-      else (kind === "d" ? del.designs : del.posts).push({ brandId, id });
+      else (kind === "d" ? del.designs : kind === "p" ? del.posts : del.contents!).push({ brandId, id });
     });
-    if (del.brands.length || del.designs.length || del.posts.length) {
+    if (del.brands.length || del.designs.length || del.posts.length || del.contents!.length) {
       d.deleted = del;
       changed = true;
     }
@@ -310,6 +314,7 @@ function diff(base: Model | null, cur: Model, ws: Workspace): Delta | null {
   for (const id of cur.brandOrder) {
     if (!same(base?.designOrder[id], cur.designOrder[id])) ((d.designOrder ||= {})[id] = cur.designOrder[id]), (changed = true);
     if (!same(base?.postOrder[id], cur.postOrder[id])) ((d.postOrder ||= {})[id] = cur.postOrder[id]), (changed = true);
+    if (!same(base?.contentOrder?.[id], cur.contentOrder[id])) ((d.contentOrder ||= {})[id] = cur.contentOrder[id]), (changed = true);
   }
   if (base?.ws !== cur.ws) {
     d.active = ws.active;
@@ -338,6 +343,7 @@ function createPersist() {
   let revs: Revs = new Map(); // revisions of the designs this browser last synced
   let sent: Sent = new Map(); // writes sent since then, answer not read yet (stored before each request)
   let onConflict: ((list: Conflict[]) => void) | undefined;
+  let onRefused: ((list: { brandId: string; item: any }[]) => void) | undefined;
   /**
    * Tab hidden: the page is still alive, so save normally and record the revisions the API answers.
    * (A keepalive request here would race the debounced save and leave this tab on stale revisions,
@@ -415,6 +421,33 @@ function createPersist() {
     if (conflicts.length) onConflict?.(conflicts);
   }
 
+  /** Content the API kept as stored (a non-Owner tried to approve): the stored copy becomes the synced state and goes to the engine */
+  async function takeRefused(refused: unknown, cur: Model) {
+    const list = (Array.isArray(refused) ? refused : []).filter((r: any) => r && r.brandId && r.id);
+    if (!list.length) return;
+    let items: { brandId: string; item: any }[] = [];
+    try {
+      const res = await authFetch("/workspace", { cache: "no-store" });
+      if (res.ok) {
+        const { workspace } = await res.json();
+        const data = isWorkspace(workspace) ? workspace.data : {};
+        items = list.map((r: any) => ({ brandId: r.brandId, item: ((data[r.brandId]?.contents || []) as any[]).find((c) => c && c.id === r.id) })).filter((x) => x.item);
+      }
+    } catch {}
+    items.forEach(({ brandId, item }) => {
+      const k = `c|${brandId}|${item.id}`;
+      cur.items.set(k, hash(stable(item)));
+      cur.values.set(k, { brandId, item });
+    });
+    // not fetched (refetch failed, or the item isn't there): out of the synced state, so the next save sends it again
+    const got = new Set(items.map(({ brandId, item }) => `c|${brandId}|${item.id}`));
+    list.forEach((r: any) => {
+      const k = `c|${r.brandId}|${r.id}`;
+      if (!got.has(k)) { cur.items.delete(k); cur.values.delete(k); }
+    });
+    if (items.length) onRefused?.(items);
+  }
+
   async function push(): Promise<void> {
     if (readOnly || resetting || !latest || latest === lastSynced) return;
     if (inflight) {
@@ -444,7 +477,9 @@ function createPersist() {
       if (delta) {
         const res = await send(delta);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        settle(await res.json().catch(() => ({})), cur);
+        const out = await res.json().catch(() => ({}));
+        settle(out, cur);
+        await takeRefused(out.refused, cur);
       }
       base = cur;
       lastSynced = snapshot;
@@ -565,6 +600,11 @@ function createPersist() {
      */
     onConflict(fn: ((list: Conflict[]) => void) | undefined) {
       onConflict = fn;
+    },
+
+    /** Called with the API's copy of content it kept as stored, because this user may not approve it (the engine shows it) */
+    onRefused(fn: ((list: { brandId: string; item: any }[]) => void) | undefined) {
+      onRefused = fn;
     },
 
     save(snapshot: Workspace, fail?: () => void) {

@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from "class-validator";
 
 const MODEL = /^[\w.\-:\/]+$/;
 export class UpdateAiSettingsDto {
@@ -75,6 +75,26 @@ export class SocialCaptionDto {
   @IsOptional() @IsArray() @ArrayMaxSize(7) @IsIn(["ig", "li", "x", "fb", "tt", "tg", "yt"], { each: true }) networks?: string[];
   /** First slide as a JPEG/PNG data URL, so the model sees the visual */
   @IsOptional() @IsString() @Matches(/^data:image\/(png|jpeg|webp);base64,/) @MaxLength(4_000_000) image?: string;
+}
+export class SocialContentDto {
+  @IsIn(["hooks", "body", "cta", "caption", "slides", "improve", "check"]) action: "hooks" | "body" | "cta" | "caption" | "slides" | "improve" | "check";
+  @IsString() @MinLength(1) @MaxLength(120) brand: string;
+  @IsOptional() @IsString() @MaxLength(2000) voice?: string;
+  @IsOptional() @IsString() @MaxLength(1000) dos?: string;
+  @IsOptional() @IsString() @MaxLength(1000) donts?: string;
+  @IsOptional() @IsString() @MaxLength(40) lang?: string;
+  @IsOptional() @IsString() @MaxLength(300) audience?: string;
+  @IsOptional() @IsString() @MaxLength(200) cta?: string;
+  @IsOptional() @IsString() @MaxLength(400) hashtags?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(7) @IsIn(["ig", "li", "x", "fb", "tt", "tg", "yt"], { each: true }) networks?: string[];
+  /** The post's brief: idea, objective, audience, message, format (single | carousel) */
+  @IsOptional() @IsObject() brief?: { idea?: string; objective?: string; audience?: string; message?: string; format?: string };
+  /** The copy written so far */
+  @IsOptional() @IsObject() copy?: { hook?: string; body?: string; cta?: string; caption?: string };
+  @IsOptional() @IsArray() @ArrayMaxSize(30) slides?: { type?: string; title?: string; body?: string }[];
+  @IsOptional() @IsIn(["hook", "body", "cta", "caption"]) field?: "hook" | "body" | "cta" | "caption";
+  @IsOptional() @IsString() @MaxLength(2200) text?: string;
+  @IsOptional() @IsIn(["improve", "shorter", "punchier", "voice"]) style?: "improve" | "shorter" | "punchier" | "voice";
 }
 export class CoverImageDto {
   @IsString() @MinLength(20) @MaxLength(3000) prompt: string;

@@ -267,3 +267,69 @@ describe("persist: design revisions", () => {
     expect(sent[1].rev).toBe(2);
   });
 });
+
+describe("persist: contents", () => {
+  let api: ReturnType<typeof fakeApi>;
+  const patches = () => api.fetch.mock.calls.filter(([, i]) => i?.method === "PATCH").map(([, i]) => JSON.parse(String(i!.body)));
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    api = fakeApi();
+    vi.stubGlobal("fetch", api.fetch);
+    browser();
+    api.seed({ id: "d1", name: "Key events" });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("a changed content sends only that item, with no brand upsert; a removed one is deleted; a reorder sends contentOrder", async () => {
+    const p = await page();
+    p.state.data.b.contents = [{ id: "c1", title: "One", status: "Idea" }, { id: "c2", title: "Two", status: "Idea" }];
+    await p.persist.flush();
+    p.state.data.b.contents[0].title = "One!";
+    await p.persist.flush();
+    const second = patches().at(-1);
+    expect(second.contents).toEqual([{ brandId: "b", item: { id: "c1", title: "One!", status: "Idea" } }]);
+    expect(second.brands).toBeUndefined();
+    expect(second.contentOrder).toBeUndefined();
+
+    p.state.data.b.contents.reverse();
+    await p.persist.flush();
+    expect(patches().at(-1).contentOrder).toEqual({ b: ["c2", "c1"] });
+
+    p.state.data.b.contents = p.state.data.b.contents.filter((c: any) => c.id !== "c2");
+    await p.persist.flush();
+    const del = patches().at(-1);
+    expect(del.deleted.contents).toEqual([{ brandId: "b", id: "c2" }]);
+    expect(del.brands).toBeUndefined();
+  });
+
+  it.each([["the refetch fails", "fail"], ["the refetch doesn't return it", "missing"]])("a refused content: when %s, it is re-sent with the next save and not handed to the engine", async (_t, how) => {
+    let refuse = false;
+    const real = api.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+      if ((init.method || "GET") === "GET" && refuse) {
+        if (how === "fail") throw new Error("offline");
+        return real(url, init);
+      }
+      const r = await real(url, init);
+      if (init.method !== "PATCH" || !refuse) return r;
+      const out = await r.json();
+      return { ok: true, status: 200, json: async () => ({ ...out, refused: [{ brandId: "b", id: "c1" }] }) } as any;
+    }));
+    const p = await page();
+    const got: any[] = [];
+    p.persist.onRefused((list) => got.push(list));
+    p.state.data.b.contents = [{ id: "c1", title: "One", status: "Approved" }, { id: "c2", title: "Two", status: "Idea" }];
+    refuse = true;
+    await p.persist.flush();
+    refuse = false;
+    expect(got).toEqual([]);
+    const calls = () => (globalThis.fetch as any).mock.calls.filter(([, i]: any) => i?.method === "PATCH").map(([, i]: any) => JSON.parse(String(i.body)));
+    p.state.data.b.contents[1].title = "Two!";
+    await p.persist.flush();
+    expect(calls().at(-1).contents.map((u: any) => u.item.id).sort()).toEqual(["c1", "c2"]);
+  });
+});
+

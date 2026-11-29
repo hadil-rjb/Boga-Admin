@@ -8,7 +8,7 @@ import { publicApiBase } from "../common/public-url";
 import { CoverImageService } from "./cover-image.service";
 import { UsageService } from "./usage.service";
 import { validTz } from "../framer/time";
-import { AgentStepDto, CoverImageDto, CoverPromptDto, FixArticleDto, GenerateArticleDto, ReviewArticleDto, GenerateIdeasDto, MusicDto, SocialCaptionDto, UpdateAiSettingsDto, VoiceScriptDto, VoiceoverDto } from "./dto/ai.dto";
+import { AgentStepDto, CoverImageDto, CoverPromptDto, FixArticleDto, GenerateArticleDto, ReviewArticleDto, GenerateIdeasDto, MusicDto, SocialCaptionDto, SocialContentDto, UpdateAiSettingsDto, VoiceScriptDto, VoiceoverDto } from "./dto/ai.dto";
 
 const actor = (r: any) => ({ id: r.user.sub as string, name: r.user.name as string });
 
@@ -30,6 +30,7 @@ export class AiController {
   @Roles("admin", "editor") @Post("review-article") @HttpCode(200) reviewArticle(@Req() r: any, @Body() d: ReviewArticleDto) { return this.s.reviewArticle(d, actor(r)); }
   @Roles("admin", "editor") @Post("cover-prompt") cover(@Req() r: any, @Body() d: CoverPromptDto) { return this.s.coverPrompt(d, actor(r)); }
   @Roles("admin", "editor") @Post("social-caption") caption(@Req() r: any, @Body() d: SocialCaptionDto) { return this.s.socialCaption(d, actor(r)); }
+  @Roles("admin", "editor") @Post("social-content") @HttpCode(200) content(@Req() r: any, @Body() d: SocialContentDto) { return this.s.socialContent(d, actor(r)); }
   /** Video editor: the voices on offer, a script written from the scenes, a voice-over and music made with AI */
   @Roles("admin", "editor") @Get("audio/options") async audioOptions() {
     // the voice: Kokoro and Piper on this server, free and offline (backend/tts/setup.sh); music: Hugging Face, optional

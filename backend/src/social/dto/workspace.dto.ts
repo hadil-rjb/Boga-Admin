@@ -40,6 +40,7 @@ export class Deleted {
   @IsOptional() @IsArray() @IsString({ each: true }) brands?: string[];
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => ItemRef) designs?: ItemRef[];
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => ItemRef) posts?: ItemRef[];
+  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => ItemRef) contents?: ItemRef[];
 }
 
 /** Incremental sync sent by the studio: only what changed since its last sync. */
@@ -50,9 +51,12 @@ export class WorkspaceDeltaDto {
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => BrandUpsert) brands?: BrandUpsert[];
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => ItemUpsert) designs?: ItemUpsert[];
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => ItemUpsert) posts?: ItemUpsert[];
+  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => ItemUpsert) contents?: ItemUpsert[];
   /** brandId -> design ids in library order */
   @IsOptional() @IsObject() designOrder?: Record<string, string[]>;
   /** brandId -> post ids in planner order */
   @IsOptional() @IsObject() postOrder?: Record<string, string[]>;
+  /** brandId -> content ids in list order */
+  @IsOptional() @IsObject() contentOrder?: Record<string, string[]>;
   @IsOptional() @ValidateNested() @Type(() => Deleted) deleted?: Deleted;
 }
