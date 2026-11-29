@@ -4312,6 +4312,28 @@ textarea.ds-sum{min-height:84px;max-width:none}
 .ct-cal .cal-post .cp-th{color:var(--sc);background:color-mix(in srgb,var(--sc) 10%,var(--surface))}
 .ct-cal .cal-post .ct-badge{align-self:flex-start;font-size:10.5px;padding:0 6px;margin-top:2px}
 .ct-cal .day.past>*:not(.dh):not(.mcd-h){opacity:.6}.ct-cal .mcd.past .mcd-h b{opacity:.6}
+/* Seasonal: occasion labels on calendar days (content-ui.js occTags) and the Seasonal posts dialog */
+.ct-occ{display:flex;align-items:center;gap:4px;max-width:100%;min-width:0;padding:1px 6px;border-radius:6px;font-size:11.5px;line-height:18px;color:#b45309;background:color-mix(in srgb,#f59e0b 12%,transparent);text-align:left}
+.ct-occ span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}.ct-occ svg{flex:none}
+[data-theme="dark"] .ct-occ{color:#fbbf24}
+button.ct-occ{cursor:pointer}button.ct-occ:hover{background:color-mix(in srgb,#f59e0b 22%,transparent)}button.ct-occ:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.ct-occ.done{color:var(--text-3);background:var(--pill)}
+.day.past .ct-occ{opacity:.6}
+.ct-seas{height:38px;gap:6px}
+@media (max-width:760px){.ct-seas span{display:none}.ct-seas{width:38px;padding:0;justify-content:center}}
+.ct-sz-top{display:flex;flex-wrap:wrap;gap:16px 24px}.ct-sz-top .lab{display:flex;flex-direction:column;gap:8px}
+.ct-sz-top .seg button{white-space:nowrap;padding:0 14px}
+.ct-sz-bar{display:flex;align-items:center;gap:4px;margin-bottom:-8px}
+.ct-sz-list{display:flex;flex-direction:column;max-height:min(46vh,420px);overflow:auto;border:1px solid var(--border);border-radius:12px;padding:4px}
+.ct-sz-mo{padding:10px 10px 4px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.ct-sz-row{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:10px;cursor:pointer}
+.ct-sz-row:hover{background:var(--pill)}.ct-sz-row.done{cursor:default;opacity:.6}
+.ct-sz-row input,.ct-sz-ai input{width:16px;height:16px;flex:none;accent-color:var(--accent)}
+.ct-sz-row .grow,.ct-sz-ai .grow{display:flex;flex-direction:column;min-width:0}
+.ct-sz-d{display:flex;flex-direction:column;align-items:center;width:34px;flex:none;line-height:1.1}.ct-sz-d b{font-size:16px;font-weight:600;color:var(--text-1)}.ct-sz-d small{font-size:11px;color:var(--text-3)}
+.ct-sz-empty{padding:18px 12px;text-align:center}
+@media (max-width:640px){.ct-sz-hint{display:none}}
+.ct-sz-ai{display:flex;align-items:flex-start;gap:10px;cursor:pointer}.ct-sz-ai input{margin-top:2px}
 /* past days take no new content: hatched like the Planner's past cells, no hover affordance */
 .ct-cal .day.past{background-image:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--text-3) 7%,transparent) 6px 7px);cursor:default}
 .ct-cal .mcd[data-act]{cursor:pointer}

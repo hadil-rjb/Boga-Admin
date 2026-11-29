@@ -5,10 +5,11 @@
    ============================================================ */
 import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError } from './content-ai.js';
 import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './content-fill.js';
+import { OCCASION_GROUPS, occasionsIn, brandGroups, hasOccasion, seasonalContent } from './occasions.js';
 import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
 
 export function installContent(ctx) {
-  const { S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages } = ctx;
+  const { S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, save: saveAll, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages } = ctx;
   // the tracked page globals (runtime.js): destroy() removes these listeners and timers when the studio unmounts
   const { document, addEventListener, setTimeout, clearTimeout } = ctx.scope;
   /** Saves one content; with the content modal open, the calendar behind it shows the change too */
@@ -60,27 +61,37 @@ export function installContent(ctx) {
   const past = (k) => !!k && k < iso(new Date());
   const pastMsg = 'That day has passed. Plan it for today or later.';
   const addBtn = (k) => (canPlan() && !past(k) ? `<button class="add7" data-act="ctNew" data-date="${k}" title="New content on ${dlabel(k)}" aria-label="New content on ${dlabel(k)}">${ic('plus', 14)}</button>` : '');
+  /** Occasions on the visible days (the brand's groups), by date */
+  const occMap = (from, to) => { const m = {}; occasionsIn(from, to, brandGroups(brand())).forEach((o) => { (m[o.date] = m[o.date] || []).push(o); }); return m; };
+  /** A day's occasion labels: on a day still to come, a click plans a seasonal post for it (once) */
+  const occTags = (L, k) => (L || []).filter((o) => !list().some((c) => c.occasion === o.id && c.date === k)).map((o) => { // its post on that day says it already
+    const done = hasOccasion(list(), o), tip = `${o.name}${o.lunar ? ' (the date may move by a day)' : ''}`;
+    return canPlan() && !past(k) && !done
+      ? `<button type="button" class="ct-occ" data-act="ctOcc" data-oid="${esc(o.id)}" title="${esc(tip)}: plan a seasonal post" aria-label="Plan a post for ${esc(o.name)}">${ic('star', 11)}<span>${esc(o.name)}</span></button>`
+      : `<span class="ct-occ ${done ? 'done' : ''}" title="${esc(tip)}${done ? ': planned' : ''}">${ic(done ? 'check' : 'star', 11)}<span>${esc(o.name)}</span></span>`;
+  }).join('');
   const nOf = (n) => `${n} piece${n === 1 ? '' : 's'}`;
   const calBar = (title, n, unit) => `<div class="cal-bar"><div class="cal-gut"><button data-act="ctNav" data-n="-1" title="Previous ${unit}" aria-label="Previous ${unit}">${ic('chevL', 16)}</button><button data-act="ctNav" data-n="1" title="Next ${unit}" aria-label="Next ${unit}">${ic('chevR', 16)}</button></div><b aria-live="polite">${title}</b><span>${nOf(n)}</span></div>`;
 
   function monthView() {
     const f = new Date(C.mo.getFullYear(), C.mo.getMonth(), 1), s = monday(f), today = iso(new Date()), all = shown();
     let cells = [...Array(42)].map((_, i) => addD(s, i)); if (cells[35].getMonth() !== f.getMonth()) cells = cells.slice(0, 35);
+    const occ = occMap(iso(cells[0]), iso(cells[cells.length - 1]));
     return `<div class="cal mcal">${calBar(fmt(f, { month: 'long', year: 'numeric' }), inMonth(all, iso(f).slice(0, 7)).length, 'month')}<div class="mc-head">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<span>${x}</span>`).join('')}</div><div class="mc-grid" style="--rows:${cells.length / 7}">${cells.map((d) => {
       const k = iso(d), cs = onDay(all, k), empty = !cs.length && canPlan() && !past(k);
-      return `<div class="day mcd ${d.getMonth() !== f.getMonth() ? 'other' : ''} ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}"${empty ? ` data-act="ctNew" data-date="${k}" role="button" tabindex="0" aria-label="New content on ${dlabel(k)}"` : ''}><div class="mcd-h"><b>${d.getDate()}</b>${cs.length ? `<small>${cs.length}</small>` : ''}${addBtn(k)}</div>${cs.slice(0, cs.length > 3 ? 2 : 3).map(tile).join('')}${cs.length > 3 ? `<button class="more7" data-act="ctDay" data-date="${k}">+${cs.length - 2} more</button>` : ''}</div>`;
+      return `<div class="day mcd ${d.getMonth() !== f.getMonth() ? 'other' : ''} ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}"${empty ? ` data-act="ctNew" data-date="${k}" role="button" tabindex="0" aria-label="New content on ${dlabel(k)}"` : ''}><div class="mcd-h"><b>${d.getDate()}</b>${cs.length ? `<small>${cs.length}</small>` : ''}${addBtn(k)}</div>${occTags(occ[k], k)}${cs.slice(0, cs.length > 3 ? 2 : 3).map(tile).join('')}${cs.length > 3 ? `<button class="more7" data-act="ctDay" data-date="${k}">+${cs.length - 2} more</button>` : ''}</div>`;
     }).join('')}</div></div>`;
   }
   function weekView() {
     if (!C.ws) C.ws = monday(new Date());
     const all = [...Array(7)].map((_, i) => addD(C.ws, i)), today = iso(new Date()), cs = shown();
     if (!C.focus || !all.some((d) => iso(d) === C.focus)) C.focus = all.some((d) => iso(d) === today) ? today : iso(all[0]);
-    const days = narrow() ? all.filter((d) => iso(d) === C.focus) : all;
+    const days = narrow() ? all.filter((d) => iso(d) === C.focus) : all, occ = occMap(iso(all[0]), iso(all[6]));
     const col = (d) => {
       const k = iso(d), L = onDay(cs, k);
       return `<div class="day ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}">
         <div class="dh"><b>${fmt(d, { weekday: 'short' })}</b><span>${d.getDate()}</span>${L.length ? `<em class="cn7">${L.length}</em>` : ''}${addBtn(k)}</div>
-        ${L.map(tile).join('')}${canPlan() && !past(k) ? `<button class="slot" data-act="ctNew" data-date="${k}" aria-label="New content on ${dlabel(k)}">${ic('plus', 16)}</button>` : ''}</div>`;
+        ${occTags(occ[k], k)}${L.map(tile).join('')}${canPlan() && !past(k) ? `<button class="slot" data-act="ctNew" data-date="${k}" aria-label="New content on ${dlabel(k)}">${ic('plus', 16)}</button>` : ''}</div>`;
     };
     const strip = narrow() ? `<div class="cal-strip" role="tablist">${all.map((d) => { const k = iso(d), n = onDay(cs, k).length; return `<button role="tab" aria-selected="${k === C.focus}" class="${k === C.focus ? 'on' : ''} ${k === today ? 'today' : ''}" data-act="ctFocus" data-date="${k}"><small>${fmt(d, { weekday: 'short' })}</small><b>${d.getDate()}</b>${n ? '<i></i>' : ''}</button>`; }).join('')}</div>` : '';
     const title = all[0].getMonth() === all[6].getMonth() ? fmt(all[0], { month: 'long', year: 'numeric' }) : `${fmt(all[0], { month: 'short' })} – ${fmt(all[6], { month: 'short', year: 'numeric' })}`;
@@ -120,7 +131,7 @@ export function installContent(ctx) {
     return `<div class="ptool ct-tool">
       <div class="ptool-l"><button class="btn secondary ptoday" data-act="ctNav" data-n="0">Today</button><div class="pviews" role="tablist">${views.map(([k, l]) => `<button role="tab" aria-selected="${C.view === k}" class="${C.view === k ? 'on' : ''}" data-act="ctView" data-v="${k}">${l}</button>`).join('')}</div></div>
       <div class="ptool-r"><label class="psearch">${ic('search', 18)}<input id="ctQ" type="search" placeholder="Search..." value="${esc(C.q)}" aria-label="Search content" autocomplete="off"></label>
-        ${filter}<button class="picon ${C.side ? 'on' : ''}" data-act="ctSide" aria-pressed="${C.side}" title="${C.side ? 'Hide' : 'Show'} the unplanned panel" aria-label="Unplanned panel">${ic('panelR', 18)}</button></div></div>
+        ${canPlan() ? `<button class="btn secondary ct-seas" data-act="ctSeasons" title="Plan greetings and seasonal posts">${ic('star', 16)}<span>Seasonal</span></button>` : ''}${filter}<button class="picon ${C.side ? 'on' : ''}" data-act="ctSide" aria-pressed="${C.side}" title="${C.side ? 'Hide' : 'Show'} the unplanned panel" aria-label="Unplanned panel">${ic('panelR', 18)}</button></div></div>
       <div class="pl7 ct-pl7 ${C.side ? '' : 'noside'}"><div class="widget pcal ct-cal ${C.view === 'week' ? 'ctweek' : C.view}" style="padding:${C.view === 'list' ? 10 : 0}px">${C.view === 'month' ? monthView() : C.view === 'list' ? listView() : weekView()}</div>${C.side ? side() : ''}</div>${(setTimeout(fitCal, 0), '')}`;
   }
   /** The calendar and the side panel run down to the bottom of the window (like the Planner) */
@@ -862,6 +873,107 @@ export function installContent(ctx) {
     }
     goto(c.id);
   };
+  /* ============================================================
+     Seasonal posts: occasions (occasions.js) shown on the calendar days, and a dialog that plans posts for the ones
+     to come: pick the groups (saved on the brand), the period and the occasions; each becomes planned content on its
+     day (once per occasion). With "Draft with AI", the hook and caption come from POST /ai/social-content and the post
+     starts in Writing; without (or if the AI fails), it is an Idea with the brief filled, ready for the AI rail.
+     ============================================================ */
+  const occById = (id) => { const at = String(id).split('@')[1]; return at ? occasionsIn(at, at, OCCASION_GROUPS.map(([k]) => k)).find((o) => o.id === id) : null; };
+  const seasonal = (o) => seasonalContent(newContent({ title: o.name, by: user.name, brand: brand() }), o);
+  ACT.ctOcc = (a) => {
+    if (!canPlan()) return toast('View only');
+    const o = occById(a.dataset.oid); if (!o) return;
+    if (past(o.date)) return toast(pastMsg);
+    if (hasOccasion(list(), o)) return toast('Already planned');
+    const c = seasonal(o); saveContent(c); openItem(c.id, a);
+  };
+  /** Drafts hook and caption for a seasonal post; throws when the AI can't answer */
+  async function draftSeasonal(c) {
+    const h = cleanSuggestions(await api('/ai/social-content', { method: 'POST', body: aiRequest('hooks', c, brand()) }));
+    if (h[0]) c.copy = { ...c.copy, hook: h[0] };
+    const cap = cleanSuggestions(await api('/ai/social-content', { method: 'POST', body: aiRequest('caption', c, brand()) }));
+    if (cap[0]) c.copy = { ...c.copy, caption: cap[0] };
+    if (h[0]) c.status = 'Writing';
+  }
+  ACT.ctSeasons = () => {
+    if (!canPlan()) return toast('View only');
+    const st = { months: 3, groups: brandGroups(brand()), off: new Set(), ai: true, busy: false };
+    const today = iso(new Date());
+    const until = () => { const d = new Date(); d.setMonth(d.getMonth() + st.months); return iso(d); };
+    const items = () => occasionsIn(today, until(), st.groups);
+    const free = () => items().filter((o) => !hasOccasion(list(), o));
+    const picked = () => free().filter((o) => !st.off.has(o.id));
+    const gName = (g) => (OCCASION_GROUPS.find(([k]) => k === g) || [, g])[1];
+    function listHTML() {
+      const L = items();
+      if (!st.groups.length) return '<p class="sm-t muted ct-sz-empty">Pick at least one group of occasions.</p>';
+      if (!L.length) return '<p class="sm-t muted ct-sz-empty">No occasions in this period. Try a longer period or another group.</p>';
+      let last = '', out = '';
+      L.forEach((o) => {
+        const mo = fmt(dparse(o.date), { month: 'long', year: 'numeric' });
+        if (mo !== last) { last = mo; out += `<div class="ct-sz-mo xs-t muted">${esc(mo)}</div>`; }
+        const done = hasOccasion(list(), o), on = !done && !st.off.has(o.id);
+        out += `<label class="ct-sz-row ${done ? 'done' : ''}"><input type="checkbox" data-sz-o="${esc(o.id)}" ${on ? 'checked' : ''} ${done ? 'disabled' : ''}>
+          <span class="ct-sz-d"><b>${fmt(dparse(o.date), { day: 'numeric' })}</b><small>${fmt(dparse(o.date), { weekday: 'short' })}</small></span>
+          <span class="grow"><span class="sm-t">${esc(o.name)}</span><small class="xs-t muted">${esc(gName(o.group))}${o.lunar ? ' · the date may move by a day' : ''}${done ? ' · already planned' : ''}</small></span></label>`;
+      });
+      return out;
+    }
+    const n = () => picked().length;
+    const goLabel = () => (n() ? `Plan ${n()} post${n() > 1 ? 's' : ''}` : 'Plan posts');
+    const body = () => `<div class="ct-sz-top">
+        <div class="lab"><span>Occasions</span><div class="chips" role="group" aria-label="Occasion groups">${OCCASION_GROUPS.map(([k, l]) => `<button type="button" class="chip ${st.groups.includes(k) ? 'on' : ''}" data-sz-g="${k}" aria-pressed="${st.groups.includes(k)}">${esc(l)}</button>`).join('')}</div></div>
+        <div class="lab"><span>Period</span><div class="seg" role="group" aria-label="Period">${[[1, 'Next month'], [3, '3 months'], [6, '6 months']].map(([m, l]) => `<button type="button" class="${st.months === m ? 'on' : ''}" data-sz-m="${m}" aria-pressed="${st.months === m}">${l}</button>`).join('')}</div></div></div>
+      <div class="ct-sz-bar xs-t muted"><span class="grow" aria-live="polite">${free().length ? `${n()} of ${free().length} selected` : ''}</span>${free().length ? `<button type="button" class="btn ghost sm" data-sz-all="1">Select all</button><button type="button" class="btn ghost sm" data-sz-all="0">Clear</button>` : ''}</div>
+      <div class="ct-sz-list">${listHTML()}</div>
+      <label class="ct-sz-ai"><input type="checkbox" data-sz-ai ${st.ai ? 'checked' : ''}><span class="grow"><span class="sm-t">Draft the hook and caption with AI</span><small class="xs-t muted">In ${esc((brand() || {}).lang || 'English')}, in your brand voice. You review each post before it goes to Studio.</small></span></label>`;
+    modal(`<div class="mh"><h2>Seasonal posts</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
+      <div class="mb ct-sz" data-sz>${body()}</div>
+      <div class="mf"><span class="xs-t muted grow ct-sz-hint">Each post lands on its day in the calendar.</span><button class="btn secondary" data-close>Cancel</button><button class="btn primary" data-sz-go ${n() ? '' : 'disabled'}>${goLabel()}</button></div>`, {
+      wide: true,
+      onMount: (bg, close) => {
+        const box = bg.querySelector('[data-sz]'), go = bg.querySelector('[data-sz-go]');
+        const sync = () => { go.disabled = st.busy || !n(); if (!st.busy) go.textContent = goLabel(); const b = box.querySelector('.ct-sz-bar span'); if (b) b.textContent = free().length ? `${n()} of ${free().length} selected` : ''; };
+        const redraw = () => { const y = box.querySelector('.ct-sz-list') ? box.querySelector('.ct-sz-list').scrollTop : 0; box.innerHTML = body(); const l = box.querySelector('.ct-sz-list'); if (l) l.scrollTop = y; sync(); };
+        box.addEventListener('click', (e) => {
+          if (st.busy) return;
+          const g = e.target.closest('[data-sz-g]'), m = e.target.closest('[data-sz-m]'), all = e.target.closest('[data-sz-all]');
+          if (g) {
+            const k = g.dataset.szG; st.groups = st.groups.includes(k) ? st.groups.filter((x) => x !== k) : OCCASION_GROUPS.map(([x]) => x).filter((x) => x === k || st.groups.includes(x));
+            const b = brand(); if (b) { b.seasons = st.groups.slice(); saveAll(); rerenderSoon(); }
+            return redraw();
+          }
+          if (m) { st.months = +m.dataset.szM; return redraw(); }
+          if (all) { if (all.dataset.szAll === '1') st.off.clear(); else free().forEach((o) => st.off.add(o.id)); return redraw(); }
+        });
+        box.addEventListener('change', (e) => {
+          const t = e.target;
+          if (t.dataset.szO) { t.checked ? st.off.delete(t.dataset.szO) : st.off.add(t.dataset.szO); sync(); }
+          if ('szAi' in t.dataset) st.ai = t.checked;
+        });
+        go.addEventListener('click', async () => {
+          const todo = picked(); if (st.busy || !todo.length) return;
+          st.busy = true; go.disabled = true; box.querySelectorAll('input,button').forEach((x) => { x.disabled = true; });
+          let ai = st.ai, aiFail = '', made = 0;
+          for (const o of todo) {
+            if (!bg.isConnected) break; // closed: what was made stays
+            if (hasOccasion(list(), o)) continue;
+            const c = seasonal(o);
+            if (ai) {
+              go.innerHTML = `<i class="spin"></i>Drafting ${made + 1} of ${todo.length}…`;
+              try { await draftSeasonal(c); } catch (err) { ai = false; aiFail = aiError(err); }
+            }
+            saveRaw(c); made++;
+          }
+          close(); rerender();
+          toast(`${made} seasonal post${made === 1 ? '' : 's'} planned${aiFail ? `. AI drafting stopped: ${aiFail}` : ''}`);
+        });
+      },
+    });
+  };
+  let rsT = 0; const rerenderSoon = () => { clearTimeout(rsT); rsT = setTimeout(rerender, 0); };
+
   /* ---------- calendar actions ---------- */
   ACT.ctNav = (a) => {
     const n = +a.dataset.n;
