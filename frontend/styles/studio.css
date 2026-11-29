@@ -4323,6 +4323,8 @@ button.ct-occ{cursor:pointer}button.ct-occ:hover{background:color-mix(in srgb,#f
 @media (max-width:760px){.ct-seas span{display:none}.ct-seas{width:38px;padding:0;justify-content:center}}
 .ct-sz-top{display:flex;flex-wrap:wrap;gap:16px 24px}.ct-sz-top .lab{display:flex;flex-direction:column;gap:8px}
 .ct-sz-top .seg button{white-space:nowrap;padding:0 14px}
+.ct-sz-sug{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:-4px}
+.ct-sz-use{font:inherit;font-weight:600;color:var(--accent);text-decoration:underline;text-underline-offset:2px}.ct-sz-use:hover{color:var(--text-1)}
 .ct-sz-bar{display:flex;align-items:center;gap:4px;margin-bottom:-8px}
 .ct-sz-list{display:flex;flex-direction:column;max-height:min(46vh,420px);overflow:auto;border:1px solid var(--border);border-radius:12px;padding:4px}
 .ct-sz-mo{padding:10px 10px 4px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
@@ -4334,6 +4336,20 @@ button.ct-occ{cursor:pointer}button.ct-occ:hover{background:color-mix(in srgb,#f
 .ct-sz-empty{padding:18px 12px;text-align:center}
 @media (max-width:640px){.ct-sz-hint{display:none}}
 .ct-sz-ai{display:flex;align-items:flex-start;gap:10px;cursor:pointer}.ct-sz-ai input{margin-top:2px}
+/* Content calendar chips: flat (no shadow, no lift), tinted by status with a slim status bar; titles wrap to two lines
+   in the month grid instead of a browser tooltip; badges never spill out of the chip */
+.ct-cal .cal-post,.ct-cal .cal-post:hover{box-shadow:none;transform:none}
+.ct-cal .cal-post{transition:background .12s,border-color .12s}
+.ct-cal .cal-post:hover{background:color-mix(in srgb,var(--sc) 15%,var(--surface));border-color:color-mix(in srgb,var(--sc) 45%,var(--border))}
+.ct-cal .cal-post:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.ct-cal .cal-post::before{top:6px;bottom:6px;border-radius:0 3px 3px 0}
+.ct-cal .cal-post .cp-th{box-shadow:none;border:0}
+.ct-cal.month .cal-post .cp-b .cp-t{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:2;line-height:1.25;white-space:normal;word-break:break-word}
+.ct-cal .cal-post .cp-b .cp-t{color:var(--text-1);font-weight:500}
+.ct-cal .cal-post .cp-b b{display:flex;align-items:center;gap:3px;font-weight:500;color:var(--text-2)}
+.ct-cal .cal-post .cp-b b .ic{color:#d97706;flex:none}
+.ct-cal .cal-post .ct-badge{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ct-cal .mcd.today{background:color-mix(in srgb,var(--accent) 3%,var(--surface))}
 /* past days take no new content: hatched like the Planner's past cells, no hover affordance */
 .ct-cal .day.past{background-image:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--text-3) 7%,transparent) 6px 7px);cursor:default}
 .ct-cal .mcd[data-act]{cursor:pointer}

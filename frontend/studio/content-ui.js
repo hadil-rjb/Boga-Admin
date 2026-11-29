@@ -5,7 +5,7 @@
    ============================================================ */
 import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError } from './content-ai.js';
 import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './content-fill.js';
-import { OCCASION_GROUPS, occasionsIn, brandGroups, hasOccasion, seasonalContent } from './occasions.js';
+import { OCCASION_GROUPS, occasionsIn, brandGroups, suggestGroups, isFintech, hasOccasion, seasonalContent } from './occasions.js';
 import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
 
 export function installContent(ctx) {
@@ -55,14 +55,14 @@ export function installContent(ctx) {
   const badges = (c) => (c.status === 'Writing' && c.review && c.review.note ? '<span class="ct-badge warn">Changes requested</span>' : '') + (designGone(c, S.designs) ? '<span class="ct-badge off">Design deleted</span>' : '');
   const drag = (c) => (canPlan() ? `draggable="true" data-ctdrag="${esc(c.id)}"` : '');
   /** A content card on the month grid or in a week day: format icon, title, format and networks, tinted by status */
-  const tile = (c) => `<div class="cal-post ct-cp" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}" style="--sc:${stColor(c.status)}" aria-label="${esc(c.title || 'Untitled content')}, ${esc(label(c.status))}" title="${esc(c.title || 'Untitled content')} · ${esc(label(c.status))}">
-    <span class="cp-th">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 16)}</span><span class="cp-b"><span class="cp-t">${esc(c.title || 'Untitled content')}</span><b>${esc(fmtOf(c))}</b>${badges(c)}</span><span class="cp-f">${nets(c).map((k) => `<span title="${esc(PLATFORMS[k].n)}">${ic('net_' + k, 15)}</span>`).join('')}</span></div>`;
+  const tile = (c) => `<div class="cal-post ct-cp" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}" style="--sc:${stColor(c.status)}" aria-label="${esc(c.title || 'Untitled content')}, ${esc(label(c.status))}${c.occasion ? ', seasonal' : ''}">
+    <span class="cp-th">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 16)}</span><span class="cp-b"><span class="cp-t">${esc(c.title || 'Untitled content')}</span><b>${c.occasion ? `${ic('star', 10)} ` : ''}${esc(fmtOf(c))}</b>${badges(c)}</span><span class="cp-f">${nets(c).map((k) => `<span title="${esc(PLATFORMS[k].n)}">${ic('net_' + k, 15)}</span>`).join('')}</span></div>`;
   /** a day before today: content can't be planned there (no +, no click to add, no drop) */
   const past = (k) => !!k && k < iso(new Date());
   const pastMsg = 'That day has passed. Plan it for today or later.';
   const addBtn = (k) => (canPlan() && !past(k) ? `<button class="add7" data-act="ctNew" data-date="${k}" title="New content on ${dlabel(k)}" aria-label="New content on ${dlabel(k)}">${ic('plus', 14)}</button>` : '');
   /** Occasions on the visible days (the brand's groups), by date */
-  const occMap = (from, to) => { const m = {}; occasionsIn(from, to, brandGroups(brand())).forEach((o) => { (m[o.date] = m[o.date] || []).push(o); }); return m; };
+  const occMap = (from, to) => { const m = {}; occasionsIn(from, to, brandGroups(brand()), { fintech: isFintech(brand()) }).forEach((o) => { (m[o.date] = m[o.date] || []).push(o); }); return m; };
   /** A day's occasion labels: on a day still to come, a click plans a seasonal post for it (once) */
   const occTags = (L, k) => (L || []).filter((o) => !list().some((c) => c.occasion === o.id && c.date === k)).map((o) => { // its post on that day says it already
     const done = hasOccasion(list(), o), tip = `${o.name}${o.lunar ? ' (the date may move by a day)' : ''}`;
@@ -79,7 +79,7 @@ export function installContent(ctx) {
     const occ = occMap(iso(cells[0]), iso(cells[cells.length - 1]));
     return `<div class="cal mcal">${calBar(fmt(f, { month: 'long', year: 'numeric' }), inMonth(all, iso(f).slice(0, 7)).length, 'month')}<div class="mc-head">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<span>${x}</span>`).join('')}</div><div class="mc-grid" style="--rows:${cells.length / 7}">${cells.map((d) => {
       const k = iso(d), cs = onDay(all, k), empty = !cs.length && canPlan() && !past(k);
-      return `<div class="day mcd ${d.getMonth() !== f.getMonth() ? 'other' : ''} ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}"${empty ? ` data-act="ctNew" data-date="${k}" role="button" tabindex="0" aria-label="New content on ${dlabel(k)}"` : ''}><div class="mcd-h"><b>${d.getDate()}</b>${cs.length ? `<small>${cs.length}</small>` : ''}${addBtn(k)}</div>${occTags(occ[k], k)}${cs.slice(0, cs.length > 3 ? 2 : 3).map(tile).join('')}${cs.length > 3 ? `<button class="more7" data-act="ctDay" data-date="${k}">+${cs.length - 2} more</button>` : ''}</div>`;
+      return `<div class="day mcd ${d.getMonth() !== f.getMonth() ? 'other' : ''} ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}"${empty ? ` data-act="ctNew" data-date="${k}" role="button" tabindex="0" aria-label="New content on ${dlabel(k)}"` : ''}><div class="mcd-h"><b>${d.getDate()}</b>${cs.length > 3 ? `<small>${cs.length}</small>` : ''}${addBtn(k)}</div>${occTags(occ[k], k)}${cs.slice(0, cs.length > 3 ? 2 : 3).map(tile).join('')}${cs.length > 3 ? `<button class="more7" data-act="ctDay" data-date="${k}">+${cs.length - 2} more</button>` : ''}</div>`;
     }).join('')}</div></div>`;
   }
   function weekView() {
@@ -879,8 +879,8 @@ export function installContent(ctx) {
      day (once per occasion). With "Draft with AI", the hook and caption come from POST /ai/social-content and the post
      starts in Writing; without (or if the AI fails), it is an Idea with the brief filled, ready for the AI rail.
      ============================================================ */
-  const occById = (id) => { const at = String(id).split('@')[1]; return at ? occasionsIn(at, at, OCCASION_GROUPS.map(([k]) => k)).find((o) => o.id === id) : null; };
-  const seasonal = (o) => seasonalContent(newContent({ title: o.name, by: user.name, brand: brand() }), o);
+  const occById = (id) => { const at = String(id).split('@')[1]; return at ? occasionsIn(at, at, OCCASION_GROUPS.map(([k]) => k), { fintech: isFintech(brand()) }).find((o) => o.id === id) : null; };
+  const seasonal = (o) => seasonalContent(newContent({ title: o.name, by: user.name, brand: brand() }), o, brand());
   ACT.ctOcc = (a) => {
     if (!canPlan()) return toast('View only');
     const o = occById(a.dataset.oid); if (!o) return;
@@ -901,7 +901,7 @@ export function installContent(ctx) {
     const st = { months: 3, groups: brandGroups(brand()), off: new Set(), ai: true, busy: false };
     const today = iso(new Date());
     const until = () => { const d = new Date(); d.setMonth(d.getMonth() + st.months); return iso(d); };
-    const items = () => occasionsIn(today, until(), st.groups);
+    const items = () => occasionsIn(today, until(), st.groups, { fintech: isFintech(brand()) });
     const free = () => items().filter((o) => !hasOccasion(list(), o));
     const picked = () => free().filter((o) => !st.off.has(o.id));
     const gName = (g) => (OCCASION_GROUPS.find(([k]) => k === g) || [, g])[1];
@@ -916,14 +916,15 @@ export function installContent(ctx) {
         const done = hasOccasion(list(), o), on = !done && !st.off.has(o.id);
         out += `<label class="ct-sz-row ${done ? 'done' : ''}"><input type="checkbox" data-sz-o="${esc(o.id)}" ${on ? 'checked' : ''} ${done ? 'disabled' : ''}>
           <span class="ct-sz-d"><b>${fmt(dparse(o.date), { day: 'numeric' })}</b><small>${fmt(dparse(o.date), { weekday: 'short' })}</small></span>
-          <span class="grow"><span class="sm-t">${esc(o.name)}</span><small class="xs-t muted">${esc(gName(o.group))}${o.lunar ? ' · the date may move by a day' : ''}${done ? ' · already planned' : ''}</small></span></label>`;
+          <span class="grow"><span class="sm-t">${esc(o.name)}</span><small class="xs-t muted">${esc(gName(o.group))}${o.lunar ? ' · the date may move by a day' : ''}${done ? ' · already planned' : ` · ${esc(o.angle)}`}</small></span></label>`;
       });
       return out;
     }
     const n = () => picked().length;
     const goLabel = () => (n() ? `Plan ${n()} post${n() > 1 ? 's' : ''}` : 'Plan posts');
     const body = () => `<div class="ct-sz-top">
-        <div class="lab"><span>Occasions</span><div class="chips" role="group" aria-label="Occasion groups">${OCCASION_GROUPS.map(([k, l]) => `<button type="button" class="chip ${st.groups.includes(k) ? 'on' : ''}" data-sz-g="${k}" aria-pressed="${st.groups.includes(k)}">${esc(l)}</button>`).join('')}</div></div>
+        <div class="lab"><span>Occasions</span>${(() => { const sg = suggestGroups(brand()), same = sg.length === st.groups.length && sg.every((g) => st.groups.includes(g)), b = brand() || {};
+          return `<small class="xs-t muted ct-sz-sug">${same ? `Picked for ${esc(b.name || 'your brand')}${b.industry ? ` (${esc(b.industry)})` : ''}` : `Suggested for ${esc(b.name || 'your brand')}: ${sg.map(gName).map(esc).join(', ')}`}${same ? '' : ' <button type="button" class="ct-sz-use" data-sz-sug>Use</button>'}</small>`; })()}<div class="chips" role="group" aria-label="Occasion groups">${OCCASION_GROUPS.map(([k, l]) => `<button type="button" class="chip ${st.groups.includes(k) ? 'on' : ''}" data-sz-g="${k}" aria-pressed="${st.groups.includes(k)}">${esc(l)}</button>`).join('')}</div></div>
         <div class="lab"><span>Period</span><div class="seg" role="group" aria-label="Period">${[[1, 'Next month'], [3, '3 months'], [6, '6 months']].map(([m, l]) => `<button type="button" class="${st.months === m ? 'on' : ''}" data-sz-m="${m}" aria-pressed="${st.months === m}">${l}</button>`).join('')}</div></div></div>
       <div class="ct-sz-bar xs-t muted"><span class="grow" aria-live="polite">${free().length ? `${n()} of ${free().length} selected` : ''}</span>${free().length ? `<button type="button" class="btn ghost sm" data-sz-all="1">Select all</button><button type="button" class="btn ghost sm" data-sz-all="0">Clear</button>` : ''}</div>
       <div class="ct-sz-list">${listHTML()}</div>
@@ -944,6 +945,7 @@ export function installContent(ctx) {
             const b = brand(); if (b) { b.seasons = st.groups.slice(); saveAll(); rerenderSoon(); }
             return redraw();
           }
+          if (e.target.closest('[data-sz-sug]')) { st.groups = suggestGroups(brand()); const b = brand(); if (b) { b.seasons = st.groups.slice(); saveAll(); rerenderSoon(); } return redraw(); }
           if (m) { st.months = +m.dataset.szM; return redraw(); }
           if (all) { if (all.dataset.szAll === '1') st.off.clear(); else free().forEach((o) => st.off.add(o.id)); return redraw(); }
         });

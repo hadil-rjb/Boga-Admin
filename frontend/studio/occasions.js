@@ -1,13 +1,15 @@
 /* ============================================================
    Studio Occasions: the seasonal calendar behind "Seasonal posts" (content-ui.js), with no DOM.
    Occasions come in groups a brand turns on (brand.seasons): global days, Islamic days (lunar, so the dates are the
-   expected ones and may move by a day with the moon sighting), Tunisia, France, and design & tech days. occasionsIn()
-   lists them for a date range, seasonalContent() turns one into a planned piece of content (status Idea, brief filled,
-   c.occasion set so it is never generated twice). Pure, unit-tested (occasions.test.js).
+   expected ones and may move by a day with the moon sighting), Tunisia, France, fintech and design & tech days.
+   Without a saved choice, suggestGroups() picks them from the brand (industry, about, audience, language), and a
+   fintech brand gets money-minded angles on the general days. occasionsIn() lists them for a date range,
+   seasonalContent() turns one into a planned piece of content (status Idea, brief filled for the brand, c.occasion set
+   so it is never generated twice). Pure, unit-tested (occasions.test.js).
    ============================================================ */
 
 export const OCCASION_GROUPS = [
-  ['global', 'Global'], ['islamic', 'Islamic'], ['tn', 'Tunisia'], ['fr', 'France'], ['design', 'Design & tech'],
+  ['global', 'Global'], ['fintech', 'Fintech'], ['islamic', 'Islamic'], ['tn', 'Tunisia'], ['fr', 'France'], ['design', 'Design & tech'],
 ];
 export const DEFAULT_GROUPS = ['global', 'islamic', 'design'];
 
@@ -48,19 +50,33 @@ const LUNAR = {
  */
 const DEFS = [
   // Global
-  { key: 'new-year', g: 'global', n: 'New Year', on: '01-01', angle: 'Wish your audience a happy new year and share what you look forward to.' },
-  { key: 'valentine', g: 'global', n: "Valentine's Day", on: '02-14', angle: 'A light, warm post about what your audience loves (or what you love about them).' },
-  { key: 'womens-day', g: 'global', n: "International Women's Day", on: '03-08', angle: 'Celebrate women in your field or team, with respect and without clichés.' },
-  { key: 'earth-day', g: 'global', n: 'Earth Day', on: '04-22', angle: 'Something real you do, or tips, for a lighter footprint.' },
+  { key: 'new-year', g: 'global', n: 'New Year', on: '01-01', angle: 'Wish your audience a happy new year and share what you look forward to.', fin: 'New year, new money goals: one practical tip to start the year with clear finances.' },
+  { key: 'valentine', g: 'global', n: "Valentine's Day", on: '02-14', angle: 'A light, warm post about what your audience loves (or what you love about them).', fin: 'Love your money: a light post on a healthy relationship with money.' },
+  { key: 'womens-day', g: 'global', n: "International Women's Day", on: '03-08', angle: 'Celebrate women in your field or team, with respect and without clichés.', fin: 'Celebrate women in finance and fintech, and what financial inclusion means for women.' },
+  { key: 'earth-day', g: 'global', n: 'Earth Day', on: '04-22', angle: 'Something real you do, or tips, for a lighter footprint.', fin: 'Greener money: paperless, sustainable choices and what your product does to help.' },
   { key: 'labour-day', g: 'global', n: 'Labour Day', on: '05-01', angle: 'Thank the people who make the work happen.' },
   { key: 'halloween', g: 'global', n: 'Halloween', on: '10-31', angle: 'A playful post: the scariest thing in your field.' },
-  { key: 'black-friday', g: 'global', n: 'Black Friday', on: (y) => shift(nthWeekday(y, 11, 4, 4), 1), angle: 'An offer or a useful counterpoint to the shopping rush.' },
-  { key: 'christmas', g: 'global', n: 'Christmas', on: '12-25', angle: 'Seasonal greetings: warm wishes for the holidays.' },
-  { key: 'new-years-eve', g: 'global', n: "New Year's Eve", on: '12-31', angle: 'Look back at the year: a thank-you and a highlight or two.' },
+  { key: 'black-friday', g: 'global', n: 'Black Friday', on: (y) => shift(nthWeekday(y, 11, 4, 4), 1), angle: 'An offer or a useful counterpoint to the shopping rush.', fin: 'Shop smart: secure payments, spotting scams and avoiding impulse spending.' },
+  { key: 'christmas', g: 'global', n: 'Christmas', on: '12-25', angle: 'Seasonal greetings: warm wishes for the holidays.', fin: 'Seasonal greetings, with a nod to festive spending: budgets, gifts and secure payments.' },
+  { key: 'new-years-eve', g: 'global', n: "New Year's Eve", on: '12-31', angle: 'Look back at the year: a thank-you and a highlight or two.', fin: 'Thank your customers and community, with a highlight or two of the year.' },
+  // Fintech
+  { key: 'privacy-day', g: 'fintech', n: 'Data Privacy Day', on: '01-28', angle: 'How you protect customer data, and one privacy habit everyone should have.' },
+  { key: 'safer-internet', g: 'fintech', n: 'Safer Internet Day', on: (y) => nthWeekday(y, 2, 2, 2), angle: 'Staying safe online: phishing, passwords and secure payments.' },
+  { key: 'consumer-rights', g: 'fintech', n: 'World Consumer Rights Day', on: '03-15', angle: 'Fair, transparent finance: what customers should expect, and how you deliver it.' },
+  { key: 'money-week', g: 'fintech', n: 'Global Money Week', on: (y) => nthWeekday(y, 3, 1, 3), angle: 'Financial literacy for young people: one money lesson worth sharing.' },
+  { key: 'literacy-month', g: 'fintech', n: 'Financial Literacy Month', on: '04-01', angle: 'Kick off a month of simple, useful money tips.' },
+  { key: 'remittances-day', g: 'fintech', n: 'International Day of Family Remittances', on: '06-16', angle: 'Sending money home: the people behind remittances, and making it cheaper and safer.' },
+  { key: 'entrepreneurs-day', g: 'fintech', n: "World Entrepreneurs' Day", on: '08-21', angle: 'Celebrate founders: a lesson about money and building a business.' },
+  { key: 'cyber-month', g: 'fintech', n: 'Cybersecurity Awareness Month', on: '10-01', angle: 'Start the month with one security tip for accounts and payments.' },
+  { key: 'investor-week', g: 'fintech', n: 'World Investor Week', on: (y) => nthWeekday(y, 10, 1, 1), angle: 'Investor education: a clear, responsible tip (no promises of returns).' },
+  { key: 'savings-day', g: 'fintech', n: 'World Savings Day', on: '10-31', angle: 'Why saving matters, with one easy habit to start.' },
+  { key: 'fraud-week', g: 'fintech', n: 'International Fraud Awareness Week', on: (y) => nthWeekday(y, 11, 0, 3), angle: 'How to spot a scam, and what you do to protect customers.' },
+  { key: 'entrepreneurship-week', g: 'fintech', n: 'Global Entrepreneurship Week', on: (y) => nthWeekday(y, 11, 1, 3), angle: 'Support for founders and small businesses: tools, tips and stories.' },
+  { key: 'banks-day', g: 'fintech', n: 'International Day of Banks', on: '12-04', angle: 'How banking is changing, and your part in making finance simpler.' },
   // Islamic
-  { key: 'ramadan', g: 'islamic', n: 'Ramadan begins', on: (y) => LUNAR.ramadan[y] || null, lunar: true, angle: 'Ramadan Kareem: wish your audience a blessed month.' },
-  { key: 'eid-fitr', g: 'islamic', n: 'Eid al-Fitr', on: (y) => LUNAR['eid-fitr'][y] || null, lunar: true, angle: 'Eid Mubarak: warm wishes to end Ramadan.' },
-  { key: 'eid-adha', g: 'islamic', n: 'Eid al-Adha', on: (y) => LUNAR['eid-adha'][y] || null, lunar: true, angle: 'Eid al-Adha Mubarak: wishes of peace and togetherness.' },
+  { key: 'ramadan', g: 'islamic', n: 'Ramadan begins', on: (y) => LUNAR.ramadan[y] || null, lunar: true, angle: 'Ramadan Kareem: wish your audience a blessed month.', fin: 'Ramadan Kareem, with a gentle nod to mindful spending, zakat and giving.' },
+  { key: 'eid-fitr', g: 'islamic', n: 'Eid al-Fitr', on: (y) => LUNAR['eid-fitr'][y] || null, lunar: true, angle: 'Eid Mubarak: warm wishes to end Ramadan.', fin: 'Eid Mubarak: warm wishes, and tips for sending money and gifts to family safely.' },
+  { key: 'eid-adha', g: 'islamic', n: 'Eid al-Adha', on: (y) => LUNAR['eid-adha'][y] || null, lunar: true, angle: 'Eid al-Adha Mubarak: wishes of peace and togetherness.', fin: 'Eid al-Adha Mubarak: wishes of togetherness, and budgeting for the season.' },
   { key: 'hijri', g: 'islamic', n: 'Islamic New Year', on: (y) => LUNAR.hijri[y] || null, lunar: true, angle: 'Wish your audience a happy Hijri new year.' },
   { key: 'mawlid', g: 'islamic', n: 'Mawlid', on: (y) => LUNAR.mawlid[y] || null, lunar: true, angle: 'Greetings for the Prophet’s birthday (Mawlid an-Nabawi).' },
   // Tunisia
@@ -86,42 +102,62 @@ const DEFS = [
   { key: 'disability-day', g: 'design', n: 'International Day of Persons with Disabilities', on: '12-03', angle: 'Inclusive design: who is left out, and how to fix it.' },
 ];
 
+/* ---------- the brand: which groups to suggest, and whether it is a fintech brand ---------- */
+const textOf = (b) => [b && b.industry, b && b.about, b && b.tagline, b && b.audience, b && b.name].filter(Boolean).join(' ').toLowerCase();
+const FIN = /fin ?tech|financ|bank|payment|\bpay\b|money|wallet|invest|trading|forex|crypto|credit|loan|insur|lending|wealth|neobank/;
+const DESIGN = /\bux\b|\bui\b|design|product|software|\bsaas\b/;
+/** Whether the brand works in finance (industry, about, tagline, audience or name) */
+export const isFintech = (brand) => FIN.test(textOf(brand));
+/** The groups that fit the brand: Global, plus Fintech, Islamic, Tunisia, France, Design & tech when its text or language suggests them */
+export function suggestGroups(brand) {
+  const t = textOf(brand), lang = String((brand && brand.lang) || '').toLowerCase(), out = ['global'];
+  if (FIN.test(t)) out.push('fintech');
+  if (lang === 'arabic' || /tunis|maghreb|mena\b|arab|gulf|saudi|emirat|morocc|alger|egypt|muslim|islam|halal/.test(t)) out.push('islamic');
+  if (/tunis/.test(t)) out.push('tn');
+  if (lang === 'french' || /france|french|paris/.test(t)) out.push('fr');
+  if (DESIGN.test(t)) out.push('design');
+  return OCCASION_GROUPS.map(([k]) => k).filter((k) => out.includes(k));
+}
+
 const dateOf = (def, y) => (typeof def.on === 'function' ? def.on(y) : `${y}-${def.on}`);
 
 /**
  * The occasions between from and to ('YYYY-MM-DD', both included) for the given groups, by date:
  * { id: 'key@date', key, group, name, date, angle, lunar }
  */
-export function occasionsIn(from, to, groups = DEFAULT_GROUPS) {
+export function occasionsIn(from, to, groups = DEFAULT_GROUPS, { fintech = false } = {}) {
   const on = new Set(groups || []), out = [];
   if (!from || !to || from > to) return out;
   for (let y = Number(from.slice(0, 4)); y <= Number(to.slice(0, 4)); y++) {
     DEFS.forEach((d) => {
       if (!on.has(d.g)) return;
       const date = dateOf(d, y);
-      if (date && date >= from && date <= to) out.push({ id: `${d.key}@${date}`, key: d.key, group: d.g, name: d.n, date, angle: d.angle, lunar: !!d.lunar });
+      if (date && date >= from && date <= to) out.push({ id: `${d.key}@${date}`, key: d.key, group: d.g, name: d.n, date, angle: (fintech && d.fin) || d.angle, lunar: !!d.lunar });
     });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
 }
 
-/** The groups a brand shows: its saved list (known groups only), else the default */
+/** The groups a brand shows: its saved list (known groups only), else the ones that fit it */
 export function brandGroups(brand) {
   const s = brand && Array.isArray(brand.seasons) ? brand.seasons.filter((g) => OCCASION_GROUPS.some(([k]) => k === g)) : null;
-  return s || DEFAULT_GROUPS.slice();
+  return s || suggestGroups(brand);
 }
 
 /** Whether content was already made for this occasion (same occasion id) */
 export const hasOccasion = (contents, o) => (contents || []).some((c) => c && c.occasion === o.id);
 
-/** A planned content for the occasion, from a blank content (newContent): status Idea, brief filled, c.occasion set */
-export function seasonalContent(base, o) {
+/** A planned content for the occasion, from a blank content (newContent): status Idea, brief filled, c.occasion set.
+ *  The idea ties the occasion to the brand, so AI drafts speak about what the brand does, not generic wishes. */
+export function seasonalContent(base, o, brand) {
+  const b = brand || {}, who = String(b.name || '').trim(), field = String(b.industry || '').trim();
+  const idea = who ? `${o.name}: a seasonal post from ${who}${field ? ` (${field})` : ''} that links the occasion to what we do, not a generic greeting` : `${o.name}: seasonal post`;
   return {
     ...base,
     title: o.name,
     status: 'Idea',
     date: o.date,
     occasion: o.id,
-    brief: { ...base.brief, idea: `${o.name}: seasonal post`, objective: 'Engagement', message: o.angle },
+    brief: { ...base.brief, idea, objective: 'Engagement', message: o.angle },
   };
 }

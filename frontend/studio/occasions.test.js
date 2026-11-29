@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { occasionsIn, nthWeekday, easter, brandGroups, hasOccasion, seasonalContent, DEFAULT_GROUPS } from './occasions.js';
+import { occasionsIn, nthWeekday, easter, brandGroups, suggestGroups, isFintech, hasOccasion, seasonalContent } from './occasions.js';
 
 describe('date helpers', () => {
   it('finds the n-th and last weekday of a month', () => {
@@ -50,8 +50,9 @@ describe('occasionsIn', () => {
 });
 
 describe('brand groups and seasonal content', () => {
-  it('uses the brand list (known groups only), else the default', () => {
-    expect(brandGroups({})).toEqual(DEFAULT_GROUPS);
+  it('uses the brand list (known groups only), else the groups that fit the brand', () => {
+    expect(brandGroups({})).toEqual(['global']);
+    expect(brandGroups({ industry: 'Payments' })).toEqual(['global', 'fintech']);
     expect(brandGroups({ seasons: ['tn', 'nope'] })).toEqual(['tn']);
     expect(brandGroups({ seasons: [] })).toEqual([]);
   });
@@ -61,7 +62,22 @@ describe('brand groups and seasonal content', () => {
     const c = seasonalContent(base, o);
     expect(c).toMatchObject({ id: 'c1', title: 'Christmas', status: 'Idea', date: '2026-12-25', occasion: 'christmas@2026-12-25' });
     expect(c.brief).toMatchObject({ audience: 'Founders', pf: ['ig'], objective: 'Engagement', idea: 'Christmas: seasonal post' });
+    const b = seasonalContent(base, o, { name: 'Boğa', industry: 'Fintech' });
+    expect(b.brief.idea).toBe('Christmas: a seasonal post from Boğa (Fintech) that links the occasion to what we do, not a generic greeting');
     expect(hasOccasion([c], o)).toBe(true);
     expect(hasOccasion([{ occasion: 'x' }], o)).toBe(false);
+  });
+
+  it('suggests groups from the brand industry, text and language', () => {
+    expect(suggestGroups({ industry: 'Digital marketing · Fintech' })).toEqual(['global', 'fintech']);
+    expect(suggestGroups({ industry: 'Trading education · Forex', lang: 'Arabic' })).toEqual(['global', 'fintech', 'islamic']);
+    expect(suggestGroups({ about: 'A UX design studio in Tunis', lang: 'French' })).toEqual(['global', 'islamic', 'tn', 'fr', 'design']);
+    expect(isFintech({ audience: 'Neobank customers' })).toBe(true);
+    expect(isFintech({ industry: 'Bakery' })).toBe(false);
+  });
+  it('gives fintech brands money-minded angles and their own days', () => {
+    const plain = occasionsIn('2026-12-25', '2026-12-25', ['global'])[0], fin = occasionsIn('2026-12-25', '2026-12-25', ['global'], { fintech: true })[0];
+    expect(plain.angle).toMatch(/warm wishes/); expect(fin.angle).toMatch(/secure payments/);
+    expect(occasionsIn('2026-11-01', '2026-12-31', ['fintech']).map((o) => o.id)).toEqual(['fraud-week@2026-11-15', 'entrepreneurship-week@2026-11-16', 'banks-day@2026-12-04']);
   });
 });
