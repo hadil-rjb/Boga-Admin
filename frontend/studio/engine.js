@@ -733,7 +733,7 @@ function brandVars() {
 }
 function route() {
   brandVars();
-  const [, page = 'overview', arg] = location.hash.slice(1).split('/');
+  const [, page = 'overview', arg] = location.hash.slice(1).split('?')[0].split('/'); // ?… is page state (e.g. #/content?content=id)
   if (page === 'editor') { document.body.classList.add('in-editor'); $('#editor').hidden = false; return openEditor(arg); }
   document.body.classList.remove('in-editor'); $('#editor').hidden = true; $('#editor').innerHTML = '';
   const p = PAGES[page] || PAGES.overview; $('#side').classList.remove('open'); $('#scrim').hidden = true;
@@ -745,7 +745,13 @@ function route() {
   $('#view').innerHTML = `<div class="page">${p.view(arg)}</div>`; scrollTo(0, 0);
   sbUsageLoad();
 }
-addEventListener('hashchange', route);
+/* only the ?… part changed (same page): a page with query() handles it in place (e.g. the content modal) instead of a re-render */
+const hashBase = (u) => (String(u || '').split('#')[1] || '').split('?')[0];
+addEventListener('hashchange', (e) => {
+  const p = PAGES[hashBase(e.newURL).split('/')[1]];
+  if (e.oldURL && hashBase(e.oldURL) === hashBase(e.newURL) && p && p.query) return p.query();
+  route();
+});
 function closeDrawer() { $('#side').classList.remove('open'); $('#scrim').hidden = true; const m = $('#wsMenu'); m && (m.hidden = true); const u = $('#meMenu'); u && (u.hidden = true); }
 /* sidebar: any nav click closes the drawer, even when the page is already open */
 document.addEventListener('click', (e) => {

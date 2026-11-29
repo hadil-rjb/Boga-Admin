@@ -8,9 +8,11 @@ import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './c
 import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
 
 export function installContent(ctx) {
-  const { S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages } = ctx;
+  const { S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages } = ctx;
   // the tracked page globals (runtime.js): destroy() removes these listeners and timers when the studio unmounts
   const { document, addEventListener, setTimeout, clearTimeout } = ctx.scope;
+  /** Saves one content; with the content modal open, the calendar behind it shows the change too */
+  const saveContent = (c) => { const r = saveRaw(c); if (M.id) calSync(); return r; };
   const approveOn = () => !!(brand() || {}).approveContent;
   const role = () => (persist.readOnly ? 'viewer' : user.role);
   const list = () => S.contents || [];
@@ -24,7 +26,7 @@ export function installContent(ctx) {
     if (changed) { c.brief = n.brief; c.copy = n.copy; }
     return changed;
   };
-  const rerender = () => { const h = location.hash.split('/'); if (h[1] === 'content' && !h[2] && ctx.route) ctx.route(); };
+  const rerender = () => { const h = location.hash.split('?')[0].split('/'); if (h[1] === 'content' && !h[2] && ctx.route) ctx.route(); };
 
   /* ============================================================
      The Content calendar (#/content), in the Planner's look (its classes: .ptool, .pviews, .psearch, .pfilter, .cal,
@@ -127,7 +129,7 @@ export function installContent(ctx) {
   }
   let calWide = !narrow();
   addEventListener('resize', () => {
-    if (!/^#\/content\/?$/.test(location.hash)) return;
+    if (!onCal()) return;
     if (calWide !== !narrow() && C.view === 'week') { calWide = !narrow(); return rerender(); }
     fitCal();
   });
@@ -273,15 +275,16 @@ export function installContent(ctx) {
   }
   function page(id) {
     const c = find(id);
-    if (!c) return `<div class="ct-page"><a class="btn ghost sm" href="#/content">${ic('chevL', 16)}Content</a><div class="empty">${ic('doc', 28)}<p>This content isn’t in ${esc((brand() || {}).name || 'this brand')}. It was deleted, or it belongs to another brand.</p></div></div>`;
+    if (!c) return `<div class="ct-page">${M.id ? `<div class="ct-head"><span class="grow"></span><span class="ct-mx"><button type="button" class="btn ghost icon sm" data-ct-close title="Close (Esc)" aria-label="Close">${ic('x', 18)}</button></span></div>` : `<a class="btn ghost sm" href="#/content">${ic('chevL', 16)}Content</a>`}<div class="empty">${ic('doc', 28)}<p>This content isn’t in ${esc((brand() || {}).name || 'this brand')}. It was deleted, or it belongs to another brand.</p></div></div>`;
     if (P.id !== id) {
       flush(); P.id = id; P.open = {};
       if (c.status === 'Writing' && role() !== 'viewer' && fillDefaults(c)) saveContent(c); // brand audience and CTA in empty fields
     }
     const carousel = (c.brief || {}).format === 'carousel';
     return `<div class="ct-page" data-cid="${esc(c.id)}"${locked(c) ? ' data-ct-locked' : ''}>
-      <header class="ct-head"><a class="btn ghost sm" href="#/content">${ic('chevL', 16)}Content</a>
+      <header class="ct-head">${M.id ? '' : `<a class="btn ghost sm" href="#/content">${ic('chevL', 16)}Content</a>`}
         <input class="ct-title" data-ctf="title" value="${esc(c.title)}" placeholder="Untitled content" aria-label="Title" maxlength="140" ${ro(c)}>
+        ${M.id ? `<span class="ct-mx"><a class="btn ghost icon sm" href="#/content/${encodeURIComponent(c.id)}" title="Open as a page" aria-label="Open as a page">${ic('ext', 16)}</a><button type="button" class="btn ghost icon sm" data-ct-close title="Close (Esc)" aria-label="Close">${ic('x', 18)}</button></span>` : ''}
         <div class="ct-hact">${dateField(c)}${statusMenu(c)}<span class="ct-saved xs-t muted" data-ct-saved aria-live="polite">${P.dirty ? 'Saving…' : 'Saved'}</span>${sendBtn(c)}</div></header>
       ${banners(c)}
       <div class="ct-wrap"><div class="ct-main">${briefSec(c)}${copySec(c)}${carousel ? slidesSec(c) : ''}${reviewSec(c)}</div>
@@ -748,10 +751,90 @@ export function installContent(ctx) {
   };
   document.addEventListener('click', (e) => { if (R.menu && !(e.target.closest && e.target.closest('.ct-fx'))) { R.menu = null; railRefresh(); } });
 
+  /* ============================================================
+     The content modal (#/content?content=:id): from the calendar, a card opens the content page in a dialog over it,
+     like a Planner task. It is page() itself (same editor, autosave, rail, locks), with Close and "Open as a page" in
+     the header. Esc, the X or a click on the backdrop closes it (Back too: opening adds a history entry); focus goes
+     back to the card. Saves repaint the calendar behind it. #/content/:id still opens the full page.
+     ============================================================ */
+  const M = { id: null, bg: null, pushed: false, from: null, down: false };
+  const onCal = () => /^#\/content\/?$/.test(location.hash.split('?')[0]);
+  const qid = () => (onCal() ? new URLSearchParams(location.hash.split('?')[1] || '').get('content') : null);
+  /** Repaints the calendar under the modal (in place: no route, the scroll and the top bar stay) */
+  function calPaint() { const v = document.querySelector('#view > .page'); if (v && onCal() && v.querySelector('.ct-pl7, .ct-tool')) v.innerHTML = PAGES.content.view(); }
+  let calT = 0;
+  function calSync() { clearTimeout(calT); calT = setTimeout(calPaint, 60); }
+  /** Opens content in the modal from the calendar; `el` is what was clicked (focus goes back to it on close) */
+  function openItem(id, el) {
+    M.from = { cid: id, side: !!(el && el.closest && el.closest('[data-ctside]')) };
+    if (qid() === id) return syncModal();
+    location.hash = '#/content?content=' + encodeURIComponent(id); // the hash updates at once; hashchange comes later
+    syncModal(); M.pushed = true;
+  }
+  /** Makes the modal match the URL */
+  function syncModal() {
+    if (M.id && !(M.bg && M.bg.isConnected)) closeModal({ nav: false }); // removed by a brand switch
+    const id = qid();
+    if (M.id && M.id !== id) closeModal({ nav: false, keepFocus: !!id });
+    if (id && !M.id) openModal(id);
+  }
+  function openModal(id) {
+    flush(); M.id = id; P.id = null;
+    const c = find(id), bg = document.createElement('div'); bg.className = 'modal-bg ct-mbg';
+    bg.innerHTML = `<div class="modal ct-modal" role="dialog" aria-modal="true" tabindex="-1" aria-label="${esc((c && c.title) || 'Content')}">${page(id)}</div>`;
+    bg.addEventListener('mousedown', (e) => { M.down = e.target === bg; });
+    bg.addEventListener('click', (e) => {
+      if (e.target.closest('[data-ct-close]') || (e.target === bg && M.down)) closeModal();
+      else if (e.target.closest('.ct-mx a[href]')) { flush(); M.pushed = false; } // Open as a page: replaces the modal
+    });
+    document.getElementById('modal-root').append(bg); M.bg = bg;
+    document.body.classList.add('ct-mopen');
+    mounted(pageEl());
+    bg.querySelector('.ct-modal').focus({ preventScroll: true });
+  }
+  /** Closes the modal (saving first). nav: also takes ?content= off the URL (Back when the modal added the entry) */
+  function closeModal({ nav = true, keepFocus = false } = {}) {
+    if (!M.id) return;
+    flush(); clearTimeout(calT);
+    M.id = null; P.id = null; if (M.bg) M.bg.remove(); M.bg = null;
+    document.body.classList.remove('ct-mopen');
+    if (nav && qid()) { if (M.pushed) history.back(); else location.replace('#/content'); }
+    M.pushed = false;
+    if (!onCal()) return;
+    calPaint();
+    if (keepFocus || !M.from) return;
+    const { cid, side } = M.from; M.from = null;
+    const sel = `[data-act="ctOpen"][data-cid="${CSS.escape(cid)}"]`;
+    const el = document.querySelector((side ? '[data-ctside] ' : '.ct-cal ') + sel) || document.querySelector(sel);
+    if (el) el.focus({ preventScroll: false });
+  }
+  addEventListener('hashchange', () => { if (M.id && !onCal()) closeModal({ nav: false }); });
+  /* Esc closes it and Tab stays inside it, unless a confirm opened on top of it */
+  document.addEventListener('keydown', (e) => {
+    if (!M.id || !M.bg || e.defaultPrevented) return;
+    const root = document.getElementById('modal-root'); if (root && root.lastElementChild !== M.bg) return;
+    if (e.key === 'Escape') {
+      if (R.menu) { R.menu = null; railRefresh(); return; }
+      const dd = M.bg.querySelector('.ddm:not([hidden])'); if (dd) return;
+      e.preventDefault(); closeModal();
+    } else if (e.key === 'Tab') {
+      const L = [...M.bg.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])')].filter((x) => x.offsetParent !== null);
+      if (!L.length) return;
+      const first = L[0], last = L[L.length - 1], a = document.activeElement;
+      if (e.shiftKey && (a === first || !M.bg.contains(a) || a === M.bg.querySelector('.ct-modal'))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (a === last || !M.bg.contains(a))) { e.preventDefault(); first.focus(); }
+    }
+  });
+
   PAGES.content = {
     t: 'Content', s: 'Plan and write posts before you design them',
     actions: () => (persist.readOnly || location.hash.split('/')[2] ? '' : `<button class="btn primary" data-act="ctNew">${ic('plus')}New content</button>`),
-    view: (arg) => { if (!arg) return calendar(); setTimeout(() => mounted(pageEl())); return page(decodeURIComponent(arg)); },
+    view: (arg) => {
+      if (!arg) { setTimeout(syncModal); return calendar(); }
+      closeModal({ nav: false }); setTimeout(() => mounted(pageEl())); return page(decodeURIComponent(arg));
+    },
+    /** only ?content= changed: open, switch or close the modal; the calendar stays as it is */
+    query: () => syncModal(),
   };
 
   /* New content (top bar), or planned on a day (calendar: data-date) */
@@ -759,9 +842,9 @@ export function installContent(ctx) {
     if (persist.readOnly || role() === 'viewer') return toast('View only: ask an admin or editor to add content');
     let c = newContent({ title: 'Untitled content', by: user.name, brand: brand() });
     const d = a && a.dataset && a.dataset.date; if (d) { try { c = planDate(c, d); } catch (err) { /* a bad day: unplanned */ } }
-    saveContent(c); goto(c.id);
+    saveContent(c); onCal() ? openItem(c.id, a) : goto(c.id);
   };
-  ACT.ctOpen = (a) => { if (a.dataset.cid) goto(a.dataset.cid); };
+  ACT.ctOpen = (a) => { if (a.dataset.cid) onCal() ? openItem(a.dataset.cid, a) : goto(a.dataset.cid); };
   /* Idea → Writing, then open it */
   ACT.ctWrite = (a, e) => {
     e && e.preventDefault && e.preventDefault();
@@ -802,7 +885,7 @@ export function installContent(ctx) {
   document.addEventListener('keydown', (e) => { // Enter or Space on a focused card opens it; on an empty month day, plans new content there
     if (e.key !== 'Enter' && e.key !== ' ') return;
     const t = e.target; if (!t || !t.matches) return;
-    if (t.matches('[data-act="ctOpen"][data-cid]')) { e.preventDefault(); goto(t.dataset.cid); }
+    if (t.matches('[data-act="ctOpen"][data-cid]')) { e.preventDefault(); ACT.ctOpen(t); }
     else if (t.matches('[data-act="ctNew"][data-ctday][role="button"]')) { e.preventDefault(); ACT.ctNew(t); }
   });
 
