@@ -144,8 +144,9 @@ export function brandGroups(brand) {
   return s || suggestGroups(brand);
 }
 
-/** Whether content was already made for this occasion (same occasion id) */
-export const hasOccasion = (contents, o) => (contents || []).some((c) => c && c.occasion === o.id);
+/** Whether the occasion already has a post on the calendar (same occasion id, with a planned date). One taken off the
+ *  calendar (no date) or deleted doesn't count, so the occasion can be generated again. */
+export const hasOccasion = (contents, o) => (contents || []).some((c) => c && c.occasion === o.id && /^\d{4}-\d{2}-\d{2}$/.test(String(c.date || '')));
 
 /** A planned content for the occasion, from a blank content (newContent): status Idea, brief filled, c.occasion set.
  *  The idea ties the occasion to the brand, so AI drafts speak about what the brand does, not generic wishes. */

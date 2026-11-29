@@ -50,13 +50,15 @@ export function installContent(ctx) {
   const stColor = (s) => CONTENT_COLORS[s] || '#94a3b8';
   const vis = (c) => matches(c, { q: C.q, statuses: C.st });
   const shown = () => list().filter(vis);
-  const fmtOf = (c) => { const b = c.brief || {}, n = (c.slides || []).length; return b.format === 'carousel' ? 'Carousel' + (n ? ' · ' + n : '') : 'Single'; };
+  const fmtOf = (c) => { const b = c.brief || {}, n = (c.slides || []).length; return b.format === 'carousel' ? 'Carousel' + (n ? ' · ' + n : '') : ''; }; // a single post says nothing: it is the default
   const nets = (c) => ((c.brief || {}).pf || []).filter((k) => PLATFORMS[k]);
   const badges = (c) => (c.status === 'Writing' && c.review && c.review.note ? '<span class="ct-badge warn">Changes requested</span>' : '') + (designGone(c, S.designs) ? '<span class="ct-badge off">Design deleted</span>' : '');
   const drag = (c) => (canPlan() ? `draggable="true" data-ctdrag="${esc(c.id)}"` : '');
+  /** The ⋯ button on a card (shown on hover and focus): the same menu as a right-click */
+  const moreBtn = (c) => (canPlan() ? `<button type="button" class="ct-more" data-act="ctMenu" data-cid="${esc(c.id)}" aria-haspopup="menu" aria-label="More actions for ${esc(c.title || 'Untitled content')}" tabindex="-1">${ic('more', 16)}</button>` : '');
   /** A content card on the month grid or in a week day: format icon, title, format and networks, tinted by status */
   const tile = (c) => `<div class="cal-post ct-cp" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}" style="--sc:${stColor(c.status)}" aria-label="${esc(c.title || 'Untitled content')}, ${esc(label(c.status))}${c.occasion ? ', seasonal' : ''}">
-    <span class="cp-th">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 16)}</span><span class="cp-b"><span class="cp-t">${esc(c.title || 'Untitled content')}</span><b>${c.occasion ? `${ic('star', 10)} ` : ''}${esc(fmtOf(c))}</b>${badges(c)}</span><span class="cp-f">${nets(c).map((k) => `<span title="${esc(PLATFORMS[k].n)}">${ic('net_' + k, 15)}</span>`).join('')}</span></div>`;
+    <span class="cp-th">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 16)}</span><span class="cp-b"><span class="cp-t">${c.occasion ? `<span><i class="ct-star" aria-hidden="true">${ic('star', 11)}</i>${esc(c.title || 'Untitled content')}</span>` : esc(c.title || 'Untitled content')}</span>${fmtOf(c) ? `<b>${esc(fmtOf(c))}</b>` : ''}${badges(c)}</span><span class="cp-f">${nets(c).map((k) => `<span title="${esc(PLATFORMS[k].n)}">${ic('net_' + k, 15)}</span>`).join('')}</span>${moreBtn(c)}</div>`;
   /** a day before today: content can't be planned there (no +, no click to add, no drop) */
   const past = (k) => !!k && k < iso(new Date());
   const pastMsg = 'That day has passed. Plan it for today or later.';
@@ -102,7 +104,7 @@ export function installContent(ctx) {
     const cs = shown(), today = iso(new Date()), tomorrow = iso(addD(new Date(), 1));
     if (!cs.length) return `<div class="empty7">${ic('cal', 28)}<b>${list().length ? 'No content matches these filters' : 'No content yet'}</b><p class="sm-t">${list().length ? 'Clear a filter or plan something new.' : 'Plan a post: write it here, then send it to Studio.'}</p>${canPlan() ? `<button class="btn primary sm" data-act="ctNew">${ic('plus', 16)}New content</button>` : ''}</div>`;
     const dated = cs.filter((c) => validDate(c.date)).sort((a, b) => a.date.localeCompare(b.date) || STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || String(a.title || '').localeCompare(String(b.title || '')));
-    const row = (c) => `<div class="l7r ct-l7r" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}"><span class="tt"><i class="pdot" style="--c:${stColor(c.status)}"></i></span><div class="thumbbox ct-ib">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 18)}</div><div style="min-width:0"><p>${esc(c.title || 'Untitled content')}</p><small>${esc(fmtOf(c))}${badges(c) ? ' ' + badges(c) : ''}</small></div><span class="pfs">${nets(c).map(netIc).join('')}</span><span class="chip ct-stat"><span class="ct-dot" style="background:${stColor(c.status)}"></span>${esc(label(c.status))}</span></div>`;
+    const row = (c) => `<div class="l7r ct-l7r" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}"><span class="tt"><i class="pdot" style="--c:${stColor(c.status)}"></i></span><div class="thumbbox ct-ib">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 18)}</div><div style="min-width:0"><p>${esc(c.title || 'Untitled content')}</p>${fmtOf(c) || badges(c) ? `<small>${esc(fmtOf(c))}${badges(c) ? ' ' + badges(c) : ''}</small>` : ''}</div><span class="pfs">${nets(c).map(netIc).join('')}</span><span class="chip ct-stat"><span class="ct-dot" style="background:${stColor(c.status)}"></span>${esc(label(c.status))}</span>${moreBtn(c)}</div>`;
     let last = '', out = '';
     dated.forEach((c) => {
       if (c.date !== last) { last = c.date; out += `<div class="l7d">${fmt(dparse(c.date), { weekday: 'long', day: 'numeric', month: 'long', year: c.date.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric' })}${c.date === today ? '<small>Today</small>' : c.date === tomorrow ? '<small>Tomorrow</small>' : ''}</div>`; }
@@ -114,7 +116,7 @@ export function installContent(ctx) {
   }
   function side() {
     const L = unplanned(shown());
-    const card = (c) => `<div class="dcard ct-dcard" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}" style="--sc:${stColor(c.status)}"><div class="thumbbox ct-ib">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 18)}</div><div class="grow"><p class="sm-t">${esc(c.title || 'Untitled content')}</p><small class="xs-t muted"><i class="pdot" style="--c:${stColor(c.status)}"></i>${esc(label(c.status))} · ${esc(fmtOf(c))}</small></div></div>`;
+    const card = (c) => `<div class="dcard ct-dcard" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}" style="--sc:${stColor(c.status)}"><div class="thumbbox ct-ib">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 18)}</div><div class="grow"><p class="sm-t">${esc(c.title || 'Untitled content')}</p><small class="xs-t muted"><i class="pdot" style="--c:${stColor(c.status)}"></i>${esc([label(c.status), fmtOf(c)].filter(Boolean).join(' · '))}</small></div>${moreBtn(c)}</div>`;
     return `<div class="widget pside ct-side" data-ctside><div class="pside-h"><b>Unplanned</b><span class="xs-t muted">${L.length}</span></div><p class="xs-t muted">${canPlan() ? 'Drag onto a day to plan it.' : 'Content with no planned date.'}</p>
       <div class="pside-list">${L.length ? `<div class="tray">${L.map(card).join('')}</div>` : '<p class="xs-t muted">Everything has a date.</p>'}</div></div>`;
   }
@@ -299,7 +301,7 @@ export function installContent(ctx) {
     return `<div class="ct-page" data-cid="${esc(c.id)}"${locked(c) ? ' data-ct-locked' : ''}>
       <header class="ct-head">${M.id ? '' : `<a class="btn ghost sm" href="#/content">${ic('chevL', 16)}Content</a>`}
         <input class="ct-title" data-ctf="title" value="${esc(c.title)}" placeholder="Untitled content" aria-label="Title" maxlength="140" ${ro(c)}>
-        ${M.id ? `<span class="ct-mx"><a class="btn ghost icon sm" href="#/content/${encodeURIComponent(c.id)}" title="Open as a page" aria-label="Open as a page">${ic('ext', 16)}</a><button type="button" class="btn ghost icon sm" data-ct-close title="Close (Esc)" aria-label="Close">${ic('x', 18)}</button></span>` : ''}
+        ${M.id ? `<span class="ct-mx">${canPlan() && canEdit(c) ? `<button type="button" class="btn ghost icon sm" data-act="ctDelete" data-cid="${esc(c.id)}" title="Delete" aria-label="Delete this content">${ic('trash', 16)}</button>` : ''}<a class="btn ghost icon sm" href="#/content/${encodeURIComponent(c.id)}" title="Open as a page" aria-label="Open as a page">${ic('ext', 16)}</a><button type="button" class="btn ghost icon sm" data-ct-close title="Close (Esc)" aria-label="Close">${ic('x', 18)}</button></span>` : ''}
         <div class="ct-hact">${dateField(c)}${statusMenu(c)}<span class="ct-saved xs-t muted" data-ct-saved aria-live="polite">${P.dirty ? 'Saving…' : 'Saved'}</span>${sendBtn(c)}</div></header>
       ${banners(c)}
       <div class="ct-wrap"><div class="ct-main">${briefSec(c)}${copySec(c)}${carousel ? slidesSec(c) : ''}${reviewSec(c)}</div>
@@ -975,6 +977,83 @@ export function installContent(ctx) {
     });
   };
   let rsT = 0; const rerenderSoon = () => { clearTimeout(rsT); rsT = setTimeout(rerender, 0); };
+
+  /* ============================================================
+     Remove content from the calendar: a right-click (or the ⋯ button, the context-menu key or Shift+F10) on a card
+     opens a small menu: Open, Remove from calendar (clears the date; it goes back to Unplanned) and Delete. Delete
+     (also the Delete key on a focused card and the trash in the modal) removes it at once with an Undo toast; the
+     design already sent to Studio stays. Viewers get no menu; In review content can only be deleted by an Owner.
+     ============================================================ */
+  const undoToast = (msg, undo) => {
+    document.querySelectorAll('.toast.tu').forEach((x) => x.remove());
+    const t = document.createElement('div'); t.className = 'toast tu'; t.setAttribute('role', 'status');
+    t.innerHTML = ic('check', 16) + '<span>' + esc(msg) + '</span><button type="button">Undo</button>'; document.body.append(t);
+    const x = setTimeout(() => t.remove(), 7000);
+    t.querySelector('button').addEventListener('click', () => { clearTimeout(x); t.remove(); undo(); });
+  };
+  function deleteContent(id) {
+    const c = find(id); if (!c) return;
+    if (!canPlan()) return toast('View only');
+    if (!canEdit(c)) return toast('In review: only an Owner can delete it');
+    if (M.id === id) closeModal();
+    const arr = S.contents, i = arr.findIndex((x) => x.id === id); if (i < 0) return;
+    const [gone] = arr.splice(i, 1); saveAll(); rerender();
+    undoToast(`“${gone.title || 'Untitled content'}” deleted`, () => {
+      if (find(gone.id)) return;
+      S.contents.splice(Math.min(i, S.contents.length), 0, gone); saveAll(); rerender(); toast('Restored');
+    });
+  }
+  function unplanContent(id) {
+    const c = find(id); if (!c || !validDate(c.date)) return;
+    if (!canPlan()) return toast('View only');
+    const prev = c.date; let n; try { n = planDate(c, null); } catch (e) { return; }
+    saveContent(n); rerender();
+    undoToast('Moved to Unplanned', () => { const x = find(id); if (!x) return; try { saveContent(planDate(x, prev)); rerender(); } catch (e) { /* the day is gone */ } });
+  }
+  ACT.ctDelete = (a) => deleteContent(a.dataset.cid);
+  /* the card menu */
+  let menu = null;
+  function closeMenu(focusBack) { if (!menu) return; const { el, from } = menu; menu = null; el.remove(); if (focusBack && from && from.isConnected) from.focus(); }
+  function openMenu(card, x, y) {
+    closeMenu(false); const c = find(card.dataset.cid); if (!c || !canPlan()) return;
+    const items = [['open', 'Open', 'ext'], ...(validDate(c.date) ? [['unplan', 'Remove from calendar', 'cal']] : []), ...(canEdit(c) ? [['delete', 'Delete', 'trash']] : [])];
+    const el = document.createElement('div'); el.className = 'ct-menu'; el.setAttribute('role', 'menu'); el.setAttribute('aria-label', c.title || 'Content');
+    el.innerHTML = items.map(([k, l, i]) => `${k === 'delete' ? '<div class="ct-menu-sep" role="separator"></div>' : ''}<button type="button" role="menuitem" data-m="${k}" class="${k === 'delete' ? 'danger' : ''}">${ic(i, 15)}<span>${l}</span></button>`).join('');
+    document.body.append(el);
+    const r = el.getBoundingClientRect(), vw = win.innerWidth, vh = win.innerHeight;
+    el.style.left = Math.max(8, Math.min(x, vw - r.width - 8)) + 'px'; el.style.top = Math.max(8, Math.min(y, vh - r.height - 8)) + 'px';
+    menu = { el, from: card };
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-m]'); if (!b) return; const id = card.dataset.cid, k = b.dataset.m; closeMenu(false);
+      if (k === 'open') ACT.ctOpen(card); else if (k === 'unplan') unplanContent(id); else if (k === 'delete') deleteContent(id);
+    });
+    el.addEventListener('keydown', (e) => {
+      const bs = [...el.querySelectorAll('[data-m]')], j = bs.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); bs[(j + 1) % bs.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); bs[(j - 1 + bs.length) % bs.length].focus(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(true); }
+      else if (e.key === 'Tab') closeMenu(false);
+    });
+    el.querySelector('[data-m]').focus();
+  }
+  const cardOfEl = (t) => t && t.closest && t.closest('.ct-cal [data-act="ctOpen"][data-cid], [data-ctside] [data-act="ctOpen"][data-cid], .ct-l7r[data-cid]');
+  document.addEventListener('contextmenu', (e) => {
+    const card = cardOfEl(e.target); if (!card || !onCal() || !canPlan()) return;
+    e.preventDefault(); openMenu(card, e.clientX, e.clientY);
+  });
+  ACT.ctMenu = (a, e) => {
+    e && e.stopPropagation && e.stopPropagation();
+    const card = a.closest('[data-cid][data-act="ctOpen"]'); if (!card) return;
+    if (menu && menu.from === card) return closeMenu(true);
+    const r = a.getBoundingClientRect(); openMenu(card, r.left, r.bottom + 4);
+  };
+  document.addEventListener('pointerdown', (e) => { if (menu && !menu.el.contains(e.target) && !(e.target.closest && e.target.closest('[data-act="ctMenu"]'))) closeMenu(false); }, true);
+  addEventListener('hashchange', () => closeMenu(false)); addEventListener('scroll', () => closeMenu(false), true);
+  document.addEventListener('keydown', (e) => { // on a focused card: Delete removes it, the menu key or Shift+F10 opens the menu
+    const t = e.target; if (!t || !t.matches || !t.matches('[data-act="ctOpen"][data-cid]') || !onCal() || !canPlan()) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteContent(t.dataset.cid); }
+    else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); const r = t.getBoundingClientRect(); openMenu(t, r.left + 8, r.bottom + 4); }
+  });
 
   /* ---------- calendar actions ---------- */
   ACT.ctNav = (a) => {

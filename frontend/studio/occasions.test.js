@@ -66,6 +66,8 @@ describe('brand groups and seasonal content', () => {
     expect(b.brief.idea).toBe('Christmas: a seasonal post from Boğa (Fintech) that links the occasion to what we do, not a generic greeting');
     expect(hasOccasion([c], o)).toBe(true);
     expect(hasOccasion([{ occasion: 'x' }], o)).toBe(false);
+    expect(hasOccasion([{ ...c, date: null }], o)).toBe(false); // taken off the calendar: can be generated again
+    expect(hasOccasion([{ ...c, date: '2026-12-24' }], o)).toBe(true); // moved to another day: still planned
   });
 
   it('suggests groups from the brand industry, text and language', () => {
