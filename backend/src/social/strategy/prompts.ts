@@ -2,7 +2,7 @@ import { brandCommon, clip } from "../../ai/social-content";
 
 /** Pure prompts and tolerant parsers for the AI content strategy: the plan (proposals), the trends and the no-AI fallback */
 export type SourceKind = "news" | "event" | "occasion" | "pillar";
-export type Source = { kind: SourceKind; label: string; url?: string; date?: string };
+export type Source = { kind: SourceKind; label: string; url?: string; date?: string; /** news: the outlet of the cited headline (from the feed, never from the AI) */ outlet?: string };
 export type PostFormat = "single" | "carousel";
 export type ProposalDraft = { date: string; format: PostFormat; pillar: string; title: string; angle: string; objective: string; why: string; sources: Source[] };
 export type Trend = { topic: string; why: string; heat: "Rising" | "Hot" | "Upcoming"; sources: Source[] };
@@ -76,7 +76,7 @@ Rejected ideas (do not repeat):\n${line(p.rejected.slice(0, 20).map((r) => `- ${
 
 function cleanSources(raw: unknown, pack: SignalPack): Source[] {
   if (!Array.isArray(raw)) return [];
-  const urls = new Set(pack.headlines.map((h) => h.url));
+  const outlets = new Map(pack.headlines.map((h) => [h.url, h.source || ""]));
   const out: Source[] = [];
   for (const s of raw.slice(0, 6)) {
     if (!s || typeof s !== "object") continue;
@@ -85,7 +85,7 @@ function cleanSources(raw: unknown, pack: SignalPack): Source[] {
     const label = clip(x.label, 200);
     if (!label) continue;
     const src: Source = { kind: x.kind, label };
-    if (typeof x.url === "string" && urls.has(x.url)) src.url = x.url;
+    if (typeof x.url === "string" && outlets.has(x.url)) { src.url = x.url; if (x.kind === "news" && outlets.get(x.url)) src.outlet = clip(outlets.get(x.url), 60); }
     if (typeof x.date === "string" && DATE.test(x.date)) src.date = x.date;
     out.push(src);
   }
@@ -162,7 +162,7 @@ export function parseTrends(text: string, pack: SignalPack): Trend[] {
 
 /** No-AI fallback: the raw headlines, then the events */
 export function rawTrends(pack: SignalPack): Trend[] {
-  const news: Trend[] = pack.headlines.map((h) => ({ topic: clip(h.title, 150), why: "", heat: "Hot", sources: [{ kind: "news", label: clip(h.title, 200), url: h.url, date: h.date }] }));
+  const news: Trend[] = pack.headlines.map((h) => ({ topic: clip(h.title, 150), why: "", heat: "Hot", sources: [{ kind: "news", label: clip(h.title, 200), url: h.url, date: h.date, ...(h.source ? { outlet: clip(h.source, 60) } : {}) }] }));
   const events: Trend[] = pack.events.map((e) => ({ topic: clip(e.title, 150), why: "", heat: "Upcoming", sources: [{ kind: "event", label: clip(e.title, 200), date: e.date }] }));
   return [...news, ...events].slice(0, 8);
 }

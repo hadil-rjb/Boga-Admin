@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import { dayEvents } from "../calendar/feeds";
 import { news } from "../markets/markets";
 import type { SignalPack } from "./prompts";
+import { topicsFor } from "./topics";
 
 /* The shared .mjs modules load the way footage/shared.ts loads its own (tsc would turn a plain import() into require()) */
 const nativeImport = new Function("p", "return import(p)") as (p: string) => Promise<any>;
@@ -41,7 +42,7 @@ export async function gatherSignals(input: SignalInput, deps: SignalDeps = defau
   const b = brand || {};
   const strategy = model.normalizeStrategy(b.strategy, b);
   const lang: "ar" | "en" = ARABIC.test(str(b.lang)) ? "ar" : "en";
-  const topics: string[] = Array.isArray(b.newsTopics?.[lang]) ? b.newsTopics[lang].filter((t: unknown) => typeof t === "string" && t.trim()) : [];
+  const topics = topicsFor(b, lang); // the brand's own, else suggested from its industry, so the feeds stay on topic
   const skipped: string[] = [];
 
   const newsSince = shift(today, -NEWS_DAYS);

@@ -32,7 +32,7 @@ describe("parsePlan", () => {
   it("removes a source URL that is not in the pack and keeps a known one", () => {
     const src = [{ kind: "news", label: "x", url: "https://evil.example/z" }, { kind: "news", label: "y", url: "https://news.example/a" }, { kind: "blog", label: "z" }];
     const r = parsePlan(JSON.stringify([item({ sources: src })]), pack)[0];
-    expect(r.sources).toEqual([{ kind: "news", label: "x" }, { kind: "news", label: "y", url: "https://news.example/a" }]);
+    expect(r.sources).toEqual([{ kind: "news", label: "x" }, { kind: "news", label: "y", url: "https://news.example/a", outlet: "Wire" }]);
   });
   it("defaults the format to the rhythm mix and drops untitled items", () => {
     const arr = [item({ format: undefined, date: "2026-12-07" }), item({ format: undefined, date: "2026-12-09" }), item({ format: undefined, date: "2026-12-11" }), item({ title: "", date: "2026-12-11" })];
@@ -88,4 +88,11 @@ describe("trends", () => {
     expect(r[0].heat).toBe("Hot");
     expect(buildTrendsPrompt(pack).system).toContain("5 to 8");
   });
+  it("news sources carry the outlet of the headline they cite (rawTrends and parsed answers)", () => {
+    expect(rawTrends(pack)[0].sources[0]).toMatchObject({ kind: "news", label: "Fintech UX report", outlet: "Wire" });
+    const t = parseTrends(JSON.stringify([{ topic: "UX", why: "w", heat: "Hot", sources: [{ kind: "news", label: "Fintech UX report", url: "https://news.example/a", outlet: "Fake" }, { kind: "news", label: "Other", url: "https://elsewhere/x" }] }]), pack);
+    expect(t[0].sources[0].outlet).toBe("Wire");
+    expect(t[0].sources[1].outlet).toBeUndefined();
+  });
 });
+

@@ -49,4 +49,11 @@ describe("gatherSignals", () => {
     expect(p.recent).toEqual([{ title: "in", pillar: "A", date: "2026-12-10" }]);
     expect(p.rejected).toEqual([{ title: "new", reason: undefined }]);
   });
+
+  it("falls back to industry topics when the brand has none, so the feeds stay on topic", async () => {
+    const news = vi.fn(async () => ({ items: [] }));
+    const deps = { news, dayEvents: vi.fn(async () => ({ events: [] })) } as unknown as SignalDeps;
+    await gatherSignals({ ...base, brand: { ...brand, industry: "Trading education · Forex" } }, deps);
+    expect(news).toHaveBeenCalledWith("cnbc", "", "en", 40, expect.arrayContaining(["gold", "fed", "forex"]));
+  });
 });

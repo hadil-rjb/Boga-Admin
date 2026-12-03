@@ -32,11 +32,21 @@ describe('groupByWeek', () => {
 
 describe('whyChips', () => {
   it('keeps a news chip url and drops an empty label', () => {
-    const chips = whyChips({ sources: [{ kind: 'news', label: 'Fed holds rates', url: 'https://cnbc.com/x' }, { kind: 'news', label: '  ' }] });
-    expect(chips).toEqual([{ kind: 'news', label: 'Fed holds rates', url: 'https://cnbc.com/x' }]);
+    const chips = whyChips({ sources: [{ kind: 'news', label: 'Fed holds rates', url: 'https://www.cnbc.com/x' }, { kind: 'news', label: '  ' }] });
+    expect(chips).toEqual([{ kind: 'news', label: 'CNBC', url: 'https://www.cnbc.com/x', title: 'Fed holds rates' }]);
+  });
+  it('labels a news chip with its outlet, else the url host without www, and keeps the headline as its title', () => {
+    expect(whyChips({ sources: [{ kind: 'news', label: 'Gold rallies', url: 'https://news.google.com/rss/a', outlet: 'Reuters' }] })).toEqual([{ kind: 'news', label: 'Reuters', url: 'https://news.google.com/rss/a', title: 'Gold rallies' }]);
+    expect(whyChips({ sources: [{ kind: 'news', label: 'EUR/USD dips', url: 'https://www.fxstreet.com/news/x' }] })[0].label).toBe('FXStreet');
+    expect(whyChips({ sources: [{ kind: 'news', label: 'H', url: 'https://www.ft.com/content/1' }] })[0].label).toBe('ft.com');
+    expect(whyChips({ sources: [{ kind: 'news', label: 'No link headline' }] })).toEqual([{ kind: 'news', label: 'No link headline' }]);
+  });
+  it('shows one chip per outlet', () => {
+    const chips = whyChips({ sources: [{ kind: 'news', label: 'A', url: 'https://www.cnbc.com/a' }, { kind: 'news', label: 'B', url: 'https://www.cnbc.com/b' }] });
+    expect(chips.map((c) => c.label)).toEqual(['CNBC']);
   });
   it('drops a url that is not http(s) and adds an event date to its label', () => {
-    const chips = whyChips({ sources: [{ kind: 'news', label: 'A', url: 'javascript:alert(1)' }, { kind: 'event', label: 'FOMC decision', date: '2026-12-16' }] });
+    const chips = whyChips({ sources: [{ kind: 'news', label: 'A', url: 'javascript:alert(1)' }, { kind: 'event', label: 'FOMC decision', date: '2026-12-16' }] }); // no link: the headline stays
     expect(chips).toEqual([{ kind: 'news', label: 'A' }, { kind: 'event', label: 'FOMC decision · 16 Dec' }]);
   });
   it('removes duplicates and unknown kinds become news', () => {

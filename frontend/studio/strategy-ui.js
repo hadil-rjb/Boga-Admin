@@ -183,8 +183,8 @@ export function installStrategyView(ctx) {
 
   /* Per brand: proposals, the last run and the trends; loading flags; what is busy or open in the view */
   const cache = new Map();
-  const entry = (bid) => { if (!cache.has(bid)) cache.set(bid, { props: null, run: null, err: '', trends: null, tErr: '' }); return cache.get(bid); };
-  const V = { loading: new Set(), tLoading: new Set(), busy: new Set(), planning: null, edit: null, expOpen: false, trendBusy: null, flash: null };
+  const entry = (bid) => { if (!cache.has(bid)) cache.set(bid, { props: null, run: null, err: '', trends: null, tErr: '', gen: 0 }); return cache.get(bid); };
+  const V = { loading: new Set(), again: new Set(), tLoading: new Set(), busy: new Set(), planning: null, edit: null, expOpen: false, trendBusy: null, flash: null };
   const pendingBy = {};
   Object.defineProperty(S, 'stPending', { get: () => pendingBy[S.active] || 0, configurable: true });
   const find = (id) => (entry(brand().id).props || []).find((p) => p.id === id);
@@ -192,19 +192,24 @@ export function installStrategyView(ctx) {
   const pendingCount = (bid) => { const t = todayKey(); return view(bid).filter((p) => p.status === 'pending' && p.date >= t).length; };
 
   /* ---------- loading ---------- */
+  /** Loads a brand's proposals and last run. A load asked for while one is running is queued (once), and an answer
+   *  that started before an action changed the list (replace() bumps e.gen) is dropped for that queued reload */
   async function loadProposals(bid) {
-    if (V.loading.has(bid)) return;
+    if (V.loading.has(bid)) { V.again.add(bid); return; }
     V.loading.add(bid);
-    const e = entry(bid);
+    const e = entry(bid), gen = e.gen;
     try {
       const from = shift(weekStart(todayKey()), -7);
       const [props, runs] = await Promise.all([api(`${base(bid)}/proposals?from=${from}`), api(`${base(bid)}/runs?limit=1`).catch(() => null)]);
+      if (e.gen !== gen) throw Object.assign(new Error('stale'), { stale: true });
       e.props = Array.isArray(props) ? props : [];
       if (Array.isArray(runs)) e.run = runs[0] || null;
       e.err = '';
       pendingBy[bid] = pendingCount(bid); paintPending();
-    } catch (err) { e.err = (err && err.message) || 'Could not load the ideas'; }
-    V.loading.delete(bid); paint();
+    } catch (err) { if (err && err.stale) V.again.add(bid); else e.err = (err && err.message) || 'Could not load the ideas'; }
+    V.loading.delete(bid);
+    if (V.again.delete(bid)) return loadProposals(bid);
+    paint();
   }
   async function loadTrends(bid, refresh) {
     if (V.tLoading.has(bid)) return;
@@ -243,7 +248,7 @@ export function installStrategyView(ctx) {
   }
 
   const chip = (c) => c.url
-    ? `<a class="st-src ${c.kind}" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${ic(KIND_ICON[c.kind], 12)}<span>${esc(c.label)}</span></a>`
+    ? `<a class="st-src ${c.kind}" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer"${c.title ? ` title="${esc(c.title)}"` : ''}>${ic(KIND_ICON[c.kind], 12)}<span>${esc(c.label)}</span></a>`
     : `<span class="st-src ${c.kind}">${ic(KIND_ICON[c.kind], 12)}<span>${esc(c.label)}</span></span>`;
   const pillarOf = (p) => {
     const st = strategy(), i = pillarIndex(st, p.pillar);
@@ -310,7 +315,7 @@ export function installStrategyView(ctx) {
     if (!e.props) return `<div class="empty7">${ic('alert', 28)}<b>Couldn’t load the ideas</b><p class="sm-t">${esc(e.err)}</p><button type="button" class="btn secondary sm" data-act="stReload">${ic('refresh', 15)}Try again</button></div>`;
     const groups = groupByWeek(view(bid), { today });
     const planning = V.planning && V.planning.bid === bid ? `<div class="st-busy" role="status"><i class="spin" aria-hidden="true"></i>Planning ${esc(RANGES.find(([k]) => k === V.planning.range)[1].toLowerCase())}… this can take a minute.</div>` : '';
-    const expired = (e.props || []).filter((p) => p.status === 'expired' || (p.status === 'pending' && p.date < today));
+    const expired = view(bid).filter((p) => p.status === 'expired' || (p.status === 'pending' && p.date < today)); // the same list groupByWeek counts
     const exp = groups.expired ? `<div class="st-exp"><button type="button" class="st-exph" data-act="stExp" aria-expanded="${V.expOpen}">${ic(V.expOpen ? 'chevD' : 'chevR', 14)}Expired (${groups.expired})</button>
       ${V.expOpen ? `<ul>${expired.map((p) => `<li><span class="xs-t muted">${dayLabel(p.date, true)}</span> ${esc(p.title)}</li>`).join('')}</ul>` : ''}</div>` : '';
     if (!groups.length) return `${planning}<div class="empty7">${ic('trend', 28)}<b>No ideas waiting</b><p class="sm-t">${ro() ? 'Proposed posts show here once someone plans them.' : 'Plan next week and the strategist proposes posts for its open days.'}</p>${ro() || planning ? '' : `<button type="button" class="btn primary sm" data-act="stPlan" data-range="next-week">Plan next week</button>`}</div>${exp}`;
@@ -377,7 +382,7 @@ export function installStrategyView(ctx) {
   /* ---------- approve, reject, reopen ---------- */
   const guard = () => { if (ro()) { toast('View only: ask an Owner or Editor'); return false; } return true; };
   const setBusy = (ids, on) => { ids.forEach((id) => (on ? V.busy.add(id) : V.busy.delete(id))); paint(); };
-  const replace = (bid, p) => { const e = entry(bid); if (!p || !p.id || !e.props) return; const i = e.props.findIndex((x) => x.id === p.id); if (i >= 0) e.props[i] = p; else e.props.push(p); };
+  const replace = (bid, p) => { const e = entry(bid); if (!p || !p.id || !e.props) return; e.gen++; const i = e.props.findIndex((x) => x.id === p.id); if (i >= 0) e.props[i] = p; else e.props.push(p); };
   /** Removes contents of a brand by id (the normal content delete: splice + save) */
   const removeContents = (bid, ids) => {
     const arr = contentsOf(bid); let n = 0;
@@ -412,7 +417,7 @@ export function installStrategyView(ctx) {
   /** Someone else decided: reload, say who, and drop the content this tab just made unless the idea ended up approved (same id) */
   async function conflict(bid, list) {
     const e = entry(bid);
-    try { const props = await api(`${base(bid)}/proposals?from=${shift(weekStart(todayKey()), -7)}`); if (Array.isArray(props)) e.props = props; } catch (err) { /* keep what we have */ }
+    try { const props = await api(`${base(bid)}/proposals?from=${shift(weekStart(todayKey()), -7)}`); if (Array.isArray(props)) { e.props = props; e.gen++; } } catch (err) { /* keep what we have */ }
     const drop = [], names = new Set();
     list.forEach(({ id, created }) => {
       const now = (e.props || []).find((x) => x.id === id);

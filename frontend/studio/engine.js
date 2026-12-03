@@ -8469,7 +8469,7 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
   /* ---------- news topics: per brand and language (brand.newsTopics), suggested from what the brand does ---------- */
   const TOPIC_SETS = [
     [/crypto|bitcoin|blockchain|web3|token/i, { en: ['bitcoin', 'ethereum', 'crypto', 'stablecoin', 'crypto etf'], ar: ['بيتكوين', 'إيثريوم', 'العملات المشفرة'] }],
-    [/trad|forex|\bfx\b|broker|cfd|invest|financ|bank|wealth|market|bourse|capital|asset|fund|stock/i, { en: ['gold', 'silver', 'oil', 'forex', 'dollar', 'fed', 'inflation', 'stocks', 'bitcoin'], ar: ['الذهب', 'الفضة', 'النفط', 'الدولار', 'الفيدرالي', 'التضخم', 'الأسهم', 'بيتكوين'] }],
+    [/fintech|trad|forex|\bfx\b|broker|cfd|invest|financ|bank|wealth|market|bourse|capital|asset|fund|stock/i, { en: ['gold', 'silver', 'oil', 'forex', 'dollar', 'fed', 'inflation', 'stocks', 'bitcoin'], ar: ['الذهب', 'الفضة', 'النفط', 'الدولار', 'الفيدرالي', 'التضخم', 'الأسهم', 'بيتكوين'] }],
     [/real estate|property|propert|immobil|housing/i, { en: ['real estate', 'housing', 'mortgage', 'interest rates'], ar: ['العقارات', 'الرهن العقاري', 'أسعار الفائدة'] }],
     [/tech|software|saas|\bai\b|digital|design|agency|startup/i, { en: ['ai', 'software', 'startups', 'apple', 'google'], ar: ['الذكاء الاصطناعي', 'التكنولوجيا', 'الشركات الناشئة'] }],
   ];

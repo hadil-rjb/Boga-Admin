@@ -42,21 +42,32 @@ export function groupByWeek(proposals, { today } = {}) {
   return Object.assign([...weeks.values()], { expired });
 }
 
-/** A proposal's sources as chips: known kinds (others count as news), a label (an event also shows its day), and a link
- *  only when it is an http(s) url; blank labels and repeats are dropped */
+/* Outlets of the news feeds by host, for chips whose source carries no outlet name */
+const OUTLETS = { 'cnbc.com': 'CNBC', 'fxstreet.com': 'FXStreet', 'marketwatch.com': 'MarketWatch' };
+const hostOf = (url) => { const m = /^https?:\/\/([^/?#:]+)/i.exec(url); return m ? m[1].toLowerCase().replace(/^www\./, '') : ''; };
+/** The outlet a news source came from: its own outlet name, a known feed host, or the host without www */
+const outletOf = (s, url) => str(s.outlet).trim() || (() => { const h = hostOf(url); return OUTLETS[h] || OUTLETS[h.split('.').slice(-2).join('.')] || h; })();
+
+/** A proposal's or trend's sources as chips: known kinds (others count as news), a link only when it is an http(s) url.
+ *  A linked news chip shows its outlet ("CNBC") with the headline as its title; an event also shows its day. Blank labels
+ *  and repeats (the same outlet twice) are dropped */
 export function whyChips(p) {
   const seen = new Set(), out = [];
   for (const s of (p && Array.isArray(p.sources) ? p.sources : [])) {
     if (!s || typeof s !== 'object') continue;
     const kind = KINDS.includes(s.kind) ? s.kind : 'news';
-    let label = str(s.label).replace(/\s+/g, ' ').trim();
-    if (!label) continue;
+    const headline = str(s.label).replace(/\s+/g, ' ').trim();
+    if (!headline) continue;
+    const url = /^https?:\/\//i.test(str(s.url)) ? s.url : '';
+    let label = headline;
+    if (kind === 'news' && url) label = outletOf(s, url) || headline;
     if (kind === 'event' && isDate(s.date)) label += ' · ' + shortDate(s.date);
     const id = kind + '|' + label.toLowerCase();
     if (seen.has(id)) continue;
     seen.add(id);
     const chip = { kind, label };
-    if (/^https?:\/\//i.test(str(s.url))) chip.url = s.url;
+    if (url) chip.url = url;
+    if (kind === 'news' && label !== headline) chip.title = headline;
     out.push(chip);
   }
   return out;
