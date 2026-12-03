@@ -19,6 +19,7 @@ import { createRuntime } from './runtime';
 import { migrateIdeas, ideasFrom } from './content-model.js';
 import { installContent } from './content-ui.js';
 import { installStrategy, installStrategyView } from './strategy-ui.js';
+import { installRadar } from './radar-ui.js';
 import { buildPages as buildTplPages, pageTemplates } from './content-fill.js';
 import * as PATH from './paths';
 import * as MO from './motion';
@@ -13589,6 +13590,8 @@ installContent({ agentDesign: () => AGENT_DESIGN, S, ACT, PAGES, ic, esc, modal,
 installStrategy({ ACT, BKP, ic, esc, toast, user, brand, save: () => save(), persist, api, rerender, scope: runtime.scope });
 installStrategyView({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, route, STV, paintPending,
   openSettings: () => { BK.tab = 'strategy'; if (location.hash === '#/brand') route(); else location.hash = '#/brand'; }, scope: runtime.scope });
+/* the events radar on the calendar and in the Ideas tab (STV.radar) */
+installRadar({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, STV, scope: runtime.scope });
 /* a design sent from Content opens with its fill notice: text that found no layer (Copy) and text longer than its box
    (Select). It is a panel over the canvas, not a modal, so Select can show the layer while every row stays; only OK or
    the close button dismisses it, which deletes d.fillNotice (synced like any edit). Left open, it shows again next time. */

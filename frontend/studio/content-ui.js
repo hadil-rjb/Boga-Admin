@@ -4,7 +4,8 @@
    (Month / Week / List, search, status filter, a side panel with Unplanned | Ideas); dragging a card only changes its
    planned date. The Content section is calendar only: post ideas live on it (dashed tiles, ✦ Plan ▾ in the toolbar,
    the Ideas tab), drawn and run by strategy-ui.js through ctx.STV (this file adds undoToast, changed, draft and
-   showIdeas to it). The old #/content/strategy lands on the calendar.
+   showIdeas to it). The events radar (radar-ui.js, STV.radar) adds event chips, day dots, a heat tint, List rows, the
+   Events filter group and Radar ▾; STV.openContent opens the post it makes. The old #/content/strategy lands on the calendar.
    ============================================================ */
 import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, draftRequest, applyDraft, agentDesignPrompt, GEM_PATTERNS, cleanGems, placeGem, gemsRequest, questionsRequest, Q_FIELDS, fixRequest } from './content-ai.js';
 import { checkContent, scoreLevel, failCount } from './formula-check.js';
@@ -165,11 +166,11 @@ export function installContent(ctx) {
     let cells = [...Array(42)].map((_, i) => addD(s, i)); if (cells[35].getMonth() !== f.getMonth()) cells = cells.slice(0, 35);
     const occ = occMap(iso(cells[0]), iso(cells[cells.length - 1]));
     const from = iso(cells[0]), to = iso(cells[cells.length - 1]), props = proposalsIn(from, to), gs = ghostsIn(keepProps(props)), slots = slotsIn(from, to, props);
-    const ml = iso(new Date(f.getFullYear(), f.getMonth() + 1, 0));
+    const ml = iso(new Date(f.getFullYear(), f.getMonth() + 1, 0)), R = STV.radar, EV = R ? R.eventsIn(from, to) : []; // the events radar (radar-ui.js)
     return `<div class="cal mcal">${calBar(fmt(f, { month: 'long', year: 'numeric' }), inMonth(all, iso(f).slice(0, 7)).length, 'month', rhythmBar(iso(f), ml, 'month'))}<div class="mc-head">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<span>${x}</span>`).join('')}</div><div class="mc-grid" style="--rows:${cells.length / 7}">${cells.map((d) => {
       const k = iso(d), cs = onDay(all, k), empty = !cs.length && canPlan() && !past(k);
       const items = [...cs.map((c) => tile(c)), ...gs.filter((p) => p.date === k).map(ghost)], n = items.length; // ghosts after the day's content
-      return `<div class="day mcd ${d.getMonth() !== f.getMonth() ? 'other' : ''} ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}"${empty ? ` data-act="ctNew" data-date="${k}" role="button" tabindex="0" aria-label="New content on ${dlabel(k)}"` : ''}><div class="mcd-h"><b>${d.getDate()}</b>${n > 3 ? `<small>${n}</small>` : ''}${addBtn(k)}</div>${occTags(occ[k], k)}${items.slice(0, n > 3 ? 2 : 3).join('')}${n > 3 ? `<button class="more7" data-act="ctDay" data-date="${k}">+${n - 2} more</button>` : ''}${slots.has(k) ? slotChip(k) : ''}</div>`;
+      return `<div class="day mcd ${d.getMonth() !== f.getMonth() ? 'other' : ''} ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}${R ? R.heatCls(EV, k) : ''}" data-ctday="${k}"${empty ? ` data-act="ctNew" data-date="${k}" role="button" tabindex="0" aria-label="New content on ${dlabel(k)}"` : ''}><div class="mcd-h"><b>${d.getDate()}</b>${R ? R.dayDot(EV, k) : ''}${n > 3 ? `<small>${n}</small>` : ''}${addBtn(k)}</div>${occTags(occ[k], k)}${R ? R.dayChips(EV, k, from, 2) : ''}${items.slice(0, n > 3 ? 2 : 3).join('')}${n > 3 ? `<button class="more7" data-act="ctDay" data-date="${k}">+${n - 2} more</button>` : ''}${slots.has(k) ? slotChip(k) : ''}</div>`;
     }).join('')}</div></div>`;
   }
   function weekView() {
@@ -178,11 +179,12 @@ export function installContent(ctx) {
     if (!C.focus || !all.some((d) => iso(d) === C.focus)) C.focus = all.some((d) => iso(d) === today) ? today : iso(all[0]);
     const days = narrow() ? all.filter((d) => iso(d) === C.focus) : all, occ = occMap(iso(all[0]), iso(all[6]));
     const props = proposalsIn(iso(all[0]), iso(all[6])), gs = ghostsIn(keepProps(props)), slots = slotsIn(iso(all[0]), iso(all[6]), props);
+    const R = STV.radar, first = iso(days[0]), EV = R ? R.eventsIn(iso(all[0]), iso(all[6])) : [];
     const col = (d) => {
       const k = iso(d), L = onDay(cs, k);
-      return `<div class="day ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}">
-        <div class="dh"><b>${fmt(d, { weekday: 'short' })}</b><span>${d.getDate()}</span>${L.length ? `<em class="cn7">${L.length}</em>` : ''}${addBtn(k)}</div>
-        ${occTags(occ[k], k)}${L.map((c) => tile(c)).join('')}${gs.filter((p) => p.date === k).map(ghost).join('')}${slots.has(k) ? slotChip(k) : canPlan() && !past(k) ? `<button class="slot" data-act="ctNew" data-date="${k}" aria-label="New content on ${dlabel(k)}">${ic('plus', 16)}</button>` : ''}</div>`;
+      return `<div class="day ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}${R ? R.heatCls(EV, k) : ''}" data-ctday="${k}">
+        <div class="dh"><b>${fmt(d, { weekday: 'short' })}</b><span>${d.getDate()}</span>${R ? R.dayDot(EV, k) : ''}${L.length ? `<em class="cn7">${L.length}</em>` : ''}${addBtn(k)}</div>
+        ${occTags(occ[k], k)}${R ? R.dayChips(EV, k, first) : ''}${L.map((c) => tile(c)).join('')}${gs.filter((p) => p.date === k).map(ghost).join('')}${slots.has(k) ? slotChip(k) : canPlan() && !past(k) ? `<button class="slot" data-act="ctNew" data-date="${k}" aria-label="New content on ${dlabel(k)}">${ic('plus', 16)}</button>` : ''}</div>`;
     };
     const strip = narrow() ? `<div class="cal-strip" role="tablist">${all.map((d) => { const k = iso(d), n = onDay(cs, k).length; return `<button role="tab" aria-selected="${k === C.focus}" class="${k === C.focus ? 'on' : ''} ${k === today ? 'today' : ''}" data-act="ctFocus" data-date="${k}"><small>${fmt(d, { weekday: 'short' })}</small><b>${d.getDate()}</b>${n ? '<i></i>' : ''}</button>`; }).join('')}</div>` : '';
     const title = all[0].getMonth() === all[6].getMonth() ? fmt(all[0], { month: 'long', year: 'numeric' }) : `${fmt(all[0], { month: 'short' })} – ${fmt(all[6], { month: 'short', year: 'numeric' })}`;
@@ -192,11 +194,12 @@ export function installContent(ctx) {
   function listView() {
     const cs = shown(), today = iso(new Date()), tomorrow = iso(addD(new Date(), 1));
     const gs = ghostsIn(keepProps(proposalsIn(today, iso(addD(new Date(), 56))))); // the next 8 weeks of ideas, no open slots
-    if (!cs.length && !gs.length) return `<div class="empty7">${ic('cal', 28)}<b>${list().length ? 'No content matches these filters' : 'No content yet'}</b><p class="sm-t">${list().length ? 'Clear a filter or plan something new.' : 'Plan a post: write it here, then send it to Studio.'}</p>${canPlan() ? `<button class="btn primary sm" data-act="ctNew">${ic('plus', 16)}New content</button>` : ''}</div>`;
+    const R = STV.radar, q = C.q.trim().toLowerCase(), evs = R ? R.eventsIn(today, iso(addD(new Date(), 56))).filter((e) => !q || String(e.title).toLowerCase().includes(q)) : []; // and of events
+    if (!cs.length && !gs.length && !evs.length) return `<div class="empty7">${ic('cal', 28)}<b>${list().length ? 'No content matches these filters' : 'No content yet'}</b><p class="sm-t">${list().length ? 'Clear a filter or plan something new.' : 'Plan a post: write it here, then send it to Studio.'}</p>${canPlan() ? `<button class="btn primary sm" data-act="ctNew">${ic('plus', 16)}New content</button>` : ''}</div>`;
     const dated = cs.filter((c) => validDate(c.date)).sort((a, b) => a.date.localeCompare(b.date) || STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || String(a.title || '').localeCompare(String(b.title || '')));
     const row = (c, nf = fails(c)) => `<div class="l7r ct-l7r" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}"${nf ? ` aria-label="${esc(c.title || 'Untitled content')}${failLab(nf)}"` : ''}><span class="tt"><i class="pdot" style="--c:${stColor(c.status)}"></i></span><div class="thumbbox ct-ib">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 18)}</div><div style="min-width:0"><p>${failDot(nf)}${esc(c.title || 'Untitled content')}</p>${fmtOf(c) || badges(c) ? `<small>${esc(fmtOf(c))}${badges(c) ? ' ' + badges(c) : ''}</small>` : ''}</div><span class="pfs">${nets(c).map(netIc).join('')}</span><span class="chip ct-stat"><span class="ct-dot" style="background:${stColor(c.status)}"></span>${esc(label(c.status))}</span>${moreBtn(c)}</div>`;
     const grow = (p) => `<div class="l7r ct-l7r st-ghost ${ghostBusy(p) ? 'busy' : ''}" role="button" tabindex="0" data-act="ctGhost" data-pid="${esc(p.id)}" style="--pc:${plColor(p.pillar) || 'var(--text-3)'}" aria-haspopup="dialog" aria-label="Proposed: ${esc(p.title || 'Untitled idea')}, ${esc(ghostLabel(p))}"><span class="tt"><i class="pdot" style="--c:var(--pc)"></i></span><div class="thumbbox ct-ib">${ghostBusy(p) ? '<i class="spin" aria-hidden="true"></i>' : ic(p.format === 'carousel' ? 'layers' : 'doc', 18)}</div><div style="min-width:0"><p>${esc(p.title || 'Untitled idea')}</p><small>${esc(ghostLabel(p))}</small></div><span class="pfs"></span><span class="chip ct-stat st-gchip">Proposed</span></div>`;
-    const rows = [...dated.map((c) => ({ date: c.date, html: row(c) })), ...gs.map((p) => ({ date: p.date, html: grow(p), g: 1 }))].sort((a, b) => a.date.localeCompare(b.date) || (a.g || 0) - (b.g || 0)); // stable: content keeps its order, ghosts after it
+    const rows = [...evs.map((e) => ({ date: e.date < today ? today : e.date, html: R.listRow(e), g: -1 })), ...dated.map((c) => ({ date: c.date, html: row(c) })), ...gs.map((p) => ({ date: p.date, html: grow(p), g: 1 }))].sort((a, b) => a.date.localeCompare(b.date) || (a.g || 0) - (b.g || 0)); // stable: events first in their day, content keeps its order, ghosts after it
     let last = '', out = '';
     rows.forEach((c) => {
       if (c.date !== last) { last = c.date; out += `<div class="l7d">${fmt(dparse(c.date), { weekday: 'long', day: 'numeric', month: 'long', year: c.date.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric' })}${c.date === today ? '<small>Today</small>' : c.date === tomorrow ? '<small>Tomorrow</small>' : ''}</div>`; }
@@ -226,7 +229,8 @@ export function installContent(ctx) {
     const openK = C.openDd; C.openDd = null; GH = new Map();
     RS = normalizeStrategy((brand() || {}).strategy, brand());
     if (C.pl && !RS.pillars.some((p) => C.pl.has(p.id))) C.pl = null; // the brand changed, or its pillars did
-    const active = (C.st ? C.st.size : 0) + (C.pl ? C.pl.size : 0) + (rhythmOn() && !C.ghosts ? 1 : 0), ap = approveOn();
+    const R = STV.radar, evMode = R ? R.mode() : 'all';
+    const active = (C.st ? C.st.size : 0) + (C.pl ? C.pl.size : 0) + (rhythmOn() && !C.ghosts ? 1 : 0) + (evMode !== 'all' ? 1 : 0), ap = approveOn();
     const fRow = (v, on, dot, l, act = 'ctfSt') => `<button type="button" role="menuitemcheckbox" aria-checked="${on}" data-act="${act}" data-v="${esc(v)}" class="pf-row ${on ? 'on' : ''}" style="--c:${dot || 'var(--accent)'}"><span class="pf-check ${on ? 'on' : ''}" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>${dot ? '<i class="pdot"></i>' : ''}<span class="grow">${esc(l)}</span></button>`;
     // In review is offered with approval on, or when some content still sits there
     const sts = STATUSES.filter((s) => s !== 'In review' || ap || list().some((c) => c.status === s) || (C.st && C.st.has(s)));
@@ -234,12 +238,13 @@ export function installContent(ctx) {
       <div class="ddm ${openK === 'flt' ? 'noanim' : ''}" role="menu" ${openK === 'flt' ? '' : 'hidden'}><div class="pdd-h">Status</div>${fRow('All', !C.st, '', 'All statuses')}<div class="pdd-sep"></div>${sts.map((s) => fRow(s, !!C.st && C.st.has(s), stColor(s), label(s))).join('')}
         ${RS.pillars.length ? `<div class="pdd-sep"></div><div class="pdd-h">Pillar</div>${fRow('All', !C.pl, '', 'All pillars', 'ctfPl')}${RS.pillars.map((p, i) => fRow(p.id, !!C.pl && C.pl.has(p.id), PILLAR_COLORS[i % PILLAR_COLORS.length], p.name || 'Untitled pillar', 'ctfPl')).join('')}` : ''}
         ${rhythmOn() ? `<div class="pdd-sep"></div>${fRow('ghosts', C.ghosts, '', 'Show proposals', 'ctfGh')}` : ''}
+        ${R ? `<div class="pdd-sep"></div><div class="pdd-h">Events</div>${R.modes.map(([k, l]) => fRow(k, evMode === k, '', l, 'ctfEv')).join('')}` : ''}
         ${active ? `<div class="pdd-sep"></div><button type="button" class="pf-reset" data-act="ctfReset">Clear filters</button>` : ''}</div></div>`;
     const views = [['month', 'Month'], ['week', 'Week'], ['list', 'List']];
     return `<div class="ptool ct-tool">
       <div class="ptool-l"><button class="btn secondary ptoday" data-act="ctNav" data-n="0">Today</button><div class="pviews" role="tablist">${views.map(([k, l]) => `<button role="tab" aria-selected="${C.view === k}" class="${C.view === k ? 'on' : ''}" data-act="ctView" data-v="${k}">${l}</button>`).join('')}</div></div>
       <div class="ptool-r"><label class="psearch">${ic('search', 18)}<input id="ctQ" type="search" placeholder="Search..." value="${esc(C.q)}" aria-label="Search content" autocomplete="off"></label>
-        ${canPlan() ? `<button class="btn secondary ct-seas" data-act="ctSeasons" title="Plan greetings and seasonal posts">${ic('star', 16)}<span>Seasonal</span></button>` : ''}${canPlan() && STV.planMenu ? STV.planMenu() : ''}${filter}<button class="picon ${C.side ? 'on' : ''}" data-act="ctSide" aria-pressed="${C.side}" title="${C.side ? 'Hide' : 'Show'} the side panel" aria-label="Side panel: unplanned content and ideas">${ic('panelR', 18)}</button></div></div>
+        ${canPlan() ? `<button class="btn secondary ct-seas" data-act="ctSeasons" title="Plan greetings and seasonal posts">${ic('star', 16)}<span>Seasonal</span></button>` : ''}${canPlan() && STV.radar ? STV.radar.toolbar() : ''}${canPlan() && STV.planMenu ? STV.planMenu() : ''}${filter}<button class="picon ${C.side ? 'on' : ''}" data-act="ctSide" aria-pressed="${C.side}" title="${C.side ? 'Hide' : 'Show'} the side panel" aria-label="Side panel: unplanned content and ideas">${ic('panelR', 18)}</button></div></div>
       <div class="pl7 ct-pl7 ${C.side ? '' : 'noside'}"><div class="widget pcal ct-cal ${C.view === 'week' ? 'ctweek' : C.view}" style="padding:${C.view === 'list' ? 10 : 0}px">${C.view === 'month' ? monthView() : C.view === 'list' ? listView() : weekView()}</div>${C.side ? side() : ''}</div>${(setTimeout(fitCal, 0), '')}`;
   }
   /** The calendar and the side panel run down to the bottom of the window (like the Planner) */
@@ -1187,6 +1192,8 @@ export function installContent(ctx) {
     saveContent(c); onCal() ? openItem(c.id, a) : goto(c.id);
   };
   ACT.ctOpen = (a) => { if (a.dataset.cid) onCal() ? openItem(a.dataset.cid, a) : goto(a.dataset.cid); };
+  /** radar-ui made a post from an event: open it like a card would (the modal on the calendar) */
+  STV.openContent = (id, el) => { onCal() ? openItem(id, el) : goto(id); };
   /* Idea → Writing, then open it */
   ACT.ctWrite = (a, e) => {
     e && e.preventDefault && e.preventDefault();
@@ -1446,7 +1453,8 @@ export function installContent(ctx) {
   ACT.ctfSt = (a) => { const v = a.dataset.v; if (v === 'All') C.st = null; else if (STATUSES.includes(v)) { const s = new Set(C.st || []); s.has(v) ? s.delete(v) : s.add(v); C.st = s.size ? s : null; } C.openDd = 'flt'; rerender(); };
   ACT.ctfPl = (a) => { const v = a.dataset.v; if (v === 'All') C.pl = null; else if (RS.pillars.some((p) => p.id === v)) { const s = new Set(C.pl || []); s.has(v) ? s.delete(v) : s.add(v); C.pl = s.size ? s : null; } C.openDd = 'flt'; rerender(); };
   ACT.ctfGh = () => { C.ghosts = !C.ghosts; C.openDd = 'flt'; rerender(); };
-  ACT.ctfReset = () => { C.st = null; C.pl = null; C.ghosts = true; rerender(); };
+  ACT.ctfEv = (a) => { if (STV.radar) STV.radar.setMode(a.dataset.v); C.openDd = 'flt'; rerender(); }; // events: all, big only or off (remembered per viewer)
+  ACT.ctfReset = () => { C.st = null; C.pl = null; C.ghosts = true; if (STV.radar) STV.radar.setMode('all'); rerender(); };
   ACT.ctSide = () => { C.side = !C.side; rerender(); };
 
   document.addEventListener('input', (e) => {

@@ -172,7 +172,8 @@ export function installStrategy(ctx) {
    Post ideas on the Content calendar (#/content). The Content section is calendar only; this installs what the calendar
    borrows through ctx.STV: the proposal cache per brand (STV.cachedProposals), the toolbar's ✦ Plan ▾ (STV.planMenu:
    next week, this month, next month, then Strategy settings), the side panel's Ideas tab (STV.ideasPanel /
-   STV.ideaCount: pending ideas, approved ideas still to draft, Trending) and the idea popover a dashed tile or an Ideas
+   STV.ideaCount: pending ideas, approved ideas still to draft, the events radar's Up next and Running stories
+   (STV.radar.ideasSections, radar-ui.js), Trending) and the idea popover a dashed tile or an Ideas
    row opens (STV.openIdea: Approve, Edit in a modal, Reject with reasons). The calendar hears of every change through
    STV.changed and repaints. Data loads from the strategy API (proposals at most once a minute on routes to the calendar,
    trends once the Ideas tab shows).
@@ -334,10 +335,10 @@ export function installStrategyView(ctx) {
   };
   /** The number on the Ideas tab: the loaded pending ideas, else the server's count */
   STV.ideaCount = () => { const bid = brand().id; return entry(bid).props ? pendingList(bid).length : S.stPending | 0; };
-  /** The Ideas tab: pending ideas, approved ones to draft, then Trending */
+  /** The Ideas tab: pending ideas, approved ones to draft, Up next and Running stories, then Trending */
   STV.ideasPanel = () => {
-    const b = brand(), bid = b.id, e = entry(bid);
-    if (!isSetUp(strategy())) return `<div class="st-iempty">${ic('trend', 24)}<b>Get post ideas</b><p class="xs-t muted">Add 3+ pillars and a posting rhythm. The strategist proposes posts; you approve each one.</p>${ro() ? '<p class="xs-t muted">Ask an Owner or Editor to set it up.</p>' : '<button type="button" class="btn primary sm" data-act="stSettings">Set up</button>'}</div>`;
+    const b = brand(), bid = b.id, e = entry(bid), radar = STV.radar ? STV.radar.ideasSections() : ''; // Up next and Running stories (radar-ui.js)
+    if (!isSetUp(strategy())) return `<div class="st-ideas"><div class="st-iempty">${ic('trend', 24)}<b>Get post ideas</b><p class="xs-t muted">Add 3+ pillars and a posting rhythm. The strategist proposes posts; you approve each one.</p>${ro() ? '<p class="xs-t muted">Ask an Owner or Editor to set it up.</p>' : '<button type="button" class="btn primary sm" data-act="stSettings">Set up</button>'}</div>${radar}</div>`;
     if (!e.props && !e.err && !V.loading.has(bid)) setTimeout(() => loadProposals(bid));
     if (!e.trends && !e.tErr && !V.tLoading.has(bid)) setTimeout(() => loadTrends(bid, false));
     const planning = V.planning && V.planning.bid === bid ? `<div class="st-busy" role="status">${spin}Planning ${esc(RANGES.find(([k]) => k === V.planning.range)[1].toLowerCase())}…</div>` : '';
@@ -352,7 +353,7 @@ export function installStrategyView(ctx) {
     const all = bt ? `<button type="button" class="btn secondary sm" disabled aria-busy="true">${spin}${bt.i}/${bt.n}</button>`
       : dr.length > 1 ? `<button type="button" class="btn secondary sm" data-act="stDraftAll" ${draftBusy() ? 'disabled' : ''}>${ic('wand', 14)}Draft all</button>` : '';
     const drafts = dr.length ? `<section class="st-isec" aria-label="Approved, to draft"><div class="st-ish"><b>To draft</b><small class="xs-t muted">${dr.length}</small><span class="grow"></span>${all}</div><div class="st-ilist">${dr.map(draftRow).join('')}</div></section>` : '';
-    return `<div class="st-ideas">${planning}${ideas}${drafts}${trends(bid)}</div>`;
+    return `<div class="st-ideas">${planning}${ideas}${drafts}${radar}${trends(bid)}</div>`;
   };
   STV.onRoute = () => {
     loadPending(false);

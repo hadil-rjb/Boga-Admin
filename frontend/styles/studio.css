@@ -4665,3 +4665,38 @@ button.ct-slot:hover,button.ct-slot:focus-visible{color:var(--accent);border-col
 /* Send to Studio with AI */
 .ct-ai-hero{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:12px;background:var(--pill)}.ct-ai-hero .ic{flex:none;color:var(--accent);margin-top:2px}.ct-ai-hero p{margin:0;color:var(--text-2);line-height:1.5}
 .ct-ai-warn{display:flex;gap:6px;align-items:flex-start;margin:0;color:var(--accent)}.ct-ai-warn .ic{flex:none;margin-top:2px}
+
+/* Events radar (radar-ui.js): impact colours 5 red, 4 orange, 3 amber, 2 blue, 1 grey; chips like occasion chips,
+   a dot on the day, a light heat tint on days with a 4–5 event, Up next and Running stories in the Ideas tab */
+:root{--rd-i5:#ef4444;--rd-i4:#f97316;--rd-i3:#f59e0b;--rd-i2:#3b82f6;--rd-i1:#94a3b8}
+.rd-i5{--ic:var(--rd-i5)}.rd-i4{--ic:var(--rd-i4)}.rd-i3{--ic:var(--rd-i3)}.rd-i2{--ic:var(--rd-i2)}.rd-i1{--ic:var(--rd-i1)}
+.rd-dot{flex:none;display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ic,var(--rd-i1))}
+.rd-hd{margin-left:-2px}
+.rd-chip{display:flex;align-items:center;gap:5px;max-width:100%;min-width:0;padding:1px 6px;border:0;border-radius:6px;font-size:11.5px;line-height:18px;color:var(--text-1);background:color-mix(in srgb,var(--ic,var(--rd-i1)) 13%,transparent);text-align:left;cursor:pointer}
+.rd-chip span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}.rd-chip svg{flex:none;color:var(--pos)}
+.rd-chip:hover{background:color-mix(in srgb,var(--ic,var(--rd-i1)) 24%,transparent)}.rd-chip:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.rd-chip.rd-s-skip{opacity:.55}.rd-chip.rd-s-skip span{text-decoration:line-through}
+.rd-chip.rd-s-done{background:var(--pill);color:var(--text-2)}
+.rd-chip.rd-more{color:var(--text-3);background:transparent;padding-left:4px}
+.pcal .day.mcd.rd-h4,.ct-week .day.rd-h4{background:color-mix(in srgb,var(--rd-i4) 5%,var(--surface))}
+.pcal .day.mcd.rd-h5,.ct-week .day.rd-h5{background:color-mix(in srgb,var(--rd-i5) 7%,var(--surface))}
+.rd-row .tt{display:flex;align-items:center;justify-content:center}
+.rd-ib{color:var(--ic)}
+.rd-prep{flex:none;padding:1px 8px;border-radius:999px;border:1px solid var(--border);font-size:11.5px;font-weight:600;color:var(--text-2);white-space:nowrap}
+.rd-prep.now{border-color:transparent;background:color-mix(in srgb,var(--rd-i5) 14%,transparent);color:var(--rd-i5)}
+.rd-dd .rd-ddb{height:38px;gap:6px}
+@media (max-width:760px){.rd-ddl{display:none}.rd-dd .rd-ddb{padding:0 10px}}
+.rd-seg button{padding:3px 8px;font-size:12px}
+.rd-urow{align-items:center;gap:10px}.rd-urow .grow{min-width:0}
+.rd-sb{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* the event modal */
+[data-rdm] .rd-mh{gap:8px;flex-wrap:wrap}
+.rd-imp{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:999px;font-size:12.5px;font-weight:700;color:var(--text-1);background:color-mix(in srgb,var(--ic) 16%,transparent)}
+.rd-when{margin:-6px 0 0}
+.rd-prepbox{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:var(--pill)}
+.rd-iseg{flex-wrap:wrap}.rd-iseg button{display:inline-flex;align-items:center;gap:6px}
+.rd-hint{margin:6px 0 0}
+.rd-del{color:var(--text-2)}.rd-del:hover:not(:disabled){color:var(--neg)}
+.rd-slist{list-style:none;margin:10px 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.rd-srow{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--border);border-radius:10px}
+.rd-srow1{display:flex;align-items:center;gap:8px}.rd-simp{width:auto;flex:none}
