@@ -43,6 +43,7 @@ import { CommentsService } from "./comments.service";
 import { SocialProposal, SocialProposalSchema } from "./schemas/proposal.schema";
 import { SocialStrategyRun, SocialStrategyRunSchema } from "./schemas/strategy-run.schema";
 import { StrategyController } from "./strategy/strategy.controller";
+import { StrategyScheduler } from "./strategy/strategy.scheduler";
 import { StrategyService } from "./strategy/strategy.service";
 
 /** Social Media workspace: brands, designs, posts, settings, connected accounts, publishing and Figma import (collections prefixed social_). */
@@ -70,6 +71,6 @@ import { StrategyService } from "./strategy/strategy.service";
     ]),
   ],
   controllers: [SocialWorkspaceController, SocialBrandsController, VersionsController, CommentsController, PublishingController, FigmaController, CalendarController, MarketsController, AutomationsController, NotionController, BrandGuideController, DesignSystemController, StrategyController],
-  providers: [WorkspaceService, BrandsService, VersionsService, CommentsService, ConnectionsService, PublisherService, PostVideoStore, PublishScheduler, LiveRenderService, FigmaService, CalendarService, MarketsService, AutomationsService, NotionService, StrategyService],
+  providers: [WorkspaceService, BrandsService, VersionsService, CommentsService, ConnectionsService, PublisherService, PostVideoStore, PublishScheduler, LiveRenderService, FigmaService, CalendarService, MarketsService, AutomationsService, NotionService, StrategyService, StrategyScheduler],
 })
 export class SocialModule {}
