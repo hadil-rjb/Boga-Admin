@@ -211,13 +211,18 @@ export function installStrategyView(ctx) {
     if (V.again.delete(bid)) return loadProposals(bid);
     notify(bid);
   }
+  /** The last trends list per brand, kept in this browser so the panel shows it at once on the next visit */
+  const TKEY = (bid) => 'uxb.trends.' + bid;
+  const savedTrends = (bid) => { try { const x = JSON.parse(localStorage.getItem(TKEY(bid)) || 'null'); return x && Array.isArray(x.list) ? x : null; } catch (e) { return null; } };
   async function loadTrends(bid, refresh) {
     if (V.tLoading.has(bid)) return;
-    V.tLoading.add(bid); notify(bid);
     const e = entry(bid);
+    if (!e.trends && !refresh) e.trends = savedTrends(bid); // last list first, the fresh one replaces it when it lands
+    V.tLoading.add(bid); notify(bid);
     try {
       const r = await api(`${base(bid)}/trends${refresh ? '?refresh=1' : ''}`);
       e.trends = { list: Array.isArray(r && r.trends) ? r.trends : [], at: r && r.at, ranked: !!(r && r.ranked) }; e.tErr = '';
+      try { localStorage.setItem(TKEY(bid), JSON.stringify(e.trends)); } catch (err) { /* private mode: just no instant list next time */ }
     } catch (err) { e.tErr = (err && err.message) || 'Could not load the trends'; }
     V.tLoading.delete(bid); notify(bid);
   }

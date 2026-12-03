@@ -63,4 +63,14 @@ describe("gatherSignals", () => {
     await gatherSignals({ ...base, brand: { ...brand, industry: "Trading education · Forex", newsTopics: { en: [] } } }, deps);
     expect(news).toHaveBeenCalledWith("google", "", "en", 40, []);
   });
+
+  it("fetches the news and the economic calendar at the same time", async () => {
+    const order: string[] = [];
+    const deps = {
+      news: async () => { await new Promise((r) => setTimeout(r, 15)); order.push("news-done"); return { items: [] }; },
+      dayEvents: async () => { order.push("events-start"); return { events: [] }; },
+    };
+    await gatherSignals({ brand: { name: "B" }, contents: [], proposals: [], rejected: [], from: "2026-12-07", to: "2026-12-08", today: "2026-12-07", tz: "Africa/Tunis" } as any, deps as any);
+    expect(order.indexOf("events-start")).toBeLessThan(order.indexOf("news-done"));
+  });
 });

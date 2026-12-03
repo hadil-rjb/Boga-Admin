@@ -46,12 +46,23 @@ export async function gatherSignals(input: SignalInput, deps: SignalDeps = defau
   const skipped: string[] = [];
 
   const newsSince = shift(today, -NEWS_DAYS);
-  const feeds = await Promise.all(NEWS_FROM.map(async (src) => {
-    try {
-      const r = await deps.news(src, src === "google" ? topics.join(" OR ") : "", lang, MAX_HEADLINES, topics);
-      return r.items;
-    } catch { skipped.push(`news:${src}`); return []; }
-  }));
+  // the news feeds and the economic calendar are slow (seconds each): fetch them all at the same time
+  const last = to < shift(today, EVENT_DAYS) ? to : shift(today, EVENT_DAYS);
+  const days: string[] = [];
+  for (let d = from; d <= last; d = shift(d, 1)) days.push(d);
+  let calendarFailed = false;
+  const [feeds, perDay] = await Promise.all([
+    Promise.all(NEWS_FROM.map(async (src) => {
+      try {
+        const r = await deps.news(src, src === "google" ? topics.join(" OR ") : "", lang, MAX_HEADLINES, topics);
+        return r.items;
+      } catch { skipped.push(`news:${src}`); return []; }
+    })),
+    Promise.all(days.map(async (d) => {
+      try { return (await deps.dayEvents(d, tz, strategy.countries)).events.map((e) => ({ title: e.title, country: e.country, impact: e.impact, date: d })); }
+      catch { calendarFailed = true; return []; }
+    })),
+  ]);
   const seen = new Set<string>();
   const headlines = feeds.flat()
     .filter((i) => i && i.title && String(i.at || "").slice(0, 10) >= newsSince)
@@ -60,14 +71,6 @@ export async function gatherSignals(input: SignalInput, deps: SignalDeps = defau
     .slice(0, MAX_HEADLINES)
     .map((i) => ({ title: i.title, source: i.source || "", url: i.url || "", date: String(i.at).slice(0, 10) }));
 
-  const last = to < shift(today, EVENT_DAYS) ? to : shift(today, EVENT_DAYS);
-  const days: string[] = [];
-  for (let d = from; d <= last; d = shift(d, 1)) days.push(d);
-  let calendarFailed = false;
-  const perDay = await Promise.all(days.map(async (d) => {
-    try { return (await deps.dayEvents(d, tz, strategy.countries)).events.map((e) => ({ title: e.title, country: e.country, impact: e.impact, date: d })); }
-    catch { calendarFailed = true; return []; }
-  }));
   if (calendarFailed) skipped.push("calendar");
   const events = perDay.flat().filter((e) => e.impact === "high" || e.impact === "medium");
 

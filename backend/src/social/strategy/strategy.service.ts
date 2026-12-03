@@ -21,6 +21,8 @@ export type StrategyRun = { id: string; brandId: string; week: string; kind: Run
 
 const DEFAULT_TZ = "Africa/Tunis";
 const TRENDS_TTL = 6 * 3600_000;
+/** Raw headlines (no AI key) go stale sooner than an AI-ranked list */
+const RAW_TTL = 15 * 60_000;
 const DAY = 86400000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const STATUSES = ["pending", "approved", "rejected", "expired"];
@@ -38,7 +40,9 @@ export class StrategyService {
   /** Tests replace these two */
   clock: () => Date = () => new Date();
   signals: typeof gatherSignals = gatherSignals;
-  private cache = new Map<string, { at: number; trends: Trend[] }>();
+  private cache = new Map<string, { at: number; trends: Trend[]; ranked: boolean }>();
+  /** One trends computation per brand at a time: requests that arrive meanwhile share it */
+  private inflight = new Map<string, Promise<{ trends: Trend[]; at: string; ranked: boolean }>>();
 
   constructor(
     @InjectModel(SocialBrand.name) private brands: Model<SocialBrandDocument>,
@@ -254,20 +258,37 @@ export class StrategyService {
   }
 
   /** Trending topics for the brand: AI-ranked and cached 6 hours, or the raw headlines and events (unranked) without an AI key */
+  /**
+   * Trending topics. The feeds take seconds and the AI ranking more, so a cached list is always answered at once:
+   * fresh, or expired (then one refresh runs in the background and the next visit gets it). Only a brand with
+   * nothing cached, or an explicit refresh, waits for the computation; simultaneous requests share one.
+   */
   async trends(brandId: string, refresh: boolean, actor: StrategyActor = SYSTEM_ACTOR): Promise<{ trends: Trend[]; at: string; ranked: boolean }> {
-    const now = this.clock().getTime();
     const hit = this.cache.get(brandId);
-    if (!refresh && hit && now - hit.at < TRENDS_TTL) return { trends: hit.trends, at: new Date(hit.at).toISOString(), ranked: true };
-    const tz = DEFAULT_TZ, today = this.today(tz);
-    const pack = await this.pack(brandId, today, shift(today, 14), today, tz);
-    const fallback = () => ({ trends: rawTrends(pack), at: new Date(now).toISOString(), ranked: false });
-    if (!(await this.ai.hasKey())) return fallback();
-    const { system, user, maxTokens } = buildTrendsPrompt(pack);
-    let trends: Trend[];
-    try { trends = parseTrends((await this.ai.strategy("trends", system, user, maxTokens, actor)).text, pack); } catch { return fallback(); }
-    if (!trends.length) return fallback();
-    this.cache.set(brandId, { at: now, trends });
-    return { trends, at: new Date(now).toISOString(), ranked: true };
+    if (!refresh && hit) {
+      const fresh = this.clock().getTime() - hit.at < (hit.ranked ? TRENDS_TTL : RAW_TTL);
+      if (!fresh) this.computeTrends(brandId, actor).catch(() => { /* keep serving the last list */ });
+      return { trends: hit.trends, at: new Date(hit.at).toISOString(), ranked: hit.ranked };
+    }
+    return this.computeTrends(brandId, actor);
+  }
+  private computeTrends(brandId: string, actor: StrategyActor) {
+    const running = this.inflight.get(brandId); if (running) return running;
+    const job = (async () => {
+      const now = this.clock().getTime(), at = new Date(now).toISOString();
+      const tz = DEFAULT_TZ, today = this.today(tz);
+      const pack = await this.pack(brandId, today, shift(today, 14), today, tz);
+      const raw = () => ({ trends: rawTrends(pack), at, ranked: false });
+      if (!(await this.ai.hasKey())) { const r = raw(); this.cache.set(brandId, { at: now, trends: r.trends, ranked: false }); return r; }
+      const { system, user, maxTokens } = buildTrendsPrompt(pack);
+      let trends: Trend[];
+      try { trends = parseTrends((await this.ai.strategy("trends", system, user, maxTokens, actor)).text, pack); } catch { return raw(); } // not cached: the next visit tries the AI again
+      if (!trends.length) return raw();
+      this.cache.set(brandId, { at: now, trends, ranked: true });
+      return { trends, at, ranked: true };
+    })().finally(() => this.inflight.delete(brandId));
+    this.inflight.set(brandId, job);
+    return job;
   }
 
   async runs(brandId: string, limit = 5): Promise<StrategyRun[]> {

@@ -264,8 +264,36 @@ describe("trends", () => {
     await svc.trends("b1", true, actor);
     expect(ai.strategy).toHaveBeenCalledTimes(2);
     svc.clock = () => new Date(NOW.getTime() + 7 * 3600_000);
+    const stale = await svc.trends("b1", false, actor);
+    expect(stale.trends[0].topic).toBe("Fed holds"); // answers at once with the last list…
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ai.strategy).toHaveBeenCalledTimes(3); // …and refreshes it in the background
+  });
+
+  it("an expired list is served at once while one background refresh runs", async () => {
+    const { svc, ai } = setup({ text: trends });
     await svc.trends("b1", false, actor);
-    expect(ai.strategy).toHaveBeenCalledTimes(3);
+    svc.clock = () => new Date(NOW.getTime() + 7 * 3600_000);
+    let release!: () => void;
+    ai.strategy.mockImplementationOnce(() => new Promise((r) => { release = () => r({ text: trends, model: "m" }); }));
+    const a = await svc.trends("b1", false, actor), b = await svc.trends("b1", false, actor);
+    expect(a.ranked && b.ranked).toBe(true);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ai.strategy).toHaveBeenCalledTimes(2); // one refresh, not one per request
+    release();
+  });
+
+  it("two requests at once with nothing cached gather the signals once", async () => {
+    const { svc } = setup({ text: trends });
+    await Promise.all([svc.trends("b1", false, actor), svc.trends("b1", false, actor)]);
+    expect(svc.signals).toHaveBeenCalledTimes(1);
+  });
+
+  it("without a key the raw list is cached too, so the feeds are not fetched on every visit", async () => {
+    const { svc } = setup({ key: false });
+    await svc.trends("b1", false, actor);
+    await svc.trends("b1", false, actor);
+    expect(svc.signals).toHaveBeenCalledTimes(1);
   });
 
   it("falls back to raw trends, unranked and uncached, when the AI call throws", async () => {
