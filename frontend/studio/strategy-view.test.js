@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groupByWeek, whyChips, reconcile, planRange, pillarIndex, withPillarIds, runLine, weekTitle, dayLabel } from './strategy-view.js';
+import { groupByWeek, whyChips, reconcile, planRange, pillarIndex, withPillarIds, runLine, weekTitle, dayLabel, runDraftBatch } from './strategy-view.js';
 
 const P = (id, date, status = 'pending', extra = {}) => ({ id, date, status, title: id, format: 'single', pillar: '', sources: [], run: { id: 'r1', kind: 'manual', at: '2026-12-03T08:00:00Z' }, ...extra });
 
@@ -100,5 +100,35 @@ describe('labels', () => {
     expect(runLine(null, false)).toBe('Weekly planning is off');
     expect(runLine({ kind: 'manual', at: '2026-12-03T09:00:00Z', proposed: 3 }, false)).toBe('Weekly planning is off · Last plan: Thu 3 Dec, 3 proposed');
     expect(runLine(null, true)).toBe('Weekly planning is on: the first run is next Monday');
+  });
+});
+
+describe('runDraftBatch', () => {
+  const ok = { ok: true };
+  it('drafts one after another (no overlap) and reports progress as (i, n)', async () => {
+    const log = []; let live = 0, max = 0;
+    const draft = async (id) => { live++; max = Math.max(max, live); log.push('start ' + id); await Promise.resolve(); log.push('end ' + id); live--; return ok; };
+    const prog = [];
+    const r = await runDraftBatch(['a', 'b', 'c'], { draft, onProgress: (i, n) => prog.push([i, n]) });
+    expect(max).toBe(1);
+    expect(log).toEqual(['start a', 'end a', 'start b', 'end b', 'start c', 'end c']);
+    expect(prog).toEqual([[1, 3], [2, 3], [3, 3]]);
+    expect(r).toEqual({ done: ['a', 'b', 'c'], failed: [] });
+  });
+  it('collects failures (result or rejection) and keeps going', async () => {
+    const draft = async (id) => { if (id === 'b') throw new Error('boom'); return id === 'c' ? { ok: false, error: 'x' } : ok; };
+    expect(await runDraftBatch(['a', 'b', 'c', 'd'], { draft: (id) => draft(id) })).toEqual({ done: ['a', 'd'], failed: ['b', 'c'] });
+  });
+  it('when stillActive turns false the rest fail without calling draft', async () => {
+    const calls = []; let n = 0;
+    const r = await runDraftBatch(['a', 'b', 'c'], { draft: async (id) => { calls.push(id); return ok; }, stillActive: () => n++ < 1 });
+    expect(calls).toEqual(['a']);
+    expect(r).toEqual({ done: ['a'], failed: ['b', 'c'] });
+  });
+  it('a retry takes the previous failures that are still draftable', async () => {
+    const calls = [];
+    const r = await runDraftBatch(['b', 'c'], { draft: async (id) => { calls.push(id); return ok; }, isDraftable: (id) => id !== 'b' });
+    expect(calls).toEqual(['c']);
+    expect(r).toEqual({ done: ['c'], failed: [] });
   });
 });

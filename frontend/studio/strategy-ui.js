@@ -10,7 +10,7 @@
    every change through STV.changed.
    ============================================================ */
 import { PILLAR_COLORS, COUNTRY_CODES, MAX_PILLARS, REJECT_REASONS, normalizeStrategy, cleanPillarSuggestions, addPillars, isSetUp, weekStart, weekProgress, pillarDeficits, openSlots, proposalToContent } from './strategy-model.js';
-import { groupByWeek, whyChips, reconcile, planRange, pillarIndex, withPillarIds, runLine, weekTitle, dayLabel } from './strategy-view.js';
+import { groupByWeek, whyChips, reconcile, planRange, pillarIndex, withPillarIds, runLine, weekTitle, dayLabel, runDraftBatch } from './strategy-view.js';
 import { aiRequest, aiError } from './content-ai.js';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -243,7 +243,7 @@ export function installStrategyView(ctx) {
     if (!onView()) return;
     const root = document.querySelector('[data-stview]'); if (!root) return;
     const a = document.activeElement, d = a && root.contains(a) ? a.dataset || {} : null;
-    const keep = !d ? '' : d.act ? `[data-act="${CSS.escape(d.act)}"]${['id', 'i', 'range'].filter((k) => d[k] != null).map((k) => `[data-${k}="${CSS.escape(d[k])}"]`).join('')}` : a.name ? `[name="${CSS.escape(a.name)}"]` : '';
+    const keep = !d ? '' : d.act ? `[data-act="${CSS.escape(d.act)}"]${['id', 'i', 'range', 'cid'].filter((k) => d[k] != null).map((k) => `[data-${k}="${CSS.escape(d[k])}"]`).join('')}` : a.name ? `[name="${CSS.escape(a.name)}"]` : '';
     root.innerHTML = page();
     const n = keep && root.querySelector(keep); if (n) n.focus({ preventScroll: true });
     if (V.flash) { const el = root.querySelector(`[data-stid="${CSS.escape(V.flash)}"]`); V.flash = null; if (el) { el.classList.add('flash'); el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }
@@ -514,21 +514,19 @@ export function installStrategyView(ctx) {
     const r = await STV.draft(id); V.dr.delete(id); paint();
     toast(r.ok ? 'Drafted. Check it and make it yours.' : r.error);
   };
+  const group = (week) => { const g = groupByWeek(view(brand().id), { today: todayKey() }).find((w) => w.week === week); return g ? g.items : []; };
   /** One after another; progress shows in the week's button; failures are collected and Retry runs only those */
   async function draftRun(bid, week, ids) {
-    const failed = []; let ok = 0;
-    for (let i = 0; i < ids.length; i++) {
-      if (brand().id !== bid) { failed.push(...ids.slice(i)); break; } // content saves go to the active brand
-      V.batch = { week, i: i + 1, n: ids.length }; paint();
-      const r = await STV.draft(ids[i]);
-      if (r.ok) ok++; else failed.push(ids[i]);
-    }
+    const open = () => new Set(draftables(group(week)).map((c) => c.id));
+    const { done, failed } = await runDraftBatch(ids, {
+      draft: STV.draft, isDraftable: (id) => open().has(id), stillActive: () => brand().id === bid, // content saves go to the active brand
+      onProgress: (i, n) => { V.batch = { week, i, n }; paint(); },
+    });
     V.batch = null; paint();
-    const msg = `${ok} drafted${failed.length ? `, ${failed.length} failed` : ''}`;
-    if (failed.length && STV.undoToast) STV.undoToast(msg, () => { if (!draftBusy() && brand().id === bid) draftRun(bid, week, failed.filter((id) => draftables(group(week)).some((c) => c.id === id))); }, 'Retry');
+    const msg = `${done.length} drafted${failed.length ? `, ${failed.length} failed` : ''}`;
+    if (failed.length && STV.undoToast) STV.undoToast(msg, () => { if (!draftBusy() && brand().id === bid) draftRun(bid, week, failed); }, 'Retry');
     else toast(msg);
   }
-  const group = (week) => { const g = groupByWeek(view(brand().id), { today: todayKey() }).find((w) => w.week === week); return g ? g.items : []; };
   ACT.stDraftAll = (a) => {
     if (!guard() || !STV.draft || draftBusy()) return;
     const ids = draftables(group(a.dataset.id)).map((c) => c.id); if (!ids.length) return;

@@ -125,3 +125,19 @@ export function runLine(run, auto) {
   if (!auto) return 'Weekly planning is off' + (what ? ' · ' + what : '');
   return what || 'Weekly planning is on: the first run is next Monday';
 }
+
+/**
+ * Drafts `items` (content ids) one after another. Ids that are no longer draftable are skipped (a Retry passes the
+ * previous failures). `draft(id)` resolves { ok } or rejects; either way a failure is collected and the run goes on.
+ * When stillActive() turns false the rest count as failed without calling draft. onProgress(i, n) runs before each.
+ */
+export async function runDraftBatch(items, { draft, isDraftable = () => true, stillActive = () => true, onProgress = () => {} } = {}) {
+  const ids = (items || []).filter((id) => isDraftable(id)), done = [], failed = [];
+  for (let i = 0; i < ids.length; i++) {
+    if (!stillActive()) { failed.push(...ids.slice(i)); break; }
+    onProgress(i + 1, ids.length);
+    let r; try { r = await draft(ids[i]); } catch (e) { r = null; }
+    (r && r.ok ? done : failed).push(ids[i]);
+  }
+  return { done, failed };
+}
