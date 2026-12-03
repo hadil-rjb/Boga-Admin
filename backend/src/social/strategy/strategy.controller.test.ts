@@ -6,7 +6,7 @@ import { StrategyController } from "./strategy.controller";
 
 const req = { user: { sub: "u1", name: "Ann", role: "editor" } };
 const make = () => {
-  const svc: any = { plan: vi.fn(async () => ({ proposals: [], run: null })), approve: vi.fn(async () => ({})), pending: vi.fn(async () => []), runs: vi.fn(async () => []), reject: vi.fn(async () => ({})), suggest: vi.fn(async () => ({})) };
+  const svc: any = { plan: vi.fn(async () => ({ proposals: [], run: null })), approve: vi.fn(async () => ({})), pending: vi.fn(async () => []), trends: vi.fn(async () => ({})), runs: vi.fn(async () => []), reject: vi.fn(async () => ({})), suggest: vi.fn(async () => ({})) };
   return { svc, c: new StrategyController(svc) };
 };
 
@@ -42,5 +42,14 @@ describe("StrategyController", () => {
     const r = new Reflector();
     const roles = (m: keyof StrategyController) => r.get(ROLES, StrategyController.prototype[m]);
     for (const m of ["plan", "approve", "reject", "reopen", "regenerate", "suggest"] as const) expect(roles(m)).toEqual(["admin", "editor"]);
+  });
+  it("trends is readable by viewers but only admin and editor can force a refresh", () => {
+    const { c, svc } = make();
+    const viewer = { user: { sub: "u2", name: "Vic", role: "viewer" } };
+    c.trends(viewer, "b1", "1");
+    expect(svc.trends).toHaveBeenLastCalledWith("b1", false, { id: "u2", role: "viewer", name: "Vic" });
+    c.trends(req, "b1", "1");
+    expect(svc.trends).toHaveBeenLastCalledWith("b1", true, { id: "u1", role: "editor", name: "Ann" });
+    expect(new Reflector().get(ROLES, StrategyController.prototype.trends)).toBeUndefined();
   });
 });

@@ -71,10 +71,11 @@ export class StrategyController {
     return this.svc.suggest(brandId, { date: date(b?.date, "date"), topic: text(b?.topic, "topic", 200) }, actor(r));
   }
 
-  /** ?refresh=1 skips the 6 h cache */
-  @Roles("admin", "editor") @Get(":brandId/trends")
+  /** ?refresh=1 skips the 6 h cache; only admin and editor can force it, viewers read the cache */
+  @Get(":brandId/trends")
   trends(@Req() r: any, @Param("brandId") brandId: string, @Query("refresh") refresh?: string) {
-    return this.svc.trends(brandId, refresh === "1" || refresh === "true", actor(r));
+    const canRefresh = r.user.role === "admin" || r.user.role === "editor";
+    return this.svc.trends(brandId, canRefresh && (refresh === "1" || refresh === "true"), actor(r));
   }
 
   @Get(":brandId/runs")
