@@ -1,10 +1,10 @@
 /* ============================================================
    Studio Content UI: the Content calendar (#/content), the content page (#/content/:id), the AI rail and Send to Studio.
    installContent(ctx) registers PAGES.content and the ACT.ct* actions. The calendar looks and works like the Planner
-   (Month / Week / List, search, status filter, an Unplanned side panel); dragging a card only changes its planned date.
-   Its toolbar starts with the Calendar | Strategy switch; #/content/strategy is the Strategy view (strategy-ui.js),
-   reached through ctx.STV (this file adds modeSwitch, undoToast and changed to it, strategy-ui adds view, onRoute and
-   the proposal hooks the calendar's ghost tiles and open slots use).
+   (Month / Week / List, search, status filter, a side panel with Unplanned | Ideas); dragging a card only changes its
+   planned date. The Content section is calendar only: post ideas live on it (dashed tiles, ✦ Plan ▾ in the toolbar,
+   the Ideas tab), drawn and run by strategy-ui.js through ctx.STV (this file adds undoToast, changed, draft and
+   showIdeas to it). The old #/content/strategy lands on the calendar.
    ============================================================ */
 import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, draftRequest, applyDraft } from './content-ai.js';
 import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './content-fill.js';
@@ -38,7 +38,7 @@ export function installContent(ctx) {
      The Content calendar (#/content), in the Planner's look (its classes: .ptool, .pviews, .psearch, .pfilter, .cal,
      .cal-bar, .mcal, .mc-grid, .mcd, .cal-post, .week/.day, .l7, .pside, .tray, .dcard). Month (default), Week (day
      columns, no hours: content has no time; one day and a day strip on phones) and List (by date, undated last).
-     The side panel lists unplanned content. Dragging a card only changes its planned date (onto a day, or back onto
+     The side panel lists unplanned content, or the post ideas (its Ideas tab). Dragging a card only changes its planned date (onto a day, or back onto
      the panel to clear it); status never changes here, that stays on the content page. Viewers only look.
      ============================================================ */
   const { window: win } = ctx.scope;
@@ -82,10 +82,10 @@ export function installContent(ctx) {
 
   /* ============================================================
      Rhythm on the calendar (the brand's strategy, once it has 3+ pillars): pending proposals as dashed ghost tiles
-     (⋯: Approve, Reject, Open in Strategy), "+ Open slot" chips on the days that still need a post (Pick a pending
+     (a click or Enter opens the idea popover: Approve, Edit, Reject), "+ Open slot" chips on the days that still need a post (Pick a pending
      proposal, Suggest for this day, New content), "a/b planned" and the pillar most behind its target in the bar,
-     and a pillar stripe on content. Ghosts and slots only on today and later. Proposals come from the Strategy
-     view's cache when it is loaded, or are fetched for the visible days (pending only) and kept per range.
+     and a pillar stripe on content. Ghosts and slots only on today and later. Proposals come from strategy-ui's
+     cache when it is loaded, or are fetched for the visible days (pending only) and kept per range.
      ============================================================ */
   let RS = normalizeStrategy(undefined); // the brand's strategy, read once per calendar render
   const rhythmOn = () => isSetUp(RS);
@@ -143,9 +143,9 @@ export function installContent(ctx) {
   }
   const ghostLabel = (p) => { const i = pillarIndex(RS, p.pillar); return [p.format === 'carousel' ? 'Carousel' : 'Single', i >= 0 ? RS.pillars[i].name : p.pillar].filter(Boolean).join(' · '); };
   const ghostBusy = (p) => !!(STV.isBusy && STV.isBusy(p.id));
-  /** A pending proposal on a month or week day: dashed, in its pillar's colour; a click (or ⋯) opens its menu */
-  const ghost = (p) => `<div class="cal-post ct-cp st-ghost ${ghostBusy(p) ? 'busy' : ''}" role="button" tabindex="0" data-act="ctGhost" data-pid="${esc(p.id)}" style="--pc:${plColor(p.pillar) || 'var(--text-3)'}" aria-haspopup="${canPlan() ? 'menu' : 'false'}" aria-busy="${ghostBusy(p)}" aria-label="Proposed: ${esc(p.title || 'Untitled idea')}, ${esc(ghostLabel(p))}${canPlan() ? '. Approve or reject' : '. Open in Strategy'}">
-    <span class="cp-th">${ghostBusy(p) ? '<i class="spin" aria-hidden="true"></i>' : ic(p.format === 'carousel' ? 'layers' : 'doc', 16)}</span><span class="cp-b"><span class="cp-t">${esc(p.title || 'Untitled idea')}</span><b>Proposed · ${esc(ghostLabel(p))}</b></span>${canPlan() ? `<button type="button" class="ct-more" data-act="ctGhost" data-pid="${esc(p.id)}" aria-haspopup="menu" aria-label="Actions for the proposed ${esc(p.title || 'idea')}" tabindex="-1">${ic('more', 16)}</button>` : ''}</div>`;
+  /** A pending proposal on a month or week day: dashed, in its pillar's colour; a click (or Enter) opens the idea popover */
+  const ghost = (p) => `<div class="cal-post ct-cp st-ghost ${ghostBusy(p) ? 'busy' : ''}" role="button" tabindex="0" data-act="ctGhost" data-pid="${esc(p.id)}" style="--pc:${plColor(p.pillar) || 'var(--text-3)'}" aria-haspopup="dialog" aria-busy="${ghostBusy(p)}" aria-label="Proposed: ${esc(p.title || 'Untitled idea')}, ${esc(ghostLabel(p))}${canPlan() ? '. Approve, edit or reject' : ''}">
+    <span class="cp-th">${ghostBusy(p) ? '<i class="spin" aria-hidden="true"></i>' : ic(p.format === 'carousel' ? 'layers' : 'doc', 16)}</span><span class="cp-b"><span class="cp-t">${esc(p.title || 'Untitled idea')}</span><b>Proposed · ${esc(ghostLabel(p))}</b></span></div>`;
   /** "+ Open slot" on a day the rhythm still needs a post (viewers see it without the menu) */
   const slotChip = (k) => C.suggesting === k
     ? `<span class="ct-slot busy" role="status"><i class="spin" aria-hidden="true"></i><span>Suggesting…</span></span>`
@@ -190,7 +190,7 @@ export function installContent(ctx) {
     if (!cs.length && !gs.length) return `<div class="empty7">${ic('cal', 28)}<b>${list().length ? 'No content matches these filters' : 'No content yet'}</b><p class="sm-t">${list().length ? 'Clear a filter or plan something new.' : 'Plan a post: write it here, then send it to Studio.'}</p>${canPlan() ? `<button class="btn primary sm" data-act="ctNew">${ic('plus', 16)}New content</button>` : ''}</div>`;
     const dated = cs.filter((c) => validDate(c.date)).sort((a, b) => a.date.localeCompare(b.date) || STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || String(a.title || '').localeCompare(String(b.title || '')));
     const row = (c) => `<div class="l7r ct-l7r" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}"><span class="tt"><i class="pdot" style="--c:${stColor(c.status)}"></i></span><div class="thumbbox ct-ib">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 18)}</div><div style="min-width:0"><p>${esc(c.title || 'Untitled content')}</p>${fmtOf(c) || badges(c) ? `<small>${esc(fmtOf(c))}${badges(c) ? ' ' + badges(c) : ''}</small>` : ''}</div><span class="pfs">${nets(c).map(netIc).join('')}</span><span class="chip ct-stat"><span class="ct-dot" style="background:${stColor(c.status)}"></span>${esc(label(c.status))}</span>${moreBtn(c)}</div>`;
-    const grow = (p) => `<div class="l7r ct-l7r st-ghost ${ghostBusy(p) ? 'busy' : ''}" role="button" tabindex="0" data-act="ctGhost" data-pid="${esc(p.id)}" style="--pc:${plColor(p.pillar) || 'var(--text-3)'}" aria-haspopup="${canPlan() ? 'menu' : 'false'}" aria-label="Proposed: ${esc(p.title || 'Untitled idea')}"><span class="tt"><i class="pdot" style="--c:var(--pc)"></i></span><div class="thumbbox ct-ib">${ghostBusy(p) ? '<i class="spin" aria-hidden="true"></i>' : ic(p.format === 'carousel' ? 'layers' : 'doc', 18)}</div><div style="min-width:0"><p>${esc(p.title || 'Untitled idea')}</p><small>${esc(ghostLabel(p))}</small></div><span class="pfs"></span><span class="chip ct-stat st-gchip">Proposed</span>${canPlan() ? `<button type="button" class="ct-more" data-act="ctGhost" data-pid="${esc(p.id)}" aria-haspopup="menu" aria-label="Actions for the proposed ${esc(p.title || 'idea')}" tabindex="-1">${ic('more', 16)}</button>` : ''}</div>`;
+    const grow = (p) => `<div class="l7r ct-l7r st-ghost ${ghostBusy(p) ? 'busy' : ''}" role="button" tabindex="0" data-act="ctGhost" data-pid="${esc(p.id)}" style="--pc:${plColor(p.pillar) || 'var(--text-3)'}" aria-haspopup="dialog" aria-label="Proposed: ${esc(p.title || 'Untitled idea')}, ${esc(ghostLabel(p))}"><span class="tt"><i class="pdot" style="--c:var(--pc)"></i></span><div class="thumbbox ct-ib">${ghostBusy(p) ? '<i class="spin" aria-hidden="true"></i>' : ic(p.format === 'carousel' ? 'layers' : 'doc', 18)}</div><div style="min-width:0"><p>${esc(p.title || 'Untitled idea')}</p><small>${esc(ghostLabel(p))}</small></div><span class="pfs"></span><span class="chip ct-stat st-gchip">Proposed</span></div>`;
     const rows = [...dated.map((c) => ({ date: c.date, html: row(c) })), ...gs.map((p) => ({ date: p.date, html: grow(p), g: 1 }))].sort((a, b) => a.date.localeCompare(b.date) || (a.g || 0) - (b.g || 0)); // stable: content keeps its order, ghosts after it
     let last = '', out = '';
     rows.forEach((c) => {
@@ -201,10 +201,20 @@ export function installContent(ctx) {
     if (un.length) out += `<div class="l7d">Not planned yet</div>${un.map(row).join('')}`;
     return `<div class="l7">${out}</div>`;
   }
+  /* The side panel's tab (Unplanned | Ideas), remembered per viewer */
+  const TAB_KEY = 'uxb.ctSide.' + String(user._id || user.id || user.email || 'me');
+  C.tab = (() => { try { return localStorage.getItem(TAB_KEY) === 'ideas' ? 'ideas' : 'unplanned'; } catch (e) { return 'unplanned'; } })();
+  const setTab = (t) => { C.tab = t === 'ideas' ? 'ideas' : 'unplanned'; try { localStorage.setItem(TAB_KEY, C.tab); } catch (e) { /* private mode */ } };
+  ACT.ctTab = (a) => { if (C.tab === a.dataset.v) return; setTab(a.dataset.v); rerender(); };
+  /** strategy-ui planned new ideas: show them in the Ideas tab */
+  STV.showIdeas = () => { if (C.tab === 'ideas' && C.side) return; setTab('ideas'); C.side = true; calSync(); };
   function side() {
-    const L = unplanned(shown());
+    const L = unplanned(shown()), ideas = C.tab === 'ideas' && !!STV.ideasPanel, n = STV.ideaCount ? STV.ideaCount() : 0;
+    const tabs = `<div class="pviews ct-stabs" role="tablist" aria-label="Side panel">${[['unplanned', 'Unplanned', L.length], ['ideas', 'Ideas', n]].map(([k, l, c]) => { const on = (k === 'ideas') === ideas;
+      return `<button type="button" role="tab" aria-selected="${on}" class="${on ? 'on' : ''}" data-act="ctTab" data-v="${k}">${l}${c ? `<em>${c > 99 ? '99+' : c}</em>` : ''}</button>`; }).join('')}</div>`;
     const card = (c) => `<div class="dcard ct-dcard" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}" style="--sc:${stColor(c.status)}"><div class="thumbbox ct-ib">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 18)}</div><div class="grow"><p class="sm-t">${esc(c.title || 'Untitled content')}</p><small class="xs-t muted"><i class="pdot" style="--c:${stColor(c.status)}"></i>${esc([label(c.status), fmtOf(c)].filter(Boolean).join(' · '))}</small></div>${moreBtn(c)}</div>`;
-    return `<div class="widget pside ct-side" data-ctside><div class="pside-h"><b>Unplanned</b><span class="xs-t muted">${L.length}</span></div><p class="xs-t muted">${canPlan() ? 'Drag onto a day to plan it.' : 'Content with no planned date.'}</p>
+    if (ideas) return `<div class="widget pside ct-side" data-ctside="ideas">${tabs}<div class="pside-list">${STV.ideasPanel()}</div></div>`;
+    return `<div class="widget pside ct-side" data-ctside="unplanned">${tabs}<p class="xs-t muted">${canPlan() ? 'Drag onto a day to plan it.' : 'Content with no planned date.'}</p>
       <div class="pside-list">${L.length ? `<div class="tray">${L.map(card).join('')}</div>` : '<p class="xs-t muted">Everything has a date.</p>'}</div></div>`;
   }
   function calendar() {
@@ -222,17 +232,11 @@ export function installContent(ctx) {
         ${active ? `<div class="pdd-sep"></div><button type="button" class="pf-reset" data-act="ctfReset">Clear filters</button>` : ''}</div></div>`;
     const views = [['month', 'Month'], ['week', 'Week'], ['list', 'List']];
     return `<div class="ptool ct-tool">
-      <div class="ptool-l">${modeSwitch('calendar')}<button class="btn secondary ptoday" data-act="ctNav" data-n="0">Today</button><div class="pviews" role="tablist">${views.map(([k, l]) => `<button role="tab" aria-selected="${C.view === k}" class="${C.view === k ? 'on' : ''}" data-act="ctView" data-v="${k}">${l}</button>`).join('')}</div></div>
+      <div class="ptool-l"><button class="btn secondary ptoday" data-act="ctNav" data-n="0">Today</button><div class="pviews" role="tablist">${views.map(([k, l]) => `<button role="tab" aria-selected="${C.view === k}" class="${C.view === k ? 'on' : ''}" data-act="ctView" data-v="${k}">${l}</button>`).join('')}</div></div>
       <div class="ptool-r"><label class="psearch">${ic('search', 18)}<input id="ctQ" type="search" placeholder="Search..." value="${esc(C.q)}" aria-label="Search content" autocomplete="off"></label>
-        ${canPlan() ? `<button class="btn secondary ct-seas" data-act="ctSeasons" title="Plan greetings and seasonal posts">${ic('star', 16)}<span>Seasonal</span></button>` : ''}${filter}<button class="picon ${C.side ? 'on' : ''}" data-act="ctSide" aria-pressed="${C.side}" title="${C.side ? 'Hide' : 'Show'} the unplanned panel" aria-label="Unplanned panel">${ic('panelR', 18)}</button></div></div>
+        ${canPlan() ? `<button class="btn secondary ct-seas" data-act="ctSeasons" title="Plan greetings and seasonal posts">${ic('star', 16)}<span>Seasonal</span></button>` : ''}${canPlan() && STV.planMenu ? STV.planMenu() : ''}${filter}<button class="picon ${C.side ? 'on' : ''}" data-act="ctSide" aria-pressed="${C.side}" title="${C.side ? 'Hide' : 'Show'} the side panel" aria-label="Side panel: unplanned content and ideas">${ic('panelR', 18)}</button></div></div>
       <div class="pl7 ct-pl7 ${C.side ? '' : 'noside'}"><div class="widget pcal ct-cal ${C.view === 'week' ? 'ctweek' : C.view}" style="padding:${C.view === 'list' ? 10 : 0}px">${C.view === 'month' ? monthView() : C.view === 'list' ? listView() : weekView()}</div>${C.side ? side() : ''}</div>${(setTimeout(fitCal, 0), '')}`;
   }
-  /** Calendar | Strategy, left of the views (also drawn by the Strategy view's toolbar) */
-  function modeSwitch(cur) {
-    return `<div class="pviews ct-modes" role="tablist" aria-label="Content mode">${[['calendar', 'Calendar'], ['strategy', 'Strategy']].map(([k, l]) => `<button role="tab" aria-selected="${cur === k}" class="${cur === k ? 'on' : ''}" data-act="ctMode" data-v="${k}">${l}</button>`).join('')}</div>`;
-  }
-  STV.modeSwitch = modeSwitch;
-  ACT.ctMode = (a) => { const h = a.dataset.v === 'strategy' ? '#/content/strategy' : '#/content'; if (location.hash.split('?')[0] !== h) location.hash = h; };
   /** The calendar and the side panel run down to the bottom of the window (like the Planner) */
   function fitCal() {
     const g = document.querySelector('.ct-pl7'); if (!g) return;
@@ -986,9 +990,9 @@ export function installContent(ctx) {
     t: 'Content', s: 'Plan and write posts before you design them',
     actions: () => (persist.readOnly || location.hash.split('/')[2] ? '' : `<button class="btn primary" data-act="ctNew">${ic('plus')}New content</button>`),
     view: (arg) => {
-      if (STV.onRoute) STV.onRoute(); // the sidebar's count of ideas waiting
+      if (STV.onRoute) STV.onRoute(); // the sidebar's count of ideas waiting, and the ideas themselves
       if (!arg) { setTimeout(syncModal); return calendar(); }
-      if (arg === 'strategy' && STV.view) { closeModal({ nav: false }); return STV.view(); }
+      if (arg === 'strategy') { location.replace('#/content'); return ''; } // the old Strategy page (bell links, bookmarks): the calendar has it all
       closeModal({ nav: false }); setTimeout(() => mounted(pageEl())); return page(decodeURIComponent(arg));
     },
     /** only ?content= changed: open, switch or close the modal; the calendar stays as it is */
@@ -1184,24 +1188,11 @@ export function installContent(ctx) {
       if (k === 'open') ACT.ctOpen(card); else if (k === 'draft') ACT.ctDraft({ dataset: { cid: id } }); else if (k === 'unplan') unplanContent(id); else if (k === 'delete') deleteContent(id);
     });
   }
-  /* A ghost tile (pending proposal): Approve, Reject, Open in Strategy. Viewers go straight to Strategy */
+  /* A ghost tile (pending proposal): opens the idea popover (strategy-ui); viewers see it without the buttons */
   ACT.ctGhost = (a, e) => {
     e && e.stopPropagation && e.stopPropagation();
-    const tile = a.closest('[data-pid].st-ghost') || a, p = GH.get(tile.dataset.pid); if (!p) return;
-    if (!canPlan()) return STV.focus && STV.focus(p.id);
-    if (menu && menu.from === tile) return closeMenu(true);
-    if (ghostBusy(p)) return;
-    const r = (a.classList.contains('ct-more') ? a : tile).getBoundingClientRect();
-    menuAt(tile, a.classList.contains('ct-more') ? r.left : r.left + 8, r.bottom + 4,
-      mItem('approve', 'Approve', 'check') + mItem('reject', 'Reject…', 'x') + '<div class="ct-menu-sep" role="separator"></div>' + mItem('open', 'Open in Strategy', 'trend'),
-      p.title || 'Proposed idea', (b) => {
-        if (b.dataset.m === 'approve') STV.approve && STV.approve(p);
-        else if (b.dataset.m === 'reject' && STV.reject) { // the tile may have been repainted away: its new copy, else where the menu opened
-          const now = tile.isConnected ? tile : document.querySelector(`.st-ghost[data-pid="${CSS.escape(p.id)}"]`);
-          STV.reject(now || { getBoundingClientRect: () => r, contains: () => false, isConnected: false, focus() {} }, p);
-        }
-        else if (STV.focus) STV.focus(p.id); else location.hash = '#/content/strategy';
-      });
+    const tile = a.closest('[data-pid].st-ghost') || a, p = GH.get(tile.dataset.pid);
+    if (p && STV.openIdea) STV.openIdea(tile, p);
   };
   /* An open slot: pick a pending proposal (approves it on this day), suggest one for the day (AI), or new content */
   ACT.ctSlot = (a, e) => {
@@ -1289,13 +1280,14 @@ export function installContent(ctx) {
     const t = e.target; if (!t || !t.matches) return;
     if (t.matches('[data-act="ctOpen"][data-cid]')) { e.preventDefault(); ACT.ctOpen(t); }
     else if (t.matches('.cal-post[data-act="ctGhost"]')) { e.preventDefault(); ACT.ctGhost(t); } // list rows: engine.js clicks .l7r on Enter
+    else if (t.matches('[data-act="stIdea"]') && ACT.stIdea) { e.preventDefault(); ACT.stIdea(t); } // an Ideas row
     else if (t.matches('[data-act="ctNew"][data-ctday][role="button"]')) { e.preventDefault(); ACT.ctNew(t); }
   });
 
   /* drag a card onto a day to plan it, or onto the Unplanned panel to clear its date (the status never changes here).
      Capture phase, so the Planner's own .day drop handler (engine.js) never sees a content drag. */
   const ctDrag = (e) => !!(e.dataTransfer && [...e.dataTransfer.types].includes('text/content'));
-  const target = (e) => e.target.closest && (e.target.closest('[data-ctday]') || e.target.closest('[data-ctside]'));
+  const target = (e) => e.target.closest && (e.target.closest('[data-ctday]') || e.target.closest('[data-ctside="unplanned"]'));
   const clearOver = (keep) => document.querySelectorAll('[data-ctday].over,[data-ctside].over').forEach((x) => x !== keep && x.classList.remove('over'));
   document.addEventListener('dragstart', (e) => {
     const c = e.target.closest && e.target.closest('[data-ctdrag]'); if (!c || !canPlan()) return;

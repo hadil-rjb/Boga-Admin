@@ -13568,11 +13568,11 @@ const wrapEd = (w) => {
 const edApi = { all: () => edAll(), stage: () => edStage(), panel: () => edPanel(), props: () => edProps(), pages: () => edPages(), rail: () => edRail() };
 /* the shell (video-studio.js) takes videos over: rail, transport, timeline and inspector; the footage editor is its `video` source */
 /* the Content calendar (#/content); the content page, AI rail and Send to Studio extend this ctx */
-/* STV: the Strategy view's hooks shared by both (content-ui adds the Calendar | Strategy switch and undoToast, strategy-ui the view) */
+/* STV: the post ideas' hooks shared by both (content-ui adds undoToast, changed, draft and showIdeas; strategy-ui the cache, ✦ Plan, the Ideas tab and the idea popover) */
 const STV = {};
 installContent({ S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, save: () => save(), persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV, scope: runtime.scope });
 installStrategy({ ACT, BKP, ic, esc, toast, user, brand, save: () => save(), persist, api, rerender, scope: runtime.scope });
-installStrategyView({ S, ACT, ic, esc, toast, user, brand, saveContent, save: () => save(), persist, api, route, STV, paintPending,
+installStrategyView({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, route, STV, paintPending,
   openSettings: () => { BK.tab = 'strategy'; if (location.hash === '#/brand') route(); else location.hash = '#/brand'; }, scope: runtime.scope });
 /* a design sent from Content opens with its fill notice: text that found no layer (Copy) and text longer than its box
    (Select). It is a panel over the canvas, not a modal, so Select can show the layer while every row stays; only OK or

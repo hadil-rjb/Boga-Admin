@@ -1,12 +1,11 @@
 /* ============================================================
-   Studio Strategy View helpers: the pure part of the Strategy inbox (#/content/strategy), with no DOM. groupByWeek()
-   lays proposals out by week, whyChips() cleans a proposal's sources for its "Why" line, reconcile() links an approved
+   Studio Strategy View helpers: the pure part of the post ideas on the Content calendar (ghost tiles, the Ideas
+   panel), with no DOM. whyChips() cleans a proposal's sources for its reason chips, reconcile() links an approved
    proposal to the content made from it, decideApproval() and undoApprovals() are one approval (server first) and its
-   undo (reopen first), planRange() turns Plan ▾ choices into a date
-   window, and the label helpers write the dates and the last-run line. Dates are YYYY-MM-DD. Unit-tested
-   (strategy-view.test.js).
+   undo (reopen first), planRange() turns Plan ▾ choices into a date window, runDraftBatch() drafts approved ideas one
+   by one, and dayLabel() writes the dates. Dates are YYYY-MM-DD. Unit-tested (strategy-view.test.js).
    ============================================================ */
-import { weekStart, followingWeek } from './strategy-model.js';
+import { followingWeek } from './strategy-model.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -14,7 +13,6 @@ const KINDS = ['news', 'event', 'occasion', 'pillar'];
 const pad2 = (n) => String(n).padStart(2, '0');
 const utc = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
 const key = (dt) => `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
-const shift = (k, n) => { const d = utc(k); d.setUTCDate(d.getUTCDate() + n); return key(d); };
 const isDate = (k) => typeof k === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(k) && key(utc(k)) === k;
 const str = (v) => (typeof v === 'string' ? v : '');
 
@@ -25,23 +23,6 @@ export function dayLabel(date, month = false) {
   return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()}${month ? ' ' + MONTHS[d.getUTCMonth()] : ''}`;
 }
 const shortDate = (date) => { const d = utc(date); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
-
-/** Weeks (Monday to Sunday) of pending and approved proposals, sorted by date. Rejected ones are left out; expired ones
- *  (and, when `today` is given, pending ones whose day has passed) are left out and counted in the array's `expired` */
-export function groupByWeek(proposals, { today } = {}) {
-  const weeks = new Map();
-  let expired = 0;
-  const list = (Array.isArray(proposals) ? proposals : []).filter((p) => p && isDate(p.date)).sort((a, b) => a.date.localeCompare(b.date));
-  for (const p of list) {
-    const status = p.status || 'pending';
-    if (status === 'expired' || (status === 'pending' && isDate(today) && p.date < today)) { expired++; continue; }
-    if (status !== 'pending' && status !== 'approved') continue;
-    const week = weekStart(p.date);
-    if (!weeks.has(week)) weeks.set(week, { week, from: week, to: shift(week, 6), items: [] });
-    weeks.get(week).items.push(p);
-  }
-  return Object.assign([...weeks.values()], { expired });
-}
 
 /* Outlets of the news feeds by host, for chips whose source carries no outlet name */
 const OUTLETS = { 'cnbc.com': 'CNBC', 'fxstreet.com': 'FXStreet', 'marketwatch.com': 'MarketWatch' };
@@ -151,22 +132,6 @@ export function withPillarIds(contents, strategy) {
     const i = pillarIndex(strategy, c.pillar);
     return i >= 0 && list[i].id !== c.pillar ? { ...c, pillar: list[i].id } : c;
   });
-}
-
-/** 'This week', 'Next week' or 'Week of 14 Dec' for the week starting on `monday` */
-export function weekTitle(monday, today) {
-  const cur = weekStart(today);
-  if (monday === cur) return 'This week';
-  if (monday === shift(cur, 7)) return 'Next week';
-  return 'Week of ' + shortDate(monday);
-}
-
-/** The last planning run, for the line under the Strategy header */
-export function runLine(run, auto) {
-  const at = run && typeof run.at === 'string' && isDate(run.at.slice(0, 10)) ? dayLabel(run.at.slice(0, 10), true) : '';
-  const what = run && at ? `${run.kind === 'weekly' ? 'Weekly run' : 'Last plan'}: ${at}${run.error ? ' failed: ' + run.error : `, ${run.proposed || 0} proposed`}` : '';
-  if (!auto) return 'Weekly planning is off' + (what ? ' · ' + what : '');
-  return what || 'Weekly planning is on: the first run is next Monday';
 }
 
 /**

@@ -1,34 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { groupByWeek, whyChips, reconcile, planRange, pillarIndex, withPillarIds, runLine, weekTitle, dayLabel, runDraftBatch, approveNonce, decideApproval, undoApprovals } from './strategy-view.js';
+import { whyChips, reconcile, planRange, pillarIndex, withPillarIds, dayLabel, runDraftBatch, approveNonce, decideApproval, undoApprovals } from './strategy-view.js';
 
 const P = (id, date, status = 'pending', extra = {}) => ({ id, date, status, title: id, format: 'single', pillar: '', sources: [], run: { id: 'r1', kind: 'manual', at: '2026-12-03T08:00:00Z' }, ...extra });
-
-describe('groupByWeek', () => {
-  it('puts a Tue 15 Dec proposal in the week of Mon 14 Dec', () => {
-    const g = groupByWeek([P('a', '2026-12-15')]);
-    expect(g).toHaveLength(1);
-    expect(g[0]).toMatchObject({ week: '2026-12-14', from: '2026-12-14', to: '2026-12-20' });
-    expect(g[0].items.map((p) => p.id)).toEqual(['a']);
-  });
-  it('keeps pending and approved, sorted by date, and leaves rejected out', () => {
-    const g = groupByWeek([P('c', '2026-12-18', 'approved'), P('b', '2026-12-16'), P('x', '2026-12-17', 'rejected'), P('d', '2026-12-22')]);
-    expect(g.map((w) => w.week)).toEqual(['2026-12-14', '2026-12-21']);
-    expect(g[0].items.map((p) => p.id)).toEqual(['b', 'c']);
-  });
-  it('excludes expired proposals and counts them', () => {
-    const g = groupByWeek([P('e', '2026-12-01', 'expired'), P('f', '2026-12-02', 'expired'), P('a', '2026-12-15')]);
-    expect(g.flatMap((w) => w.items).map((p) => p.id)).toEqual(['a']);
-    expect(g.expired).toBe(2);
-  });
-  it('counts a pending proposal whose day has passed as expired when today is given', () => {
-    const g = groupByWeek([P('old', '2026-12-01'), P('a', '2026-12-15')], { today: '2026-12-03' });
-    expect(g.expired).toBe(1);
-    expect(g.flatMap((w) => w.items).map((p) => p.id)).toEqual(['a']);
-  });
-  it('ignores entries without a valid date', () => {
-    expect(groupByWeek([P('a', 'soon'), null]).length).toBe(0);
-  });
-});
 
 describe('whyChips', () => {
   it('keeps a news chip url and drops an empty label', () => {
@@ -196,18 +169,6 @@ describe('pillars', () => {
 
 describe('labels', () => {
   it('dayLabel', () => { expect(dayLabel('2026-12-15')).toBe('Tue 15'); expect(dayLabel('2026-12-15', true)).toBe('Tue 15 Dec'); });
-  it('weekTitle is relative to today', () => {
-    expect(weekTitle('2026-11-30', '2026-12-03')).toBe('This week');
-    expect(weekTitle('2026-12-07', '2026-12-03')).toBe('Next week');
-    expect(weekTitle('2026-12-14', '2026-12-03')).toBe('Week of 14 Dec');
-  });
-  it('runLine', () => {
-    expect(runLine({ kind: 'weekly', at: '2026-12-07T06:00:00Z', proposed: 6 }, true)).toBe('Weekly run: Mon 7 Dec, 6 proposed');
-    expect(runLine({ kind: 'weekly', at: '2026-12-07T06:00:00Z', proposed: 0, error: 'No AI key' }, true)).toBe('Weekly run: Mon 7 Dec failed: No AI key');
-    expect(runLine(null, false)).toBe('Weekly planning is off');
-    expect(runLine({ kind: 'manual', at: '2026-12-03T09:00:00Z', proposed: 3 }, false)).toBe('Weekly planning is off · Last plan: Thu 3 Dec, 3 proposed');
-    expect(runLine(null, true)).toBe('Weekly planning is on: the first run is next Monday');
-  });
 });
 
 describe('runDraftBatch', () => {
