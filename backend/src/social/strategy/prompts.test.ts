@@ -55,6 +55,18 @@ describe("buildPlanPrompt", () => {
   });
 });
 
+describe("brand rules in prompts", () => {
+  const rules = { ...pack, brand: { ...pack.brand, dos: "DO-USE-PLAIN-WORDS", donts: "DONT-MENTION-COMPETITORS" } };
+  it("plan and trends prompts carry the dos, donts and the signals wording", () => {
+    for (const p of [buildPlanPrompt(rules), buildTrendsPrompt(rules)]) {
+      expect(p.system).toContain("DONT-MENTION-COMPETITORS");
+      expect(p.system).toContain("DO-USE-PLAIN-WORDS");
+      expect(p.system).toContain("the signals listed below (headlines, events, occasions)");
+      expect(p.system).not.toContain("given in the brief or the copy;");
+    }
+  });
+});
+
 describe("trends", () => {
   it("parseTrends drops Upcoming without an event source", () => {
     const arr = [

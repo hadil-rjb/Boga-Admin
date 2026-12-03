@@ -22,6 +22,7 @@ export type SignalPack = {
   skipped: string[];
 };
 
+const FACTS = "Only state facts given in the brief, the copy or the signals listed below (headlines, events, occasions)";
 const KINDS: SourceKind[] = ["news", "event", "occasion", "pillar"];
 const HEATS = ["Rising", "Hot", "Upcoming"] as const;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -46,7 +47,7 @@ Occasions (date | name):\n${line(p.occasions.slice(0, 20).map((o) => `- ${clip(o
 export function buildPlanPrompt(p: SignalPack, extra = 0): { system: string; user: string; maxTokens: number } {
   const max = p.slots.length + Math.max(0, extra);
   const b = p.brand;
-  const common = brandCommon({ brand: b.name, lang: b.lang, voice: b.voice });
+  const common = brandCommon({ brand: b.name, lang: b.lang, voice: b.voice, dos: b.dos, donts: b.donts, facts: FACTS });
   const fm = p.strategy.rhythm?.formats ?? {};
   const system = `${common}
 You are the content strategist for this brand. Propose the posts to publish on the dates given, as ONE JSON array and nothing else (no prose, no code fence).
@@ -133,7 +134,7 @@ export function parsePlan(text: string, pack: SignalPack): ProposalDraft[] {
 
 export function buildTrendsPrompt(p: SignalPack): { system: string; user: string; maxTokens: number } {
   const b = p.brand;
-  const system = `${brandCommon({ brand: b.name, lang: b.lang, voice: b.voice })}
+  const system = `${brandCommon({ brand: b.name, lang: b.lang, voice: b.voice, dos: b.dos, donts: b.donts, facts: FACTS })}
 You are the content strategist for this brand. From the signals given, name 5 to 8 topics worth posting about now. Reply with ONE JSON array and nothing else (no prose, no code fence).
 Each item: {"topic":"...","why":"one sentence on why it matters to this audience","heat":"Rising|Hot|Upcoming","sources":[{"kind":"news|event","label":"...","url":"...","date":"YYYY-MM-DD"}]}.
 - "Hot": in the news right now. "Rising": news that is picking up. "Upcoming": use it ONLY when the topic cites a dated event from the list.

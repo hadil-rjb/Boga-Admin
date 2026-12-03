@@ -28,11 +28,11 @@ const STYLE: Record<string, string> = { improve: "Improve it: clearer and strong
 const ERR = "The AI answer could not be read — try again";
 
 /** The brand-voice block shared by every content prompt (also used by the strategy prompts) */
-export function brandCommon(b: { brand: string; lang?: string; nets?: string; voice?: string; dos?: string; donts?: string }): string {
+export function brandCommon(b: { brand: string; lang?: string; nets?: string; voice?: string; dos?: string; donts?: string; facts?: string }): string {
   return `You help write social media posts for the brand "${clip(b.brand, 120)}". Write in ${clip(b.lang, 40) || "English"}. The post is for ${b.nets || "Instagram and LinkedIn"}.
 Brand voice: ${clip(b.voice, 2000) || "clear, friendly and expert"}.
 ${b.dos ? `Always: ${clip(b.dos, 1000)}.` : ""} ${b.donts ? `Never: ${clip(b.donts, 1000)}.` : ""}
-Only state facts given in the brief or the copy; never invent figures, dates or promises.`;
+${b.facts ?? "Only state facts given in the brief or the copy"}; never invent figures, dates or promises.`;
 }
 
 export function buildContentPrompt(d: ContentInput): { system: string; user: string; maxTokens: number } {
