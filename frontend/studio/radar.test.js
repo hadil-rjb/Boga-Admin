@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { IMPACT, CATS, CERT, STATUS, LEAD, imp, countdown, prepDay, prepInfo, upNext, dayHeat, eventsOnDay, econToEvents, mergeEvents, eventToContent, cleanEvent, cleanStory, storeStatus, removeById, upsert } from './radar.js';
+import { marketDay, isMarket, IMPACT, CATS, CERT, STATUS, LEAD, imp, countdown, prepDay, prepInfo, upNext, dayHeat, eventsOnDay, econToEvents, mergeEvents, eventToContent, cleanEvent, cleanStory, storeStatus, removeById, upsert } from './radar.js';
 
 const ev = (o) => ({ id: 'e1', title: 'Fed decision', date: '2026-12-09', impact: 5, cats: ['macro'], cert: 'confirmed', brief: 'FOMC meets.', angle: 'Poll: 25 or 50?', source: 'Federal Reserve calendar', status: '', ...o });
 
@@ -98,17 +98,42 @@ describe('econToEvents', () => {
     { id: 'tv2', at: '2026-12-04T15:00:00Z', country: 'EU', currency: 'EUR', title: 'Retail Sales', en: 'EU Retail Sales (MoM)', impact: 'medium', forecast: null, previous: '0.1%' },
     { id: 'tv3', at: '2026-12-04T16:00:00Z', country: 'US', title: 'Baker Hughes', en: 'US Baker Hughes Rig Count', impact: 'low' },
   ] };
-  it('keeps high (4) and medium (3), drops low', () => {
+  it('keeps only high-impact events by default; headline releases are 5, the rest 4', () => {
     const L = econToEvents(feed, '2026-12-04');
-    expect(L.map((e) => e.impact)).toEqual([4, 3]);
-    expect(L[0]).toMatchObject({ id: 'econ:2026-12-04:us-nonfarm-payrolls', title: 'US Nonfarm Payrolls', date: '2026-12-04', cats: ['macro'], cert: 'confirmed', status: '', auto: true });
+    expect(L.map((e) => e.impact)).toEqual([5]);
+    expect(L[0]).toMatchObject({ id: 'econ:2026-12-04:us-nonfarm-payrolls', title: 'US Nonfarm Payrolls', date: '2026-12-04', cats: ['macro'], cert: 'confirmed', status: '', auto: true, country: 'US' });
+    expect(L[0].time).toMatch(/^\d\d:\d\d$/);
     expect(L[0].brief).toContain('Forecast 150K');
     expect(L[0].brief).toContain('previous 120K');
+  });
+  it('adds medium (3) only with includeMedium; low is always dropped', () => {
+    expect(econToEvents(feed, '2026-12-04', { includeMedium: true }).map((e) => e.impact)).toEqual([5, 3]);
+  });
+  it('marks the headline releases as 5', () => {
+    const hi = (country, en) => ({ country, en, impact: 'high' });
+    const L = econToEvents([hi('US', 'US Core Inflation Rate (MoM)'), hi('US', 'US CPI (YoY)'), hi('US', 'US Fed Interest Rate Decision'), hi('US', 'FOMC Statement'), hi('US', 'US GDP Growth Rate QoQ'),
+      hi('EU', 'ECB Interest Rate Decision'), hi('EU', 'EU Deposit Facility Rate'), hi('US', 'US ISM Manufacturing PMI'), hi('GB', 'UK GDP Growth Rate'), hi('GB', 'BoE Interest Rate Decision'), hi('US', 'US NFP')], '2026-12-10');
+    expect(L.map((e) => [e.title, e.impact])).toEqual([
+      ['US Core Inflation Rate (MoM)', 4], ['US CPI (YoY)', 5], ['US Fed Interest Rate Decision', 5], ['FOMC Statement', 5], ['US GDP Growth Rate QoQ', 5],
+      ['ECB Interest Rate Decision', 5], ['EU Deposit Facility Rate', 5], ['US ISM Manufacturing PMI', 4], ['UK GDP Growth Rate', 4], ['BoE Interest Rate Decision', 4], ['US NFP', 5]]);
   });
   it('takes a plain array, drops bad rows and duplicates', () => {
     const L = econToEvents([{ title: 'CPI', impact: 'high' }, { title: 'CPI', impact: 'high' }, null, { impact: 'high' }], '2026-12-10');
     expect(L.map((e) => e.id)).toEqual(['econ:2026-12-10:cpi']);
     expect(econToEvents(null, '2026-12-10')).toEqual([]);
+  });
+});
+
+describe('marketDay', () => {
+  it('sums up the market events of a day, biggest first', () => {
+    const L = [{ id: 'econ:d:a', title: 'US ISM', date: '2026-12-10', impact: 4, time: '16:00' }, { id: 'econ:d:b', title: 'US CPI', date: '2026-12-10', impact: 5, time: '14:30' },
+      { id: 'econ:d:c', title: 'US Claims', date: '2026-12-10', impact: 4, time: '14:30' }, ev({ id: 'm', date: '2026-12-10' })];
+    const m = marketDay(L, '2026-12-10');
+    expect(m.label).toBe('US CPI +2');
+    expect(m.top.impact).toBe(5);
+    expect(m.list.map((e) => e.id)).toEqual(['econ:d:b', 'econ:d:c', 'econ:d:a']);
+    expect(marketDay(L, '2026-12-11')).toBeNull();
+    expect(isMarket(L[3])).toBe(false);
   });
 });
 
@@ -171,10 +196,10 @@ describe('cleaning and storing', () => {
     expect(cleanStory({ title: ' ' })).toBeNull();
   });
   it('stores a status change, auto events included, without the auto flag', () => {
-    const auto = { id: 'econ:2026-12-04:cpi', title: 'CPI', date: '2026-12-04', impact: 4, cats: ['macro'], cert: 'confirmed', status: '', auto: true };
+    const auto = { id: 'econ:2026-12-04:cpi', title: 'CPI', date: '2026-12-04', impact: 4, cats: ['macro'], cert: 'confirmed', status: '', auto: true, country: 'US', time: '14:30' };
     const L = storeStatus([], auto, 'post', { contentId: 'c9' });
     expect(L).toHaveLength(1);
-    expect(L[0]).toMatchObject({ id: 'econ:2026-12-04:cpi', status: 'post', contentId: 'c9' });
+    expect(L[0]).toMatchObject({ id: 'econ:2026-12-04:cpi', status: 'post', contentId: 'c9', country: 'US', time: '14:30' });
     expect(L[0].auto).toBeUndefined();
     const L2 = storeStatus(L, L[0], 'skip');
     expect(L2).toHaveLength(1);

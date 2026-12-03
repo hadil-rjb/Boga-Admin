@@ -4667,7 +4667,7 @@ button.ct-slot:hover,button.ct-slot:focus-visible{color:var(--accent);border-col
 .ct-ai-warn{display:flex;gap:6px;align-items:flex-start;margin:0;color:var(--accent)}.ct-ai-warn .ic{flex:none;margin-top:2px}
 
 /* Events radar (radar-ui.js): impact colours 5 red, 4 orange, 3 amber, 2 blue, 1 grey; chips like occasion chips,
-   a dot on the day, a light heat tint on days with a 4–5 event, Up next and Running stories in the Ideas tab */
+   a dot on the day, a light heat tint on days with an impact-5 event, one market chip per day (Month), Up next and Running stories in the Ideas tab */
 :root{--rd-i5:#ef4444;--rd-i4:#f97316;--rd-i3:#f59e0b;--rd-i2:#3b82f6;--rd-i1:#94a3b8}
 .rd-i5{--ic:var(--rd-i5)}.rd-i4{--ic:var(--rd-i4)}.rd-i3{--ic:var(--rd-i3)}.rd-i2{--ic:var(--rd-i2)}.rd-i1{--ic:var(--rd-i1)}
 .rd-dot{flex:none;display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ic,var(--rd-i1))}
@@ -4678,8 +4678,17 @@ button.ct-slot:hover,button.ct-slot:focus-visible{color:var(--accent);border-col
 .rd-chip.rd-s-skip{opacity:.55}.rd-chip.rd-s-skip span{text-decoration:line-through}
 .rd-chip.rd-s-done{background:var(--pill);color:var(--text-2)}
 .rd-chip.rd-more{color:var(--text-3);background:transparent;padding-left:4px}
-.pcal .day.mcd.rd-h4,.ct-week .day.rd-h4{background:color-mix(in srgb,var(--rd-i4) 5%,var(--surface))}
-.pcal .day.mcd.rd-h5,.ct-week .day.rd-h5{background:color-mix(in srgb,var(--rd-i5) 7%,var(--surface))}
+.pcal .day.mcd.rd-h5,.ct-week .day.rd-h5{background:color-mix(in srgb,var(--rd-i5) 6%,var(--surface))}
+/* the day's market events in one quiet chip, and their modal */
+.rd-chip.rd-mkt{color:var(--text-2);background:transparent;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ic) 35%,var(--border))}.rd-chip.rd-mkt svg{color:var(--ic)}
+.rd-chip.rd-mkt:hover{background:color-mix(in srgb,var(--ic) 10%,transparent)}
+.rd-mlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.rd-mrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border)}.rd-mrow:first-child{border-top:0}
+.rd-mrow.rd-s-skip .rd-mt{opacity:.55;text-decoration:line-through}
+.rd-mtime{flex:none;width:40px;font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.rd-mt{flex:1;min-width:0;border:0;background:none;padding:0;text-align:left;font-size:14px;color:var(--text-1);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rd-mt:hover{text-decoration:underline}
+.rd-mc{flex:none;font-size:11px}
+.rd-macts{flex:none;display:inline-flex;gap:4px}
 .rd-row .tt{display:flex;align-items:center;justify-content:center}
 .rd-ib{color:var(--ic)}
 .rd-prep{flex:none;padding:1px 8px;border-radius:999px;border:1px solid var(--border);font-size:11.5px;font-weight:600;color:var(--text-2);white-space:nowrap}

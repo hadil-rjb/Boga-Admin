@@ -3,13 +3,14 @@
    on the shared hooks; content-ui.js draws its chips, day dots, heat tint, List rows, the "Events" filter group and
    the Radar ▾ menu from it, strategy-ui.js the Ideas tab's Up next and Running stories.
    Events are per brand (S.data[brand].events and .stories, synced with the brand through save()); the economic
-   calendar's high and medium events for the brand's markets (a brand with no markets picked gets them only if it is
+   calendar's high events (medium too under All) for the brand's markets (a brand with no markets picked gets them only if it is
    a finance brand; GET /social/calendar/events, fetched per visible day,
    in parallel, kept in memory; a failed day just shows none) join them as auto events, stored only once their status
-   changes. A click on an event opens it in a modal in the project's style: Make a post (a News content on the prep
+   changes. On Month a day's market events fold into one chip that lists them (Make a post / Skip each); the heat tint
+   marks days with an impact-5 event. A click on an event opens it in a modal in the project's style: Make a post (a News content on the prep
    day, then the content modal), Maybe, Skip, and Edit / Delete for stored events. Viewers only look.
    ============================================================ */
-import { IMPACT, CATS, CERT, STATUS, LEAD, WINDOW, imp, countdown, prepInfo, upNext, dayHeat, eventsOnDay, econToEvents, mergeEvents, eventToContent, cleanEvent, cleanStory, storeStatus, removeById, upsert, addDays, shortDay, endOf } from './radar.js';
+import { marketDay, isMarket, IMPACT, CATS, CERT, STATUS, LEAD, WINDOW, imp, countdown, prepInfo, upNext, dayHeat, eventsOnDay, econToEvents, mergeEvents, eventToContent, cleanEvent, cleanStory, storeStatus, removeById, upsert, addDays, shortDay, endOf } from './radar.js';
 import { normalizeStrategy } from './strategy-model.js';
 import { isFintech } from './occasions.js';
 
@@ -32,11 +33,11 @@ export function installRadar(ctx) {
 
   /* ---------- the calendar's filter: All / Big only / Off, remembered per viewer ---------- */
   const MODE_KEY = 'uxb.ctEv.' + String(user._id || user.id || user.email || 'me');
-  let mode = (() => { try { const v = localStorage.getItem(MODE_KEY); return MODES.some(([k]) => k === v) ? v : 'all'; } catch (e) { return 'all'; } })();
+  let mode = (() => { try { const v = localStorage.getItem(MODE_KEY); return MODES.some(([k]) => k === v) ? v : 'big'; } catch (e) { return 'big'; } })(); // new viewers start on Big only
   const setMode = (v) => { if (!MODES.some(([k]) => k === v)) return; mode = v; try { localStorage.setItem(MODE_KEY, v); } catch (e) { /* private mode */ } };
 
   /* ---------- auto events: the economic calendar, per day and market list ---------- */
-  const econ = new Map(); // 'date|countries' → { list, at, loading }
+  const econ = new Map(); // 'date|countries' → { rows (the feed's), at, loading }: one request per day and half hour, however often the calendar repaints
   /** The brand's markets (Brand kit → Strategy); a brand that never picked any gets the default ones only if it works in finance */
   const markets = () => { const b = brand() || {}, picked = b.strategy && Array.isArray(b.strategy.countries); return picked || isFintech(b) ? normalizeStrategy(b.strategy, b).countries : []; };
   const days = (from, to) => { const out = []; for (let k = from; k <= to && out.length < 120; k = addDays(k, 1)) out.push(k); return out; };
@@ -46,14 +47,15 @@ export function installRadar(ctx) {
     days(from, to).forEach((date) => {
       const k = date + '|' + ck, e = econ.get(k);
       if (e && (e.loading || Date.now() - e.at < 30 * 60000)) return; // a day is fetched again after half an hour
-      const x = { list: e ? e.list : null, at: Date.now(), loading: true }; econ.set(k, x);
+      const x = { rows: e ? e.rows : null, at: Date.now(), loading: true }; econ.set(k, x);
       api('/social/calendar/events?' + new URLSearchParams({ date, tz: tz(), countries: ck }))
-        .then((r) => { x.list = econToEvents(r, date); })
-        .catch(() => { if (!x.list) x.list = []; }) // no auto events that day rather than an error
+        .then((r) => { x.rows = r; })
+        .catch(() => { if (!x.rows) x.rows = []; }) // no auto events that day rather than an error
         .finally(() => { x.loading = false; x.at = Date.now(); repaint(); });
     });
   }
-  const autoIn = (from, to) => { const ck = markets().join(','), out = []; days(from, to).forEach((d) => { const e = econ.get(d + '|' + ck); if (e && e.list) out.push(...e.list); }); return out; };
+  /** The cached auto events from..to: high only, medium too when includeMedium (the All filter) */
+  const autoIn = (from, to, includeMedium = false) => { const ck = markets().join(','), out = []; days(from, to).forEach((d) => { const e = econ.get(d + '|' + ck); if (e && e.rows) out.push(...econToEvents(e.rows, d, { includeMedium })); }); return out; };
 
   /** Events seen at the last paint (auto ones included), so a click finds them */
   const known = new Map();
@@ -63,7 +65,7 @@ export function installRadar(ctx) {
   function eventsIn(from, to, { ignoreMode = false } = {}) {
     if (!ignoreMode && mode === 'off') return [];
     ensureEcon(from, to);
-    const L = mergeEvents(stored(), autoIn(from, to)).filter((e) => e && e.date <= to && endOf(e) >= from && (ignoreMode || mode !== 'big' || imp(e) >= 4));
+    const L = mergeEvents(stored(), autoIn(from, to, mode === 'all')).filter((e) => e && e.date <= to && endOf(e) >= from && (ignoreMode || mode !== 'big' || imp(e) >= 4));
     return remember(L);
   }
 
@@ -80,15 +82,26 @@ export function installRadar(ctx) {
   RD.modes = MODES;
   RD.setMode = setMode;
   RD.eventsIn = eventsIn;
-  /** A day's chips: events starting that day (or running into the first day shown), biggest first; at most `max` */
-  RD.dayChips = (L, k, first, max = 99) => {
-    const on = eventsOnDay(L, k).filter((e) => e.date === k || (k === first && e.date < k));
-    const more = on.length - max;
-    return on.slice(0, max).map((e) => chip(e, k)).join('') + (more > 0 ? `<button type="button" class="rd-chip rd-more" data-act="ctDay" data-date="${k}" aria-label="${more} more event${more > 1 ? 's' : ''} on this day">+${more} event${more > 1 ? 's' : ''}</button>` : '');
+  RD.big = (e) => imp(e) >= 4;
+  /** The day's market events as one quiet chip ("US CPI +2", coloured by the top one); a click lists them */
+  const marketChip = (m, k) => {
+    const n = m.list.length, tip = `${n} market event${n > 1 ? 's' : ''}: ${m.list.map((e) => (e.time ? e.time + ' ' : '') + e.title).join(', ')}`;
+    return `<button type="button" class="rd-chip rd-mkt rd-i${imp(m.top)}" data-act="rdMarket" data-date="${k}" title="${esc(tip)}" aria-label="${esc(tip)}" aria-haspopup="dialog">${ic('chart', 11)}<span>${esc(m.label)}</span></button>`;
   };
-  /** The day's top impact as a dot (header) and its class (heat tint for 4–5) */
+  /**
+   * A day's chips: events starting that day (or running into the first day shown), biggest first. With `collapse`
+   * (Month), the market events fold into one chip and at most `max` other events show, then "+N"; without (Week),
+   * every event gets its chip.
+   */
+  RD.dayChips = (L, k, first, { collapse = false, max = 99 } = {}) => {
+    let on = eventsOnDay(L, k).filter((e) => e.date === k || (k === first && e.date < k)), head = '';
+    if (collapse) { const m = marketDay(on, k); if (m) head = marketChip(m, k); on = on.filter((e) => !isMarket(e)); }
+    const more = on.length - max;
+    return head + on.slice(0, max).map((e) => chip(e, k)).join('') + (more > 0 ? `<button type="button" class="rd-chip rd-more" data-act="ctDay" data-date="${k}" aria-label="${more} more event${more > 1 ? 's' : ''} on this day">+${more}</button>` : '');
+  };
+  /** The day's top impact as a dot (header) and its class (heat tint only for a 5) */
   RD.dayDot = (L, k) => { const h = dayHeat(L, k); return h ? `<i class="rd-dot rd-i${h} rd-hd" title="Top event: ${IMPACT[h].name}" aria-hidden="true"></i>` : ''; };
-  RD.heatCls = (L, k) => { const h = dayHeat(L, k); return h >= 4 ? ` rd-heat rd-h${h}` : ''; };
+  RD.heatCls = (L, k) => { const h = dayHeat(L, k); return h >= 5 ? ` rd-heat rd-h${h}` : ''; };
   /** A List row for an event */
   RD.listRow = (e) => {
     const p = prepInfo(e, today());
@@ -103,7 +116,7 @@ export function installRadar(ctx) {
   RD.ideasSections = () => {
     const t = today();
     ensureEcon(t, addDays(t, 13)); // the next two weeks of the economic calendar; later days join once shown on the calendar
-    const L = remember(upNext(mergeEvents(stored(), autoIn(t, addDays(t, WINDOW))), t, { sort }));
+    const L = remember(upNext(mergeEvents(stored(), autoIn(t, addDays(t, WINDOW))), t, { sort })); // auto events: high only, whatever the calendar filter
     const seg = `<div class="seg rd-seg" role="group" aria-label="Sort">${[['date', 'By date'], ['size', 'By size']].map(([k, l]) => `<button type="button" class="${sort === k ? 'on' : ''}" data-act="rdSort" data-v="${k}" aria-pressed="${sort === k}">${l}</button>`).join('')}</div>`;
     const add = ro() ? '' : `<button type="button" class="btn ghost icon sm st-ib" data-act="rdNew" title="Add event" aria-label="Add event">${ic('plus', 16)}</button>`;
     const row = (e) => { const p = prepInfo(e, t);
@@ -222,6 +235,30 @@ export function installRadar(ctx) {
       onClose: () => { if (from && from.isConnected) from.focus({ preventScroll: true }); },
     });
   }
+  /** The day's market events in a small modal: impact dot, time, title, country; Make a post / Skip on each, a click on the title opens the event */
+  function marketModal(k, from) {
+    const list = () => { const m = marketDay(eventsIn(k, k), k); return m ? m.list : []; };
+    const row = (e) => { const c = e.contentId && contentOf(e.contentId);
+      return `<li class="rd-mrow ${e.status === 'skip' ? 'rd-s-skip' : ''}">${dot(e)}<span class="rd-mtime">${esc(e.time || '')}</span><button type="button" class="rd-mt" data-mo="${esc(e.id)}" title="${esc(name(e))}">${esc(e.title)}</button>${e.country ? `<span class="chip rd-mc">${esc(e.country)}</span>` : ''}
+        ${ro() ? (e.status ? `<span class="xs-t muted">${esc(stLab(e.status))}</span>` : '') : `<span class="rd-macts">${c ? `<button type="button" class="btn ghost sm" data-mp="${esc(e.id)}">Open post</button>` : `<button type="button" class="btn secondary sm" data-mp="${esc(e.id)}">${ic('plus', 14)}Make a post</button>`}<button type="button" class="btn ghost sm" data-ms="${esc(e.id)}" aria-pressed="${e.status === 'skip'}">${e.status === 'skip' ? 'Skipped' : 'Skip'}</button></span>`}</li>`; };
+    const body = () => { const L = list(); return L.length ? `<ul class="rd-mlist">${L.map(row).join('')}</ul>` : '<p class="sm-t muted">No market events on this day.</p>'; };
+    modal(`<div class="mh st-mh"><h2>Market events</h2><span class="st-mtag">${ic('cal', 14)}${esc(longDay(k))}</span><span class="grow"></span><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
+      <div class="mb" data-mlb>${body()}</div><div class="mf"><span class="xs-t muted grow">From the economic calendar for ${esc(markets().join(', '))}.</span><button class="btn secondary" data-close>Close</button></div>`, {
+      onMount: (bg, close) => {
+        const B = bg.querySelector('[data-mlb]');
+        bg.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); } });
+        bg.addEventListener('click', (ev) => {
+          const o = ev.target.closest('[data-mo]'), p = ev.target.closest('[data-mp]'), sk = ev.target.closest('[data-ms]');
+          if (o) { const e = findEvent(o.dataset.mo); close(); if (e) eventModal(e, from); return; }
+          if (p) { const e = findEvent(p.dataset.mp); close(); if (e) makePost(e, from); return; }
+          if (sk) { if (ro()) return; const e = findEvent(sk.dataset.ms); if (!e) return; setEvents(storeStatus(stored(), e, e.status === 'skip' ? '' : 'skip')); B.innerHTML = body(); }
+        });
+        const f = bg.querySelector('[data-mp],[data-mo],[data-close]'); if (f) f.focus();
+      },
+      onClose: () => { if (from && from.isConnected) from.focus({ preventScroll: true }); },
+    });
+  }
+  RD.market = marketModal;
   RD.open = (id, from) => { const e = findEvent(id); if (e) eventModal(e, from); else toast('That event is no longer in view'); };
   RD.add = (date) => { if (ro()) return toast('View only: ask an Owner or Editor'); const t = today(); eventModal({ title: '', date: date && date >= t ? date : t, impact: 3, cats: [], cert: 'confirmed' }, document.activeElement, true); };
 
@@ -276,6 +313,7 @@ export function installRadar(ctx) {
   const { ACT } = ctx;
   const closeDd = () => document.querySelectorAll('.ddm').forEach((m) => { m.hidden = true; });
   ACT.rdOpen = (a, ev) => { ev && ev.stopPropagation && ev.stopPropagation(); RD.open(a.dataset.eid, a); };
+  ACT.rdMarket = (a, ev) => { ev && ev.stopPropagation && ev.stopPropagation(); marketModal(a.dataset.date, a); };
   ACT.rdNew = (a) => { closeDd(); RD.add(a && a.dataset && a.dataset.date); };
   ACT.rdStories = () => { closeDd(); storiesModal(); };
   ACT.rdSort = (a) => { sort = a.dataset.v === 'size' ? 'size' : 'date'; repaint(); };

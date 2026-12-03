@@ -2,7 +2,7 @@
    Studio Events radar: the market and culture events a brand posts around, with no DOM.
    Per-brand `events` (S.data[brand].events, synced with the brand) are { id, title, date, end?, impact 1–5, cats[],
    cert, brief, angle, source, status: ''|post|maybe|skip|done, contentId? } and `stories` (running stories) are
-   { id, title, brief, impact }. Auto events come from the economic calendar (econToEvents: high → 4, medium → 3) and
+   { id, title, brief, impact }. Auto events come from the economic calendar (econToEvents: high → 4, headline releases 5, medium → 3 on request) and
    are not stored until their status changes (storeStatus); mergeEvents() lays the stored ones over them.
    countdown(), prepInfo() (lead days by impact), upNext() (the side panel list), dayHeat() (the calendar tint) and
    eventToContent() (Make a post: a News content on the prep day). Pure, unit-tested (radar.test.js).
@@ -77,26 +77,42 @@ export const eventsOnDay = (events, day) => (events || []).filter((e) => e && is
 export const dayHeat = (events, day) => eventsOnDay(events, day).reduce((m, e) => Math.max(m, imp(e)), 0);
 
 const slug = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
-const ECON = { high: 4, medium: 3 };
-/** Economic-calendar events of a day (the feed answer or its list) as radar events: high → 4, medium → 3, low dropped */
-export function econToEvents(feed, date) {
+/* Headline releases: high-impact events everyone talks about (impact 5); the other high ones are 4 */
+const HEADLINE = {
+  US: /\bCPI\b|consumer price index|^(US )?Inflation Rate|non ?-?farm payrolls|\bNFP\b|\bFOMC\b|\bFed(eral Reserve)?\b.*rate decision|\bGDP\b/i,
+  EU: /\bECB\b.*rate|deposit facility rate|main refinancing rate/i,
+};
+/** Economic-calendar events of a day (the feed answer or its list) as radar events: high → 4 (5 for the headline
+ *  releases), medium → 3 only with includeMedium, low dropped. Auto events carry country and local time. */
+export function econToEvents(feed, date, { includeMedium = false } = {}) {
   const rows = Array.isArray(feed) ? feed : feed && Array.isArray(feed.events) ? feed.events : [];
   const seen = new Set(), out = [];
   rows.forEach((r) => {
-    if (!r || !ECON[r.impact]) return;
+    if (!r || !(r.impact === 'high' || (includeMedium && r.impact === 'medium'))) return;
     const title = str(r.en).trim() || str(r.title).trim(); if (!title) return;
     const id = `econ:${date}:${slug(title)}`; if (seen.has(id)) return; seen.add(id);
+    const country = str(r.country).toUpperCase(), re = HEADLINE[country];
+    const impact = r.impact === 'medium' ? 3 : re && (re.test(title) || re.test(str(r.title))) ? 5 : 4;
     let time = '';
     if (r.at) { const t = new Date(r.at); if (!isNaN(t)) time = `${pad2(t.getHours())}:${pad2(t.getMinutes())}`; }
     const vals = [r.forecast ? `Forecast ${r.forecast}` : '', r.previous ? `${r.forecast ? 'previous' : 'Previous'} ${r.previous}` : ''].filter(Boolean).join(', ');
     out.push({
-      id, title, date, end: '', impact: ECON[r.impact], cats: ['macro'], cert: 'confirmed',
+      id, title, date, end: '', impact, cats: ['macro'], cert: 'confirmed',
       brief: `${title}${time ? ` at ${time}` : ''}.${vals ? ` ${vals}.` : ''}`, angle: '',
       source: 'Economic calendar' + (r.source === 'forexfactory' ? ' (Forex Factory)' : r.source === 'tradingview' ? ' (TradingView)' : ''),
-      status: '', auto: true,
+      status: '', auto: true, country, time,
     });
   });
   return out;
+}
+/** Whether an event comes from the economic calendar (auto, or stored after a status change) */
+export const isMarket = (e) => !!e && String(e.id || '').startsWith('econ:');
+
+/** A day's market events in one line: { list (biggest first, then by time), top, label: 'US CPI +2' }, or null when none */
+export function marketDay(events, day) {
+  const list = eventsOnDay(events, day).filter(isMarket).sort((a, b) => imp(b) - imp(a) || str(a.time).localeCompare(str(b.time)));
+  if (!list.length) return null;
+  return { list, top: list[0], label: list[0].title + (list.length > 1 ? ` +${list.length - 1}` : '') };
 }
 
 /** Stored events plus the auto ones not stored (a stored event with the same id wins), by date */
@@ -149,6 +165,8 @@ export function cleanEvent(x) {
     status: STATUS_IDS.includes(x.status) ? x.status : '',
   };
   if (str(x.contentId)) e.contentId = x.contentId;
+  if (str(x.country)) e.country = x.country.slice(0, 4);
+  if (/^\d\d:\d\d$/.test(str(x.time))) e.time = x.time;
   return e;
 }
 /** A clean running story, or null without a title */
