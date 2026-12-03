@@ -8,7 +8,7 @@ import { SocialContent } from "./schemas/content.schema";
 import { SocialPost } from "./schemas/post.schema";
 import { SocialTemplate } from "./schemas/template.schema";
 import { SocialWorkspace, WORKSPACE_ID } from "./schemas/workspace.schema";
-import { dropAt, hashOf, strip, withAt } from "./social.util";
+import { dropAt, hashOf, keepStrategyAuto, strip, withAt } from "./social.util";
 import { mergePost } from "./publishing/post-state";
 import { ConnectionsService } from "./publishing/connections.service";
 import { NotionService } from "./notion/notion.service";
@@ -85,9 +85,10 @@ export class WorkspaceService {
   async replace(dto: WorkspaceDto, actor: { role?: string } = {}) {
     const brandIds = dto.brands.map((b) => String(b.id));
     const owner = actor.role === "admin";
-    // approveContent is Owner-only: anyone else keeps the stored flag (false for a new brand)
+    // approveContent and strategy.auto are Owner-only: anyone else keeps the stored values (off for a new brand)
     const flags = owner ? new Map<string, boolean>() : await this.approveFlags(brandIds);
-    const lock = (id: string) => (owner ? {} : { approveContent: flags.get(id) ?? false });
+    const autos = owner ? new Map<string, boolean>() : await this.strategyAutos(brandIds);
+    const lock = (doc: Record<string, any>, id: string) => (owner ? doc : this.lockBrand(doc, flags.get(id) ?? false, autos.get(id) ?? false));
     const refused: { brandId: string; id: string }[] = [];
     if (!owner) {
       for (const b of dto.brands) {
@@ -102,7 +103,7 @@ export class WorkspaceService {
     await this.brands.bulkWrite(
       dto.brands.map(
         (b, order): AnyBulkWriteOperation => ({
-          replaceOne: { filter: { _id: String(b.id) }, replacement: { ...this.brandDoc({ id: b.id, kit: b, content: dto.data[b.id] }, order), ...lock(String(b.id)) }, upsert: true },
+          replaceOne: { filter: { _id: String(b.id) }, replacement: lock(this.brandDoc({ id: b.id, kit: b, content: dto.data[b.id] }, order), String(b.id)), upsert: true },
         }),
       ),
       { ordered: false },
@@ -160,6 +161,9 @@ export class WorkspaceService {
 
     // The flag as stored before this request: the guard uses it, and non-Owners can't change it
     const flags = actor.role === "admin" ? new Map<string, boolean>() : await this.approveFlags([...(dto.brands || []).map((b) => b.id), ...(dto.contents || []).map((c) => c.brandId)]);
+    // strategy.auto (weekly planning) is Owner-only too
+    const autos = actor.role === "admin" || !dto.brands?.length ? new Map<string, boolean>() : await this.strategyAutos(dto.brands.map((b) => b.id));
+    const lock = (doc: Record<string, any>, id: string) => (actor.role === "admin" ? doc : this.lockBrand(doc, flags.get(id) ?? false, autos.get(id) ?? false));
     if (dto.brands?.length) {
       const existing = new Map((await this.brands.find({}, { order: 1 }).lean()).map((b) => [b._id, b.order]));
       let next = existing.size;
@@ -176,7 +180,7 @@ export class WorkspaceService {
       );
       await this.brands.bulkWrite(
         dto.brands.map((b): AnyBulkWriteOperation => ({
-          replaceOne: { filter: { _id: b.id }, replacement: { ...this.brandDoc({ ...b, kit: keepDesignSystem(b.kit, systems.get(b.id)) }, orderOf(b.id)), ...(actor.role === "admin" ? {} : { approveContent: flags.get(b.id) ?? false }) }, upsert: true },
+          replaceOne: { filter: { _id: b.id }, replacement: lock(this.brandDoc({ ...b, kit: keepDesignSystem(b.kit, systems.get(b.id)) }, orderOf(b.id)), b.id), upsert: true },
         })),
         { ordered: false },
       );
@@ -200,6 +204,19 @@ export class WorkspaceService {
     if (dto.set !== undefined) $set.set = dto.set;
     if (Object.keys($set).length) await this.workspaces.updateOne({ _id: WORKSPACE_ID }, { $set }, { upsert: true });
     return { ok: true, ...designs, ...(refused.length ? { refused } : {}) };
+  }
+
+  private async strategyAutos(ids: string[]) {
+    const rows = await this.brands.find({ _id: { $in: [...new Set(ids.map(String))] } }, { "strategy.auto": 1 }).lean<{ _id: string; strategy?: { auto?: unknown } }[]>();
+    return new Map(rows.map((r) => [String(r._id), r.strategy?.auto === true]));
+  }
+
+  /** A brand document as a non-Owner may write it: approveContent and strategy.auto as stored */
+  private lockBrand(doc: Record<string, any>, approveContent: boolean, auto: boolean) {
+    const out: Record<string, any> = { ...doc, approveContent };
+    const strategy = keepStrategyAuto(doc.strategy, auto);
+    if (strategy) out.strategy = strategy;
+    return out;
   }
 
   /**

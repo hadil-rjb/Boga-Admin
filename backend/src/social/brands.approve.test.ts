@@ -33,6 +33,39 @@ describe("PATCH /social/brands/:id: approveContent is Owner-only", () => {
   });
 });
 
+describe("PATCH /social/brands/:id: strategy.auto is Owner-only", () => {
+  const withStored = (strategy?: any) => {
+    const t = setup();
+    (t.svc as any).brands.findById = () => ({ lean: async () => ({ _id: "b1", ...(strategy ? { strategy } : {}) }) });
+    return t;
+  };
+  it("an editor's strategy change keeps the stored auto", async () => {
+    const { svc, sets } = withStored({ auto: true, pillars: [] });
+    await svc.updateBrand("b1", { strategy: { auto: false, pillars: [{ id: "p1", name: "Edu", share: 100 }] } }, { role: "editor" });
+    expect(sets[0]).toEqual({ strategy: { auto: true, pillars: [{ id: "p1", name: "Edu", share: 100 }] } });
+  });
+  it("an editor can't turn it on for a brand that has none stored", async () => {
+    const { svc, sets } = withStored();
+    await svc.updateBrand("b1", { strategy: { auto: true, pillars: [] } }, { role: "editor" });
+    expect(sets[0]).toEqual({ strategy: { auto: false, pillars: [] } });
+  });
+  it("a brand an editor creates starts with weekly planning off", async () => {
+    const made: any[] = [];
+    const brands = { countDocuments: async () => 0, create: async (d: any) => { made.push(d); return { toObject: () => d }; } };
+    const none = {};
+    const svc = new BrandsService(brands as any, none as any, none as any, none as any, none as any, none as any, none as any, none as any, none as any, none as any);
+    await svc.createBrand({ name: "N", strategy: { auto: true, pillars: [] } } as any, { role: "editor" });
+    await svc.createBrand({ name: "O", strategy: { auto: true } } as any, { role: "admin" });
+    expect(made[0].strategy).toEqual({ auto: false, pillars: [] });
+    expect(made[1].strategy).toEqual({ auto: true });
+  });
+  it("an owner can change it", async () => {
+    const { svc, sets } = withStored({ auto: false });
+    await svc.updateBrand("b1", { strategy: { auto: true } }, { role: "admin" });
+    expect(sets[0]).toEqual({ strategy: { auto: true } });
+  });
+});
+
 describe("DELETE /social/brands/:id", () => {
   it("also deletes the brand's contents", async () => {
     const calls: string[] = [];

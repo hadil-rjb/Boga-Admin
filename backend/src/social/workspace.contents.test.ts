@@ -225,3 +225,38 @@ describe("owner-only fields", () => {
     expect(byId.n1.status).toBe("Writing");
   });
 });
+
+describe("strategy.auto is Owner-only in the sync", () => {
+  const kit = (auto: boolean) => ({ name: "B", strategy: { auto, pillars: [{ id: "p1", name: "Edu", share: 100 }] } });
+  const replaceAll = (brands: any) => { brands.bulkWrite = async (ops: any[]) => { for (const o of ops) { const i = brands.docs.findIndex((d: any) => d._id === o.replaceOne.filter._id); if (i >= 0) brands.docs[i] = o.replaceOne.replacement; else brands.docs.push(o.replaceOne.replacement); } return {}; }; };
+
+  it("an editor's delta keeps the stored auto but the rest of the strategy is saved", async () => {
+    const { svc, brands } = setup([{ _id: "b1", order: 0, strategy: { auto: true, pillars: [] } }]);
+    await svc.applyDelta({ brands: [{ id: "b1", kit: kit(false) }] } as any, { role: "editor" });
+    const b = brands.docs.find((x: any) => x._id === "b1");
+    expect(b.strategy.auto).toBe(true);
+    expect(b.strategy.pillars).toEqual([{ id: "p1", name: "Edu", share: 100 }]);
+  });
+
+  it("an editor can't turn it on, nor on a new brand; an owner can", async () => {
+    const { svc, brands } = setup([{ _id: "b1", order: 0, strategy: { auto: false } }]);
+    await svc.applyDelta({ brands: [{ id: "b1", kit: kit(true) }, { id: "b9", kit: kit(true) }] } as any, { role: "editor" });
+    expect(brands.docs.find((x: any) => x._id === "b1").strategy.auto).toBe(false);
+    expect(brands.docs.find((x: any) => x._id === "b9").strategy.auto).toBe(false);
+    await svc.applyDelta({ brands: [{ id: "b1", kit: kit(true) }] } as any, { role: "admin" });
+    expect(brands.docs.find((x: any) => x._id === "b1").strategy.auto).toBe(true);
+  });
+
+  it("an editor's kit without a strategy doesn't switch a stored auto off", async () => {
+    const { svc, brands } = setup([{ _id: "b1", order: 0, strategy: { auto: true } }]);
+    await svc.applyDelta({ brands: [{ id: "b1", kit: { name: "B" } }] } as any, { role: "editor" });
+    expect(brands.docs.find((x: any) => x._id === "b1").strategy).toEqual({ auto: true });
+  });
+
+  it("an editor's full replace keeps the stored auto", async () => {
+    const { svc, brands } = setup([{ _id: "b1", order: 0, strategy: { auto: true } }]);
+    replaceAll(brands);
+    await svc.replace({ brands: [{ id: "b1", ...kit(false) }], data: { b1: {} }, active: "b1" } as any, { role: "editor" });
+    expect(brands.docs[0].strategy).toEqual({ auto: true, pillars: [{ id: "p1", name: "Edu", share: 100 }] });
+  });
+});

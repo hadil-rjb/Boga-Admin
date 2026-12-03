@@ -8,7 +8,7 @@ import { SocialPost } from "./schemas/post.schema";
 import { SocialTemplate } from "./schemas/template.schema";
 import { SocialContent } from "./schemas/content.schema";
 import { SocialWorkspace, WORKSPACE_ID } from "./schemas/workspace.schema";
-import { dropAt, hashOf, newId, strip, withAt } from "./social.util";
+import { dropAt, hashOf, keepStrategyAuto, newId, strip, withAt } from "./social.util";
 import { ConnectionsService } from "./publishing/connections.service";
 import { PublisherService } from "./publishing/publisher.service";
 import { VersionsService } from "./versions.service";
@@ -108,6 +108,8 @@ export class BrandsService implements OnModuleInit {
         { t: "Share a customer quote as a social proof post", cat: "Proof", p: 60, tpl: "testimonial" },
       ],
       ...editable(rest, actor),
+      // weekly planning starts off unless the Owner creates the brand with it on
+      ...(actor.role !== "admin" && "strategy" in rest ? { strategy: keepStrategyAuto((rest as Record<string, unknown>).strategy, false) ?? (rest as Record<string, unknown>).strategy } : {}),
       _id,
       order,
     });
@@ -115,7 +117,15 @@ export class BrandsService implements OnModuleInit {
   }
 
   async updateBrand(id: string, body: Record<string, unknown>, actor: { role?: string } = {}) {
-    const b = await this.brands.findByIdAndUpdate(id, { $set: editable(body, actor) }, { new: true }).lean();
+    const $set = editable(body, actor);
+    // Weekly planning (strategy.auto) is Owner-only too: anyone else keeps the stored value
+    if ("strategy" in $set && actor.role !== "admin") {
+      const cur = await this.brands.findById(id, { "strategy.auto": 1 }).lean<{ strategy?: { auto?: unknown } }>();
+      if (!cur) throw new NotFoundException(`Brand "${id}" not found`);
+      const s = keepStrategyAuto($set.strategy, cur.strategy?.auto === true);
+      if (s) $set.strategy = s;
+    }
+    const b = await this.brands.findByIdAndUpdate(id, { $set }, { new: true }).lean();
     if (!b) throw new NotFoundException(`Brand "${id}" not found`);
     return this.brandOut(b);
   }
