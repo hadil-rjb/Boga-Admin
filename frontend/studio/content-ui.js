@@ -3,11 +3,14 @@
    installContent(ctx) registers PAGES.content and the ACT.ct* actions. The calendar looks and works like the Planner
    (Month / Week / List, search, status filter, an Unplanned side panel); dragging a card only changes its planned date.
    Its toolbar starts with the Calendar | Strategy switch; #/content/strategy is the Strategy view (strategy-ui.js),
-   reached through ctx.STV (this file adds modeSwitch and undoToast to it, strategy-ui adds view and onRoute).
+   reached through ctx.STV (this file adds modeSwitch, undoToast and changed to it, strategy-ui adds view, onRoute and
+   the proposal hooks the calendar's ghost tiles and open slots use).
    ============================================================ */
 import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError } from './content-ai.js';
 import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './content-fill.js';
 import { OCCASION_GROUPS, occasionsIn, brandGroups, suggestGroups, isFintech, hasOccasion, seasonalContent } from './occasions.js';
+import { PILLAR_COLORS, normalizeStrategy, isSetUp, calendarSlots, weekProgress, pillarDeficits } from './strategy-model.js';
+import { reconcile, pillarIndex, withPillarIds } from './strategy-view.js';
 import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
 
 export function installContent(ctx) {
@@ -39,7 +42,7 @@ export function installContent(ctx) {
      the panel to clear it); status never changes here, that stays on the content page. Viewers only look.
      ============================================================ */
   const { window: win } = ctx.scope;
-  const C = { view: 'month', mo: new Date(), ws: null, focus: null, q: '', st: null, side: true, openDd: null }; // st: statuses shown (a Set), null = all
+  const C = { view: 'month', mo: new Date(), ws: null, focus: null, q: '', st: null, pl: null, ghosts: true, suggesting: null, side: true, openDd: null }; // st / pl: statuses / pillar ids shown (a Set), null = all
   const pad2 = (n) => String(n).padStart(2, '0');
   const iso = (d) => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
   const dparse = (k) => new Date(k + 'T00:00');
@@ -50,7 +53,7 @@ export function installContent(ctx) {
   const narrow = () => win.innerWidth <= 760;
   const canPlan = () => role() !== 'viewer';
   const stColor = (s) => CONTENT_COLORS[s] || '#94a3b8';
-  const vis = (c) => matches(c, { q: C.q, statuses: C.st });
+  const vis = (c) => matches(c, { q: C.q, statuses: C.st, pillars: plSet() });
   const shown = () => list().filter(vis);
   const fmtOf = (c) => { const b = c.brief || {}, n = (c.slides || []).length; return b.format === 'carousel' ? 'Carousel' + (n ? ' · ' + n : '') : ''; }; // a single post says nothing: it is the default
   const nets = (c) => ((c.brief || {}).pf || []).filter((k) => PLATFORMS[k]);
@@ -59,7 +62,7 @@ export function installContent(ctx) {
   /** The ⋯ button on a card (shown on hover and focus): the same menu as a right-click */
   const moreBtn = (c) => (canPlan() ? `<button type="button" class="ct-more" data-act="ctMenu" data-cid="${esc(c.id)}" aria-haspopup="menu" aria-label="More actions for ${esc(c.title || 'Untitled content')}" tabindex="-1">${ic('more', 16)}</button>` : '');
   /** A content card on the month grid or in a week day: format icon, title, format and networks, tinted by status */
-  const tile = (c) => `<div class="cal-post ct-cp" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}" style="--sc:${stColor(c.status)}" aria-label="${esc(c.title || 'Untitled content')}, ${esc(label(c.status))}${c.occasion ? ', seasonal' : ''}">
+  const tile = (c) => `<div class="cal-post ct-cp${plColor(c.pillar) ? ' ct-pl' : ''}" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}" style="--sc:${stColor(c.status)}${plColor(c.pillar) ? ';--pc:' + plColor(c.pillar) : ''}" aria-label="${esc(c.title || 'Untitled content')}, ${esc(label(c.status))}${c.occasion ? ', seasonal' : ''}">
     <span class="cp-th">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 16)}</span><span class="cp-b"><span class="cp-t">${c.occasion ? `<span><i class="ct-star" aria-hidden="true">${ic('star', 11)}</i>${esc(c.title || 'Untitled content')}</span>` : esc(c.title || 'Untitled content')}</span>${fmtOf(c) ? `<b>${esc(fmtOf(c))}</b>` : ''}${badges(c)}</span><span class="cp-f">${nets(c).map((k) => `<span title="${esc(PLATFORMS[k].n)}">${ic('net_' + k, 15)}</span>`).join('')}</span>${moreBtn(c)}</div>`;
   /** a day before today: content can't be planned there (no +, no click to add, no drop) */
   const past = (k) => !!k && k < iso(new Date());
@@ -75,15 +78,93 @@ export function installContent(ctx) {
       : `<span class="ct-occ ${done ? 'done' : ''}" title="${esc(tip)}${done ? ': planned' : ''}">${ic(done ? 'check' : 'star', 11)}<span>${esc(o.name)}</span></span>`;
   }).join('');
   const nOf = (n) => `${n} piece${n === 1 ? '' : 's'}`;
-  const calBar = (title, n, unit) => `<div class="cal-bar"><div class="cal-gut"><button data-act="ctNav" data-n="-1" title="Previous ${unit}" aria-label="Previous ${unit}">${ic('chevL', 16)}</button><button data-act="ctNav" data-n="1" title="Next ${unit}" aria-label="Next ${unit}">${ic('chevR', 16)}</button></div><b aria-live="polite">${title}</b><span>${nOf(n)}</span></div>`;
+  const calBar = (title, n, unit, rh = '') => `<div class="cal-bar"><div class="cal-gut"><button data-act="ctNav" data-n="-1" title="Previous ${unit}" aria-label="Previous ${unit}">${ic('chevL', 16)}</button><button data-act="ctNav" data-n="1" title="Next ${unit}" aria-label="Next ${unit}">${ic('chevR', 16)}</button></div><b aria-live="polite">${title}</b><span>${nOf(n)}${rh}</span></div>`;
+
+  /* ============================================================
+     Rhythm on the calendar (the brand's strategy, once it has 3+ pillars): pending proposals as dashed ghost tiles
+     (⋯: Approve, Reject, Open in Strategy), "+ Open slot" chips on the days that still need a post (Pick a pending
+     proposal, Suggest for this day, New content), "a/b planned" and the pillar most behind its target in the bar,
+     and a pillar stripe on content. Ghosts and slots only on today and later. Proposals come from the Strategy
+     view's cache when it is loaded, or are fetched for the visible days (pending only) and kept per range.
+     ============================================================ */
+  let RS = normalizeStrategy(undefined); // the brand's strategy, read once per calendar render
+  const rhythmOn = () => isSetUp(RS);
+  const plColor = (v) => { const i = pillarIndex(RS, v); return i >= 0 ? PILLAR_COLORS[i % PILLAR_COLORS.length] : ''; };
+  /** The pillar filter as ids plus names (older content may carry the name), or null for all */
+  const plSet = () => { if (!C.pl) return null; const s = new Set(); RS.pillars.forEach((p) => { if (C.pl.has(p.id)) { s.add(p.id); if (p.name) s.add(p.name); } }); return s.size ? s : null; };
+  const PR = new Map(); // brand id → Map('from|to' → { list, at, loading })
+  async function fetchRange(bid, from, to) {
+    const m = PR.get(bid) || new Map(); PR.set(bid, m);
+    const k = from + '|' + to, e = m.get(k) || { list: null, at: 0, loading: false }; m.set(k, e);
+    if (e.loading) return; e.loading = true;
+    try {
+      const r = await api(`/social/strategy/${encodeURIComponent(bid)}/proposals?from=${from}&to=${to}&status=pending`);
+      e.list = Array.isArray(r) ? r : [];
+    } catch (err) { if (!e.list) e.list = []; } // no ghosts rather than an error on the calendar
+    e.at = Date.now(); e.loading = false;
+    if ((brand() || {}).id === bid) calSync();
+  }
+  /** Pending proposals dated from max(from, today) to `to`, or null while they load */
+  function proposalsIn(from, to) {
+    const b = brand() || {}, today = iso(new Date()), lo = from < today ? today : from;
+    if (!rhythmOn() || !b.id || lo > to) return [];
+    const sc = STV.cachedProposals && STV.cachedProposals(b.id);
+    let L;
+    if (sc && sc.from <= lo) L = sc.list;
+    else {
+      const m = PR.get(b.id) || new Map(), e = m.get(lo + '|' + to);
+      const wider = [...m].find(([k, x]) => { const [f, t] = k.split('|'); return x.list && f <= lo && t >= to && Date.now() - x.at <= 60000; }); // e.g. a week inside the month just loaded
+      if (wider) L = wider[1].list;
+      else {
+        if (!e || (!e.loading && Date.now() - e.at > 60000)) fetchRange(b.id, lo, to); // again after a minute, on the next paint
+        if (!e || !e.list) return null;
+        L = e.list;
+      }
+    }
+    return reconcile(L, list()).filter((p) => p && (p.status || 'pending') === 'pending' && validDate(p.date) && p.date >= lo && p.date <= to);
+  }
+  /** The ghosts to draw: the proposals, unless hidden, through the pillar filter and the search */
+  function ghostsIn(props) {
+    if (!props || !C.ghosts) return [];
+    const q = C.q.trim().toLowerCase();
+    return props.filter((p) => (!C.pl || C.pl.has((RS.pillars[pillarIndex(RS, p.pillar)] || {}).id)) && (!q || String(p.title || '').toLowerCase().includes(q)))
+      .sort((a, b) => a.date.localeCompare(b.date) || String(a.title || '').localeCompare(String(b.title || '')));
+  }
+  /** Open-slot days as a Set (only once the proposals are in, so a slot never shows on a day an idea holds) */
+  const slotsIn = (from, to, props) => new Set(props && rhythmOn() ? calendarSlots({ from, to, today: iso(new Date()), strategy: RS, contents: list(), proposals: props }).map((x) => x.date) : []);
+  /** The bar's "a/b planned" and the pillar most behind its target (all content: filters don't change the plan) */
+  function rhythmBar(from, to, unit) {
+    if (!rhythmOn()) return '';
+    let { planned, target } = weekProgress({ from, to, strategy: RS, contents: list() });
+    if (unit === 'month') target = Math.round((RS.rhythm.perWeek * (Number(to.slice(8)) - Number(from.slice(8)) + 1)) / 7);
+    const d = pillarDeficits(RS, withPillarIds(list(), RS), iso(new Date()))[0];
+    const behind = d && d.gap > 0 ? `<i class="ct-rsep" aria-hidden="true">·</i><span class="ct-rh ct-rhp st-pc" style="--pc:${plColor(d.id)}" title="The pillar furthest behind its target share (last 60 days and ahead)"><i aria-hidden="true"></i>${esc(d.name)} ${d.actual}%<small>target ${d.target}%</small></span>` : '';
+    return `<i class="ct-rsep" aria-hidden="true">·</i><span class="ct-rh${planned >= target ? ' ok' : ''}" title="Planned this ${unit} against the posting rhythm"><b>${planned}/${target}</b> planned</span>${behind}`;
+  }
+  const ghostLabel = (p) => { const i = pillarIndex(RS, p.pillar); return [p.format === 'carousel' ? 'Carousel' : 'Single', i >= 0 ? RS.pillars[i].name : p.pillar].filter(Boolean).join(' · '); };
+  const ghostBusy = (p) => !!(STV.isBusy && STV.isBusy(p.id));
+  /** A pending proposal on a month or week day: dashed, in its pillar's colour; a click (or ⋯) opens its menu */
+  const ghost = (p) => `<div class="cal-post ct-cp st-ghost ${ghostBusy(p) ? 'busy' : ''}" role="button" tabindex="0" data-act="ctGhost" data-pid="${esc(p.id)}" style="--pc:${plColor(p.pillar) || 'var(--text-3)'}" aria-haspopup="${canPlan() ? 'menu' : 'false'}" aria-busy="${ghostBusy(p)}" aria-label="Proposed: ${esc(p.title || 'Untitled idea')}, ${esc(ghostLabel(p))}${canPlan() ? '. Approve or reject' : '. Open in Strategy'}">
+    <span class="cp-th">${ghostBusy(p) ? '<i class="spin" aria-hidden="true"></i>' : ic(p.format === 'carousel' ? 'layers' : 'doc', 16)}</span><span class="cp-b"><span class="cp-t">${esc(p.title || 'Untitled idea')}</span><b>Proposed · ${esc(ghostLabel(p))}</b></span>${canPlan() ? `<button type="button" class="ct-more" data-act="ctGhost" data-pid="${esc(p.id)}" aria-haspopup="menu" aria-label="Actions for the proposed ${esc(p.title || 'idea')}" tabindex="-1">${ic('more', 16)}</button>` : ''}</div>`;
+  /** "+ Open slot" on a day the rhythm still needs a post (viewers see it without the menu) */
+  const slotChip = (k) => C.suggesting === k
+    ? `<span class="ct-slot busy" role="status"><i class="spin" aria-hidden="true"></i><span>Suggesting…</span></span>`
+    : canPlan()
+      ? `<button type="button" class="ct-slot" data-act="ctSlot" data-date="${k}" aria-haspopup="menu" aria-label="Open slot on ${dlabel(k)}: pick an idea, suggest one or add content">${ic('plus', 12)}<span>Open slot</span></button>`
+      : `<span class="ct-slot ro" title="The posting rhythm has room for a post on this day">Open slot</span>`;
+  let GH = new Map(); // id → the pending proposals in view at the last render, filters aside (the ghost and slot menus read them)
+  const keepProps = (L) => { (L || []).forEach((p) => GH.set(p.id, p)); return L; };
 
   function monthView() {
     const f = new Date(C.mo.getFullYear(), C.mo.getMonth(), 1), s = monday(f), today = iso(new Date()), all = shown();
     let cells = [...Array(42)].map((_, i) => addD(s, i)); if (cells[35].getMonth() !== f.getMonth()) cells = cells.slice(0, 35);
     const occ = occMap(iso(cells[0]), iso(cells[cells.length - 1]));
-    return `<div class="cal mcal">${calBar(fmt(f, { month: 'long', year: 'numeric' }), inMonth(all, iso(f).slice(0, 7)).length, 'month')}<div class="mc-head">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<span>${x}</span>`).join('')}</div><div class="mc-grid" style="--rows:${cells.length / 7}">${cells.map((d) => {
+    const from = iso(cells[0]), to = iso(cells[cells.length - 1]), props = proposalsIn(from, to), gs = ghostsIn(keepProps(props)), slots = slotsIn(from, to, props);
+    const ml = iso(new Date(f.getFullYear(), f.getMonth() + 1, 0));
+    return `<div class="cal mcal">${calBar(fmt(f, { month: 'long', year: 'numeric' }), inMonth(all, iso(f).slice(0, 7)).length, 'month', rhythmBar(iso(f), ml, 'month'))}<div class="mc-head">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<span>${x}</span>`).join('')}</div><div class="mc-grid" style="--rows:${cells.length / 7}">${cells.map((d) => {
       const k = iso(d), cs = onDay(all, k), empty = !cs.length && canPlan() && !past(k);
-      return `<div class="day mcd ${d.getMonth() !== f.getMonth() ? 'other' : ''} ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}"${empty ? ` data-act="ctNew" data-date="${k}" role="button" tabindex="0" aria-label="New content on ${dlabel(k)}"` : ''}><div class="mcd-h"><b>${d.getDate()}</b>${cs.length > 3 ? `<small>${cs.length}</small>` : ''}${addBtn(k)}</div>${occTags(occ[k], k)}${cs.slice(0, cs.length > 3 ? 2 : 3).map(tile).join('')}${cs.length > 3 ? `<button class="more7" data-act="ctDay" data-date="${k}">+${cs.length - 2} more</button>` : ''}</div>`;
+      const items = [...cs.map(tile), ...gs.filter((p) => p.date === k).map(ghost)], n = items.length; // ghosts after the day's content
+      return `<div class="day mcd ${d.getMonth() !== f.getMonth() ? 'other' : ''} ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}"${empty ? ` data-act="ctNew" data-date="${k}" role="button" tabindex="0" aria-label="New content on ${dlabel(k)}"` : ''}><div class="mcd-h"><b>${d.getDate()}</b>${n > 3 ? `<small>${n}</small>` : ''}${addBtn(k)}</div>${occTags(occ[k], k)}${items.slice(0, n > 3 ? 2 : 3).join('')}${n > 3 ? `<button class="more7" data-act="ctDay" data-date="${k}">+${n - 2} more</button>` : ''}${slots.has(k) ? slotChip(k) : ''}</div>`;
     }).join('')}</div></div>`;
   }
   function weekView() {
@@ -91,26 +172,30 @@ export function installContent(ctx) {
     const all = [...Array(7)].map((_, i) => addD(C.ws, i)), today = iso(new Date()), cs = shown();
     if (!C.focus || !all.some((d) => iso(d) === C.focus)) C.focus = all.some((d) => iso(d) === today) ? today : iso(all[0]);
     const days = narrow() ? all.filter((d) => iso(d) === C.focus) : all, occ = occMap(iso(all[0]), iso(all[6]));
+    const props = proposalsIn(iso(all[0]), iso(all[6])), gs = ghostsIn(keepProps(props)), slots = slotsIn(iso(all[0]), iso(all[6]), props);
     const col = (d) => {
       const k = iso(d), L = onDay(cs, k);
       return `<div class="day ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}">
         <div class="dh"><b>${fmt(d, { weekday: 'short' })}</b><span>${d.getDate()}</span>${L.length ? `<em class="cn7">${L.length}</em>` : ''}${addBtn(k)}</div>
-        ${occTags(occ[k], k)}${L.map(tile).join('')}${canPlan() && !past(k) ? `<button class="slot" data-act="ctNew" data-date="${k}" aria-label="New content on ${dlabel(k)}">${ic('plus', 16)}</button>` : ''}</div>`;
+        ${occTags(occ[k], k)}${L.map(tile).join('')}${gs.filter((p) => p.date === k).map(ghost).join('')}${slots.has(k) ? slotChip(k) : canPlan() && !past(k) ? `<button class="slot" data-act="ctNew" data-date="${k}" aria-label="New content on ${dlabel(k)}">${ic('plus', 16)}</button>` : ''}</div>`;
     };
     const strip = narrow() ? `<div class="cal-strip" role="tablist">${all.map((d) => { const k = iso(d), n = onDay(cs, k).length; return `<button role="tab" aria-selected="${k === C.focus}" class="${k === C.focus ? 'on' : ''} ${k === today ? 'today' : ''}" data-act="ctFocus" data-date="${k}"><small>${fmt(d, { weekday: 'short' })}</small><b>${d.getDate()}</b>${n ? '<i></i>' : ''}</button>`; }).join('')}</div>` : '';
     const title = all[0].getMonth() === all[6].getMonth() ? fmt(all[0], { month: 'long', year: 'numeric' }) : `${fmt(all[0], { month: 'short' })} – ${fmt(all[6], { month: 'short', year: 'numeric' })}`;
     const n = cs.filter((c) => validDate(c.date) && c.date >= iso(all[0]) && c.date <= iso(all[6])).length;
-    return `<div class="cal ${narrow() ? 'one' : ''}">${calBar(title, n, 'week')}${strip}<div class="week w7 ct-week" style="--days:${days.length}">${days.map(col).join('')}</div></div>`;
+    return `<div class="cal ${narrow() ? 'one' : ''}">${calBar(title, n, 'week', rhythmBar(iso(all[0]), iso(all[6]), 'week'))}${strip}<div class="week w7 ct-week" style="--days:${days.length}">${days.map(col).join('')}</div></div>`;
   }
   function listView() {
     const cs = shown(), today = iso(new Date()), tomorrow = iso(addD(new Date(), 1));
-    if (!cs.length) return `<div class="empty7">${ic('cal', 28)}<b>${list().length ? 'No content matches these filters' : 'No content yet'}</b><p class="sm-t">${list().length ? 'Clear a filter or plan something new.' : 'Plan a post: write it here, then send it to Studio.'}</p>${canPlan() ? `<button class="btn primary sm" data-act="ctNew">${ic('plus', 16)}New content</button>` : ''}</div>`;
+    const gs = ghostsIn(keepProps(proposalsIn(today, iso(addD(new Date(), 56))))); // the next 8 weeks of ideas, no open slots
+    if (!cs.length && !gs.length) return `<div class="empty7">${ic('cal', 28)}<b>${list().length ? 'No content matches these filters' : 'No content yet'}</b><p class="sm-t">${list().length ? 'Clear a filter or plan something new.' : 'Plan a post: write it here, then send it to Studio.'}</p>${canPlan() ? `<button class="btn primary sm" data-act="ctNew">${ic('plus', 16)}New content</button>` : ''}</div>`;
     const dated = cs.filter((c) => validDate(c.date)).sort((a, b) => a.date.localeCompare(b.date) || STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || String(a.title || '').localeCompare(String(b.title || '')));
     const row = (c) => `<div class="l7r ct-l7r" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}"><span class="tt"><i class="pdot" style="--c:${stColor(c.status)}"></i></span><div class="thumbbox ct-ib">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 18)}</div><div style="min-width:0"><p>${esc(c.title || 'Untitled content')}</p>${fmtOf(c) || badges(c) ? `<small>${esc(fmtOf(c))}${badges(c) ? ' ' + badges(c) : ''}</small>` : ''}</div><span class="pfs">${nets(c).map(netIc).join('')}</span><span class="chip ct-stat"><span class="ct-dot" style="background:${stColor(c.status)}"></span>${esc(label(c.status))}</span>${moreBtn(c)}</div>`;
+    const grow = (p) => `<div class="l7r ct-l7r st-ghost ${ghostBusy(p) ? 'busy' : ''}" role="button" tabindex="0" data-act="ctGhost" data-pid="${esc(p.id)}" style="--pc:${plColor(p.pillar) || 'var(--text-3)'}" aria-haspopup="${canPlan() ? 'menu' : 'false'}" aria-label="Proposed: ${esc(p.title || 'Untitled idea')}"><span class="tt"><i class="pdot" style="--c:var(--pc)"></i></span><div class="thumbbox ct-ib">${ghostBusy(p) ? '<i class="spin" aria-hidden="true"></i>' : ic(p.format === 'carousel' ? 'layers' : 'doc', 18)}</div><div style="min-width:0"><p>${esc(p.title || 'Untitled idea')}</p><small>${esc(ghostLabel(p))}</small></div><span class="pfs"></span><span class="chip ct-stat st-gchip">Proposed</span>${canPlan() ? `<button type="button" class="ct-more" data-act="ctGhost" data-pid="${esc(p.id)}" aria-haspopup="menu" aria-label="Actions for the proposed ${esc(p.title || 'idea')}" tabindex="-1">${ic('more', 16)}</button>` : ''}</div>`;
+    const rows = [...dated.map((c) => ({ date: c.date, html: row(c) })), ...gs.map((p) => ({ date: p.date, html: grow(p), g: 1 }))].sort((a, b) => a.date.localeCompare(b.date) || (a.g || 0) - (b.g || 0)); // stable: content keeps its order, ghosts after it
     let last = '', out = '';
-    dated.forEach((c) => {
+    rows.forEach((c) => {
       if (c.date !== last) { last = c.date; out += `<div class="l7d">${fmt(dparse(c.date), { weekday: 'long', day: 'numeric', month: 'long', year: c.date.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric' })}${c.date === today ? '<small>Today</small>' : c.date === tomorrow ? '<small>Tomorrow</small>' : ''}</div>`; }
-      out += row(c);
+      out += c.html;
     });
     const un = unplanned(cs).sort((a, b) => STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || String(a.title || '').localeCompare(String(b.title || '')));
     if (un.length) out += `<div class="l7d">Not planned yet</div>${un.map(row).join('')}`;
@@ -123,13 +208,17 @@ export function installContent(ctx) {
       <div class="pside-list">${L.length ? `<div class="tray">${L.map(card).join('')}</div>` : '<p class="xs-t muted">Everything has a date.</p>'}</div></div>`;
   }
   function calendar() {
-    const openK = C.openDd; C.openDd = null;
-    const active = C.st ? C.st.size : 0, ap = approveOn();
-    const fRow = (v, on, dot, l) => `<button type="button" role="menuitemcheckbox" aria-checked="${on}" data-act="ctfSt" data-v="${esc(v)}" class="pf-row ${on ? 'on' : ''}" style="--c:${dot || 'var(--accent)'}"><span class="pf-check ${on ? 'on' : ''}" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>${dot ? '<i class="pdot"></i>' : ''}<span class="grow">${esc(l)}</span></button>`;
+    const openK = C.openDd; C.openDd = null; GH = new Map();
+    RS = normalizeStrategy((brand() || {}).strategy, brand());
+    if (C.pl && !RS.pillars.some((p) => C.pl.has(p.id))) C.pl = null; // the brand changed, or its pillars did
+    const active = (C.st ? C.st.size : 0) + (C.pl ? C.pl.size : 0) + (rhythmOn() && !C.ghosts ? 1 : 0), ap = approveOn();
+    const fRow = (v, on, dot, l, act = 'ctfSt') => `<button type="button" role="menuitemcheckbox" aria-checked="${on}" data-act="${act}" data-v="${esc(v)}" class="pf-row ${on ? 'on' : ''}" style="--c:${dot || 'var(--accent)'}"><span class="pf-check ${on ? 'on' : ''}" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>${dot ? '<i class="pdot"></i>' : ''}<span class="grow">${esc(l)}</span></button>`;
     // In review is offered with approval on, or when some content still sits there
     const sts = STATUSES.filter((s) => s !== 'In review' || ap || list().some((c) => c.status === s) || (C.st && C.st.has(s)));
     const filter = `<div class="dd pdd pfilter ${active ? 'pdd-on' : ''}" data-k="ctflt"><button type="button" class="ddb" data-act="ddt" aria-haspopup="menu" aria-label="Filter content${active ? `, ${active} active` : ''}">${ic('filter', 15)}<span>Filter</span>${active ? `<em class="pf-n">${active}</em>` : ''}</button>
       <div class="ddm ${openK === 'flt' ? 'noanim' : ''}" role="menu" ${openK === 'flt' ? '' : 'hidden'}><div class="pdd-h">Status</div>${fRow('All', !C.st, '', 'All statuses')}<div class="pdd-sep"></div>${sts.map((s) => fRow(s, !!C.st && C.st.has(s), stColor(s), label(s))).join('')}
+        ${RS.pillars.length ? `<div class="pdd-sep"></div><div class="pdd-h">Pillar</div>${fRow('All', !C.pl, '', 'All pillars', 'ctfPl')}${RS.pillars.map((p, i) => fRow(p.id, !!C.pl && C.pl.has(p.id), PILLAR_COLORS[i % PILLAR_COLORS.length], p.name || 'Untitled pillar', 'ctfPl')).join('')}` : ''}
+        ${rhythmOn() ? `<div class="pdd-sep"></div>${fRow('ghosts', C.ghosts, '', 'Show proposals', 'ctfGh')}` : ''}
         ${active ? `<div class="pdd-sep"></div><button type="button" class="pf-reset" data-act="ctfReset">Clear filters</button>` : ''}</div></div>`;
     const views = [['month', 'Month'], ['week', 'Week'], ['list', 'List']];
     return `<div class="ptool ct-tool">
@@ -1025,19 +1114,16 @@ export function installContent(ctx) {
   /* the card menu */
   let menu = null;
   function closeMenu(focusBack) { if (!menu) return; const { el, from } = menu; menu = null; el.remove(); if (focusBack && from && from.isConnected) from.focus(); }
-  function openMenu(card, x, y) {
-    closeMenu(false); const c = find(card.dataset.cid); if (!c || !canPlan()) return;
-    const items = [['open', 'Open', 'ext'], ...(validDate(c.date) ? [['unplan', 'Remove from calendar', 'cal']] : []), ...(canEdit(c) ? [['delete', 'Delete', 'trash']] : [])];
-    const el = document.createElement('div'); el.className = 'ct-menu'; el.setAttribute('role', 'menu'); el.setAttribute('aria-label', c.title || 'Content');
-    el.innerHTML = items.map(([k, l, i]) => `${k === 'delete' ? '<div class="ct-menu-sep" role="separator"></div>' : ''}<button type="button" role="menuitem" data-m="${k}" class="${k === 'delete' ? 'danger' : ''}">${ic(i, 15)}<span>${l}</span></button>`).join('');
+  /** A small menu at (x, y) for `from` (focus goes back to it on Esc); onPick(button) runs after it closes */
+  function menuAt(from, x, y, html, label, onPick) {
+    closeMenu(false);
+    const el = document.createElement('div'); el.className = 'ct-menu'; el.setAttribute('role', 'menu'); el.setAttribute('aria-label', label);
+    el.innerHTML = html;
     document.body.append(el);
     const r = el.getBoundingClientRect(), vw = win.innerWidth, vh = win.innerHeight;
     el.style.left = Math.max(8, Math.min(x, vw - r.width - 8)) + 'px'; el.style.top = Math.max(8, Math.min(y, vh - r.height - 8)) + 'px';
-    menu = { el, from: card };
-    el.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-m]'); if (!b) return; const id = card.dataset.cid, k = b.dataset.m; closeMenu(false);
-      if (k === 'open') ACT.ctOpen(card); else if (k === 'unplan') unplanContent(id); else if (k === 'delete') deleteContent(id);
-    });
+    menu = { el, from };
+    el.addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (!b) return; closeMenu(false); onPick(b); });
     el.addEventListener('keydown', (e) => {
       const bs = [...el.querySelectorAll('[data-m]')], j = bs.indexOf(document.activeElement);
       if (e.key === 'ArrowDown') { e.preventDefault(); bs[(j + 1) % bs.length].focus(); }
@@ -1047,6 +1133,66 @@ export function installContent(ctx) {
     });
     el.querySelector('[data-m]').focus();
   }
+  const mItem = (k, l, i, cls = '', extra = '') => `<button type="button" role="menuitem" data-m="${k}" class="${cls}"${extra}>${ic(i, 15)}<span>${l}</span></button>`;
+  function openMenu(card, x, y) {
+    const c = find(card.dataset.cid); if (!c || !canPlan()) return closeMenu(false);
+    const items = [['open', 'Open', 'ext'], ...(validDate(c.date) ? [['unplan', 'Remove from calendar', 'cal']] : []), ...(canEdit(c) ? [['delete', 'Delete', 'trash']] : [])];
+    menuAt(card, x, y, items.map(([k, l, i]) => `${k === 'delete' ? '<div class="ct-menu-sep" role="separator"></div>' : ''}${mItem(k, l, i, k === 'delete' ? 'danger' : '')}`).join(''), c.title || 'Content', (b) => {
+      const id = card.dataset.cid, k = b.dataset.m;
+      if (k === 'open') ACT.ctOpen(card); else if (k === 'unplan') unplanContent(id); else if (k === 'delete') deleteContent(id);
+    });
+  }
+  /* A ghost tile (pending proposal): Approve, Reject, Open in Strategy. Viewers go straight to Strategy */
+  ACT.ctGhost = (a, e) => {
+    e && e.stopPropagation && e.stopPropagation();
+    const tile = a.closest('[data-pid].st-ghost') || a, p = GH.get(tile.dataset.pid); if (!p) return;
+    if (!canPlan()) return STV.focus && STV.focus(p.id);
+    if (menu && menu.from === tile) return closeMenu(true);
+    if (ghostBusy(p)) return;
+    const r = (a.classList.contains('ct-more') ? a : tile).getBoundingClientRect();
+    menuAt(tile, a.classList.contains('ct-more') ? r.left : r.left + 8, r.bottom + 4,
+      mItem('approve', 'Approve', 'check') + mItem('reject', 'Reject…', 'x') + '<div class="ct-menu-sep" role="separator"></div>' + mItem('open', 'Open in Strategy', 'trend'),
+      p.title || 'Proposed idea', (b) => {
+        if (b.dataset.m === 'approve') STV.approve && STV.approve(p);
+        else if (b.dataset.m === 'reject') { if (STV.reject && tile.isConnected) STV.reject(tile, p); }
+        else if (STV.focus) STV.focus(p.id); else location.hash = '#/content/strategy';
+      });
+  };
+  /* An open slot: pick a pending proposal (approves it on this day), suggest one for the day (AI), or new content */
+  ACT.ctSlot = (a, e) => {
+    e && e.stopPropagation && e.stopPropagation();
+    const k = a.dataset.date; if (!canPlan() || !validDate(k) || past(k)) return;
+    if (menu && menu.from === a) return closeMenu(true);
+    const dist = (p) => Math.abs(dparse(p.date) - dparse(k));
+    const picks = [...GH.values()].filter((p) => p.date !== k && !ghostBusy(p)).sort((x, y) => dist(x) - dist(y) || x.date.localeCompare(y.date)).slice(0, 5);
+    const pickHtml = picks.length
+      ? picks.map((p) => `<button type="button" role="menuitem" data-m="pick" data-pid="${esc(p.id)}" class="ct-mpick" style="--pc:${plColor(p.pillar) || 'var(--text-3)'}"><i class="pdot" aria-hidden="true"></i><span class="grow">${esc(p.title || 'Untitled idea')}</span><small>${esc(dlabel(p.date))}</small></button>`).join('')
+      : '<p class="ct-mnote">No pending proposals in view</p>';
+    const r = a.getBoundingClientRect();
+    menuAt(a, r.left, r.bottom + 4,
+      `<div class="pdd-h">Pick a pending proposal</div>${pickHtml}${picks.length ? `<p class="ct-mnote">Approves it on ${esc(dlabel(k))}</p>` : ''}<div class="ct-menu-sep" role="separator"></div>${mItem('suggest', 'Suggest for this day', 'wand')}${mItem('new', 'New content', 'plus')}`,
+      `Open slot on ${dlabel(k)}`, (b) => {
+        if (b.dataset.m === 'pick') { const p = GH.get(b.dataset.pid); if (p && STV.approve) STV.approve(p, { date: k }); }
+        else if (b.dataset.m === 'suggest') suggestFor(k);
+        else ACT.ctNew({ dataset: { date: k } });
+      });
+  };
+  async function suggestFor(k) {
+    if (!STV.suggest || C.suggesting) return;
+    C.suggesting = k; calSync();
+    try { const p = await STV.suggest(k); toast(`Suggested for ${dlabel(k)}: “${(p && p.title) || 'a new idea'}”`); }
+    catch (err) { toast(aiError(err)); }
+    C.suggesting = null; calSync();
+  }
+  /** strategy-ui says a brand's proposals changed: patch the ranges fetched here (p: the one the server sent back), repaint */
+  STV.changed = (bid, p) => {
+    if (p && p.id) (PR.get(bid) || new Map()).forEach((e, k) => {
+      if (!e.list) return;
+      const [lo, hi] = k.split('|'), i = e.list.findIndex((x) => x.id === p.id);
+      if (i >= 0) e.list[i] = p; else if ((p.status || 'pending') === 'pending' && p.date >= lo && p.date <= hi) e.list.push(p);
+    });
+    if ((brand() || {}).id === bid) calSync();
+  };
   const cardOfEl = (t) => t && t.closest && t.closest('.ct-cal [data-act="ctOpen"][data-cid], [data-ctside] [data-act="ctOpen"][data-cid], .ct-l7r[data-cid]');
   document.addEventListener('contextmenu', (e) => {
     const card = cardOfEl(e.target); if (!card || !onCal() || !canPlan()) return;
@@ -1058,7 +1204,7 @@ export function installContent(ctx) {
     if (menu && menu.from === card) return closeMenu(true);
     const r = a.getBoundingClientRect(); openMenu(card, r.left, r.bottom + 4);
   };
-  document.addEventListener('pointerdown', (e) => { if (menu && !menu.el.contains(e.target) && !(e.target.closest && e.target.closest('[data-act="ctMenu"]'))) closeMenu(false); }, true);
+  document.addEventListener('pointerdown', (e) => { if (menu && !menu.el.contains(e.target) && !(e.target.closest && e.target.closest('[data-act="ctMenu"],[data-act="ctGhost"],[data-act="ctSlot"]'))) closeMenu(false); }, true);
   addEventListener('hashchange', () => closeMenu(false)); addEventListener('scroll', () => closeMenu(false), true);
   document.addEventListener('keydown', (e) => { // on a focused card: Delete removes it, the menu key or Shift+F10 opens the menu
     const t = e.target; if (!t || !t.matches || !t.matches('[data-act="ctOpen"][data-cid]') || !onCal() || !canPlan()) return;
@@ -1083,7 +1229,9 @@ export function installContent(ctx) {
   ACT.ctDay = (a) => { C.view = 'week'; C.ws = monday(dparse(a.dataset.date)); C.focus = a.dataset.date; rerender(); };
   ACT.ctFocus = (a) => { C.focus = a.dataset.date; rerender(); };
   ACT.ctfSt = (a) => { const v = a.dataset.v; if (v === 'All') C.st = null; else if (STATUSES.includes(v)) { const s = new Set(C.st || []); s.has(v) ? s.delete(v) : s.add(v); C.st = s.size ? s : null; } C.openDd = 'flt'; rerender(); };
-  ACT.ctfReset = () => { C.st = null; rerender(); };
+  ACT.ctfPl = (a) => { const v = a.dataset.v; if (v === 'All') C.pl = null; else if (RS.pillars.some((p) => p.id === v)) { const s = new Set(C.pl || []); s.has(v) ? s.delete(v) : s.add(v); C.pl = s.size ? s : null; } C.openDd = 'flt'; rerender(); };
+  ACT.ctfGh = () => { C.ghosts = !C.ghosts; C.openDd = 'flt'; rerender(); };
+  ACT.ctfReset = () => { C.st = null; C.pl = null; C.ghosts = true; rerender(); };
   ACT.ctSide = () => { C.side = !C.side; rerender(); };
 
   document.addEventListener('input', (e) => {
@@ -1095,6 +1243,7 @@ export function installContent(ctx) {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     const t = e.target; if (!t || !t.matches) return;
     if (t.matches('[data-act="ctOpen"][data-cid]')) { e.preventDefault(); ACT.ctOpen(t); }
+    else if (t.matches('.cal-post[data-act="ctGhost"]')) { e.preventDefault(); ACT.ctGhost(t); } // list rows: engine.js clicks .l7r on Enter
     else if (t.matches('[data-act="ctNew"][data-ctday][role="button"]')) { e.preventDefault(); ACT.ctNew(t); }
   });
 

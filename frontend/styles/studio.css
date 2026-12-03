@@ -4586,3 +4586,36 @@ a.st-card.done:hover{border-color:var(--text-3)}
   .st-src{max-width:100%}
   .st-form .fgrid{grid-template-columns:1fr}
 }
+
+/* Rhythm on the calendar (content-ui.js): pillar stripe, ghost proposals, open slots, the bar's progress */
+.ct-cal .cal-post.ct-pl::before{display:block;content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--pc)}
+.ct-cal .cal-post.st-ghost{background:color-mix(in srgb,var(--pc) 4%,transparent);border:1px dashed color-mix(in srgb,var(--pc) 50%,var(--border));box-shadow:none}
+.ct-cal .cal-post.st-ghost:hover,.ct-cal .cal-post.st-ghost:focus-visible{background:color-mix(in srgb,var(--pc) 9%,var(--surface));box-shadow:none;transform:none}
+.ct-cal .cal-post.st-ghost:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.ct-cal .cal-post.st-ghost .cp-th{color:var(--pc);background:transparent;border:1px dashed color-mix(in srgb,var(--pc) 40%,var(--border));box-shadow:none}
+.ct-cal .cal-post.st-ghost .cp-t{color:var(--text-2)}
+.ct-cal .cal-post.st-ghost .cp-b b{color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ct-cal .cal-post.st-ghost.busy,.ct-l7r.st-ghost.busy{opacity:.6;cursor:progress}
+.ct-l7r.st-ghost{border:1px dashed color-mix(in srgb,var(--pc) 45%,var(--border));background:color-mix(in srgb,var(--pc) 3%,transparent)}
+.ct-l7r.st-ghost p{color:var(--text-2)}
+.ct-l7r.st-ghost .ct-ib{color:var(--pc)}
+.ct-l7r .st-gchip{border-style:dashed;color:var(--text-3)}
+.ct-slot{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;min-height:24px;padding:2px 8px;border:1px dashed var(--border);border-radius:7px;background:transparent;font-size:11.5px;color:var(--text-3);transition:color .12s,border-color .12s,background .12s}
+button.ct-slot{cursor:pointer}
+button.ct-slot:hover,button.ct-slot:focus-visible{color:var(--accent);border-color:var(--accent);background:color-mix(in srgb,var(--accent) 5%,transparent);outline:0}
+.ct-slot.busy{cursor:progress;color:var(--text-2)}
+.ct-slot .spin{width:10px;height:10px;margin:0}
+.ct-week .ct-slot{min-height:44px;border-radius:10px;font-size:12px}
+.cal-bar .ct-rsep{font-style:normal;margin:0 8px;color:var(--text-3)}
+.cal-bar .ct-rh{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:var(--text-2)}
+.cal-bar .ct-rh b{font-weight:600;color:var(--text-1);font-variant-numeric:tabular-nums}
+.cal-bar .ct-rh.ok b{color:var(--pos)}
+.cal-bar .ct-rhp{font-weight:400}
+.cal-bar .ct-rhp small{font-size:12px;color:var(--text-3)}
+.ct-menu{max-width:300px}
+.ct-menu .pdd-h{padding:6px 10px 4px}
+.ct-menu .ct-mpick .pdot{width:8px;height:8px;background:var(--pc);box-shadow:none}
+.ct-menu .ct-mpick .grow{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ct-menu .ct-mpick small{flex:none;font-size:11.5px;color:var(--text-3)}
+.ct-mnote{padding:2px 10px 6px;font-size:11.5px;color:var(--text-3)}
+@media (max-width:760px){.cal-bar .ct-rhp,.cal-bar .ct-rsep:has(+.ct-rhp){display:none}}

@@ -5,7 +5,9 @@
    ✦ Suggest pillars shows cards from POST /ai/social-content; nothing is written until the person adds them.
    Viewers (and read-only workspaces) only look; only Owners (admin) change the weekly switch.
    installStrategyView(ctx) is the Strategy view of Content (#/content/strategy): the inbox of proposals by week, the
-   Trending now panel and Plan ▾ (see its own header below).
+   Trending now panel and Plan ▾ (see its own header below). It also lends the Content calendar its proposal cache and
+   its approve, reject and suggest flows (STV.cachedProposals / approve / reject / suggest / focus) and tells it of
+   every change through STV.changed.
    ============================================================ */
 import { PILLAR_COLORS, COUNTRY_CODES, MAX_PILLARS, REJECT_REASONS, normalizeStrategy, cleanPillarSuggestions, addPillars, isSetUp, weekStart, weekProgress, pillarDeficits, openSlots, proposalToContent } from './strategy-model.js';
 import { groupByWeek, whyChips, reconcile, planRange, pillarIndex, withPillarIds, runLine, weekTitle, dayLabel } from './strategy-view.js';
@@ -205,7 +207,7 @@ export function installStrategyView(ctx) {
       e.props = Array.isArray(props) ? props : [];
       if (Array.isArray(runs)) e.run = runs[0] || null;
       e.err = '';
-      pendingBy[bid] = pendingCount(bid); paintPending();
+      pendingBy[bid] = pendingCount(bid); paintPending(); notify(bid);
     } catch (err) { if (err && err.stale) V.again.add(bid); else e.err = (err && err.message) || 'Could not load the ideas'; }
     V.loading.delete(bid);
     if (V.again.delete(bid)) return loadProposals(bid);
@@ -361,6 +363,24 @@ export function installStrategyView(ctx) {
   };
   STV.onRoute = () => loadPending(false);
 
+  /* ---------- hooks for the calendar's ghost tiles and open slots (content-ui.js) ---------- */
+  /** Tells the calendar the brand's proposals changed (p: the one the server just sent back, when there is one) */
+  function notify(bid, p) { if (STV.changed) STV.changed(bid, p); }
+  /** The brand's loaded proposals (reconciled with its contents) and the first day they cover, or null before the first load */
+  STV.cachedProposals = (bid) => { const e = entry(bid); return e.props ? { from: shift(weekStart(todayKey()), -7), list: view(bid) } : null; };
+  STV.isBusy = (id) => V.busy.has(id);
+  STV.approve = (p, edits) => { if (guard() && p && !V.busy.has(p.id)) approveWith(p, edits || null); };
+  STV.reject = (anchor, p) => { if (p && !V.busy.has(p.id)) rejectPrompt(anchor, p); };
+  /** One proposal for a day (POST suggest); resolves with it, rejects with the API error (the caller words it with aiError) */
+  STV.suggest = async (date) => {
+    if (ro()) throw Object.assign(new Error('View only: ask an Owner or Editor'), { status: 403 });
+    const bid = brand().id;
+    try { const p = await api(`${base(bid)}/suggest`, { method: 'POST', body: { date } }); replace(bid, p); return p; }
+    finally { afterAction(bid); }
+  };
+  /** Opens the Strategy view with that idea's card highlighted */
+  STV.focus = (id) => { V.flash = id || null; location.hash = '#/content/strategy'; };
+
   /* ---------- popovers (Reject, ⋯): one at a time, Esc or a click outside closes it ---------- */
   let pop = null;
   function closePop(focusBack) { if (!pop) return; const { el, from } = pop; pop = null; el.remove(); if (focusBack && from && from.isConnected) from.focus(); }
@@ -381,8 +401,13 @@ export function installStrategyView(ctx) {
 
   /* ---------- approve, reject, reopen ---------- */
   const guard = () => { if (ro()) { toast('View only: ask an Owner or Editor'); return false; } return true; };
-  const setBusy = (ids, on) => { ids.forEach((id) => (on ? V.busy.add(id) : V.busy.delete(id))); paint(); };
-  const replace = (bid, p) => { const e = entry(bid); if (!p || !p.id || !e.props) return; e.gen++; const i = e.props.findIndex((x) => x.id === p.id); if (i >= 0) e.props[i] = p; else e.props.push(p); };
+  const setBusy = (ids, on) => { ids.forEach((id) => (on ? V.busy.add(id) : V.busy.delete(id))); paint(); notify(brand().id); };
+  /** Puts a proposal the server sent back into the cache; the calendar hears of it even before the cache has loaded */
+  const replace = (bid, p) => {
+    const e = entry(bid); if (!p || !p.id) return;
+    if (e.props) { e.gen++; const i = e.props.findIndex((x) => x.id === p.id); if (i >= 0) e.props[i] = p; else e.props.push(p); }
+    notify(bid, p);
+  };
   /** Removes contents of a brand by id (the normal content delete: splice + save) */
   const removeContents = (bid, ids) => {
     const arr = contentsOf(bid); let n = 0;
@@ -417,7 +442,7 @@ export function installStrategyView(ctx) {
   /** Someone else decided: reload, say who, and drop the content this tab just made unless the idea ended up approved (same id) */
   async function conflict(bid, list) {
     const e = entry(bid);
-    try { const props = await api(`${base(bid)}/proposals?from=${shift(weekStart(todayKey()), -7)}`); if (Array.isArray(props)) { e.props = props; e.gen++; } } catch (err) { /* keep what we have */ }
+    try { const props = await api(`${base(bid)}/proposals?from=${shift(weekStart(todayKey()), -7)}`); if (Array.isArray(props)) { e.props = props; e.gen++; notify(bid); } } catch (err) { /* keep what we have */ }
     const drop = [], names = new Set();
     list.forEach(({ id, created }) => {
       const now = (e.props || []).find((x) => x.id === id);
@@ -500,9 +525,10 @@ export function installStrategyView(ctx) {
     }
     paint(); afterAction(bid);
   }
-  ACT.stReject = (a) => {
+  ACT.stReject = (a) => { const p = find(a.dataset.id); if (p) rejectPrompt(a, p); };
+  /** The Reject popover under `a`: a reason chip rejects at once, or a typed reason with Enter or Reject */
+  function rejectPrompt(a, p) {
     if (!guard()) return;
-    const p = find(a.dataset.id); if (!p) return;
     if (pop && pop.from === a) return closePop(true);
     const el = openPop(a, 'st-pop', `<b class="sm-t">Why not? <span class="muted">(optional)</span></b>
       <div class="chips">${REJECT_REASONS.map((r) => `<button type="button" class="chip" data-rr="${esc(r)}">${esc(r)}</button>`).join('')}</div>
@@ -516,7 +542,7 @@ export function installStrategyView(ctx) {
     });
     el.querySelector('[data-rtext]').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); rejectOne(p, e.target.value.trim()); } });
     el.querySelector('[data-rr]').focus();
-  };
+  }
   ACT.stMore = (a) => {
     if (!guard()) return;
     const p = find(a.dataset.id); if (!p) return;

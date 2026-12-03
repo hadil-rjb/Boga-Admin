@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   PILLAR_COLORS, REJECT_REASONS, normalizeStrategy, isSetUp, weekStart, followingWeek, isoWeekKey,
-  openSlots, pillarDeficits, weekProgress, proposalToContent, cleanPillarSuggestions, addPillars, COUNTRY_CODES,
+  openSlots, pillarDeficits, weekProgress, proposalToContent, cleanPillarSuggestions, addPillars, COUNTRY_CODES, calendarSlots,
 } from './strategy-model.js';
 
 const strat = { rhythm: { perWeek: 3, days: [1, 3, 5] } };
@@ -186,5 +186,24 @@ describe('pillar suggestions', () => {
   it('exports the supported markets without Tunisia', () => {
     expect(COUNTRY_CODES).toContain('FR');
     expect(COUNTRY_CODES).not.toContain('TN');
+  });
+});
+
+describe('calendarSlots', () => {
+  const base = { from: '2026-12-14', to: '2026-12-27', today: '2026-12-15', strategy: strat, contents: [{ date: '2026-12-16' }] };
+  it('is openSlots minus the days holding a pending proposal, one chip per day', () => {
+    const proposals = [{ date: '2026-12-18', status: 'pending' }, { date: '2026-12-21', status: 'rejected' }, { date: '2026-12-23', status: 'approved' }];
+    const pendingDays = new Set(proposals.filter((p) => p.status === 'pending').map((p) => p.date));
+    const expected = [...new Set(openSlots({ ...base, proposals }))].filter((d) => !pendingDays.has(d)).map((date) => ({ date, kind: 'open' }));
+    const r = calendarSlots({ ...base, proposals });
+    expect(r).toEqual(expected);
+    expect(r.map((x) => x.date)).toEqual(['2026-12-15', '2026-12-21', '2026-12-23', '2026-12-25']); // 18 holds a pending idea, the 14th has passed, so the 15th fills in
+  });
+  it('lists a day once even when the week needs more posts than it has free days', () => {
+    const r = calendarSlots({ from: '2026-12-14', to: '2026-12-20', today: '2026-12-19', strategy: { rhythm: { perWeek: 5, days: [6] } }, contents: [], proposals: [] });
+    expect(r).toEqual([{ date: '2026-12-19', kind: 'open' }, { date: '2026-12-20', kind: 'open' }]);
+  });
+  it('returns nothing for a bad window', () => {
+    expect(calendarSlots({ from: 'x', to: '2026-12-20', strategy: strat })).toEqual([]);
   });
 });

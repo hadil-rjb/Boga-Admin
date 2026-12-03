@@ -1,7 +1,7 @@
 /* ============================================================
    Studio Strategy Model: the content strategy behind "Content strategy" (pillars, weekly rhythm, countries) and the
    AI proposals it produces, with no DOM. normalizeStrategy() cleans what is saved, openSlots() finds the days that
-   still need a post in a date window, pillarDeficits() says which pillar is behind its target share, and
+   still need a post in a date window (calendarSlots() turns them into the calendar's open-slot chips), pillarDeficits() says which pillar is behind its target share, and
    proposalToContent() turns an accepted proposal into a planned piece of content (status Idea). Dates are
    YYYY-MM-DD strings, weekdays are 1 = Monday .. 7 = Sunday. Shared with the backend (synced copy), so it stays
    pure ESM. Unit-tested (strategy-model.test.js).
@@ -153,6 +153,13 @@ export function openSlots({ from, to, today, strategy, contents, proposals }) {
     out.push(...picked.sort());
   }
   return out;
+}
+
+/** The open-slot chips for a calendar window: openSlots' days, each once, leaving out any day that holds a pending proposal (its ghost tile shows there instead) */
+export function calendarSlots({ from, to, today, strategy, contents, proposals }) {
+  const pendingDays = new Set(dated(proposals).filter((p) => !p.status || p.status === 'pending').map((p) => p.date));
+  const days = [...new Set(openSlots({ from, to, today, strategy, contents, proposals }))];
+  return days.filter((d) => !pendingDays.has(d)).map((date) => ({ date, kind: 'open' }));
 }
 
 /** Each pillar's target share against its actual share of recent and upcoming content, the furthest behind first */

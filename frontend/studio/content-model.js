@@ -201,10 +201,11 @@ export function inMonth(contents, ym) {
   return (contents || []).filter((c) => c && validDate(c.date) && c.date.slice(0, 7) === ym);
 }
 
-/** Whether content passes the search (title, idea, hook) and the status filter (empty or missing = all) */
-export function matches(c, { q = '', statuses } = {}) {
+/** Whether content passes the search (title, idea, hook), the status filter and the pillar filter (a Set of pillar ids; empty or missing = all) */
+export function matches(c, { q = '', statuses, pillars } = {}) {
   const st = statuses ? [...statuses] : [];
   if (st.length && !st.includes(c && c.status)) return false;
+  if (pillars && pillars.size && !pillars.has(c && c.pillar)) return false;
   const t = str(q).trim().toLowerCase();
   if (!t) return true;
   return [c && c.title, c && c.brief && c.brief.idea, c && c.copy && c.copy.hook].some((x) => str(x).toLowerCase().includes(t));
