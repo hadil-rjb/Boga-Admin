@@ -259,7 +259,7 @@ Only state facts that appear on the slides; never invent figures, dates or promi
     this.throttle(actor.id ?? "anon");
     const { system, user, maxTokens } = buildContentPrompt(d);
     const { text, model } = await this.complete(system, user, { maxTokens, feature: "Post content" });
-    return { ...parseContentAnswer(d.action, text), model };
+    return { ...parseContentAnswer(d.action, text, d.brief?.format), model };
   }
 
   /**

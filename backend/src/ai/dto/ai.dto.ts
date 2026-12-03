@@ -77,7 +77,7 @@ export class SocialCaptionDto {
   @IsOptional() @IsString() @Matches(/^data:image\/(png|jpeg|webp);base64,/) @MaxLength(4_000_000) image?: string;
 }
 export class SocialContentDto {
-  @IsIn(["hooks", "body", "cta", "caption", "slides", "improve", "check"]) action: "hooks" | "body" | "cta" | "caption" | "slides" | "improve" | "check";
+  @IsIn(["hooks", "body", "cta", "caption", "slides", "improve", "check", "draft", "pillars"]) action: "hooks" | "body" | "cta" | "caption" | "slides" | "improve" | "check" | "draft" | "pillars";
   @IsString() @MinLength(1) @MaxLength(120) brand: string;
   @IsOptional() @IsString() @MaxLength(2000) voice?: string;
   @IsOptional() @IsString() @MaxLength(1000) dos?: string;
@@ -92,6 +92,10 @@ export class SocialContentDto {
   /** The copy written so far */
   @IsOptional() @IsObject() copy?: { hook?: string; body?: string; cta?: string; caption?: string };
   @IsOptional() @IsArray() @ArrayMaxSize(30) slides?: { type?: string; title?: string; body?: string }[];
+  /** Strategy draft: angle, why this post, and the sources behind it */
+  @IsOptional() @IsString() @MaxLength(400) angle?: string;
+  @IsOptional() @IsString() @MaxLength(400) why?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(8) @IsString({ each: true }) @MaxLength(200, { each: true }) sources?: string[];
   @IsOptional() @IsIn(["hook", "body", "cta", "caption"]) field?: "hook" | "body" | "cta" | "caption";
   @IsOptional() @IsString() @MaxLength(2200) text?: string;
   @IsOptional() @IsIn(["improve", "shorter", "punchier", "voice"]) style?: "improve" | "shorter" | "punchier" | "voice";
