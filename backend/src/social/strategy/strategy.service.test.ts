@@ -14,7 +14,7 @@ const matches = (doc: any, f: Record<string, any>): boolean =>
   Object.entries(f).every(([k, v]) => (v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v).every(([op, x]) => cmp(doc[k], op, x)) : doc[k] === v));
 
 /** In-memory collection with the few Mongoose calls the service uses */
-function collection(docs: any[] = []) {
+function collection(docs: any[] = [], unique?: (a: any, b: any) => boolean) {
   const q = (rows: any[]) => {
     const o: any = {
       select: () => o,
@@ -30,7 +30,8 @@ function collection(docs: any[] = []) {
     docs,
     find: (f: any = {}) => q(docs.filter((d) => matches(d, f))),
     findOne: (f: any = {}) => one(docs.filter((d) => matches(d, f))),
-    create: async (d: any) => { docs.push(structuredClone(d)); return d; },
+    create: async (d: any) => { if (unique && docs.some((x) => unique(x, d))) throw Object.assign(new Error("E11000 duplicate key"), { code: 11000 }); docs.push(structuredClone(d)); return d; },
+    updateOne: async (f: any, u: any) => { const d = docs.find((x) => matches(x, f)); if (d) apply(d, u); return {}; },
     insertMany: async (list: any[]) => { docs.push(...structuredClone(list)); return list; },
     findOneAndUpdate: (f: any, u: any) => { const d = docs.find((x) => matches(x, f)); if (d) apply(d, u); return one(d ? [d] : []); },
     updateMany: async (f: any, u: any) => { docs.filter((d) => matches(d, f)).forEach((d) => apply(d, u)); return {}; },
@@ -44,7 +45,7 @@ const NOW = new Date("2026-12-03T10:00:00Z");
 const plan = (items: number) => JSON.stringify(Array.from({ length: items }, (_, i) => ({ date: ["2026-12-07", "2026-12-09", "2026-12-11"][i % 3], format: "single", pillar: "Education", title: `Idea ${i}`, angle: "a", objective: "o", why: "pillar behind", sources: [{ kind: "pillar", label: "Education" }] })));
 
 function setup(o: { key?: boolean; text?: string; proposals?: any[] } = {}) {
-  const brands = collection([brand]), contents = collection([]), proposals = collection(o.proposals ?? []), runs = collection([]);
+  const brands = collection([brand]), contents = collection([]), proposals = collection(o.proposals ?? []), runs = collection([], (a, b) => b.kind === "weekly" && a.kind === "weekly" && a.brandId === b.brandId && a.week === b.week);
   const ai = { hasKey: vi.fn(async () => o.key ?? true), strategy: vi.fn(async () => ({ text: o.text ?? plan(3), model: "m" })) };
   const svc = new StrategyService(brands as any, contents as any, proposals as any, runs as any, ai as any);
   svc.clock = () => NOW;
@@ -79,6 +80,13 @@ describe("approve / reject / reopen", () => {
     expect(a.brandId).toBe("b1");
   });
 
+  it("rejects an edited date before today", async () => {
+    const { svc } = setup({ proposals: [pend()] });
+    await expect(svc.approve("b1", "sp1", { contentId: "p_sp1", edits: { date: "2026-12-02" } }, actor)).rejects.toBeInstanceOf(BadRequestException);
+    const ok = await svc.approve("b1", "sp1", { contentId: "p_sp1", edits: { date: "2026-12-03" } }, actor);
+    expect(ok.date).toBe("2026-12-03");
+  });
+
   it("approve after reject conflicts and carries decidedBy", async () => {
     const { svc } = setup({ proposals: [pend()] });
     await svc.reject("b1", "sp1", { reason: "Off-brand" }, { id: "u2", role: "admin", name: "Lea" });
@@ -111,6 +119,14 @@ describe("list", () => {
   });
 });
 
+describe("list status filter", () => {
+  it("ignores a status that is not one of the four", async () => {
+    const { svc } = setup({ proposals: [pend()] });
+    expect(await svc.list("b1", { status: { $ne: "pending" } as any })).toHaveLength(1);
+    expect(await svc.list("b1", { status: "approved" })).toHaveLength(0);
+  });
+});
+
 describe("plan", () => {
   it("stores at most slots+2 proposals and writes one manual run", async () => {
     const { svc, runs, proposals } = setup({ text: plan(6) });
@@ -129,6 +145,29 @@ describe("plan", () => {
     const input = (svc.signals as any).mock.calls[0][0];
     expect(input.proposals.map((p: any) => p.id)).toEqual(["sp1"]);
     expect(input.rejected).toEqual([{ title: "Old", reason: "Too generic", decidedAt: "2026-11-20T00:00:00.000Z" }]);
+  });
+
+  it("a second weekly plan in the same ISO week makes no AI call and inserts nothing", async () => {
+    const { svc, ai, proposals, runs } = setup();
+    const win = { from: "2026-12-07", to: "2026-12-13" };
+    const a = await svc.plan("b1", win, actor, "weekly");
+    const n = proposals.docs.length;
+    const b = await svc.plan("b1", win, actor, "weekly");
+    expect(a.proposals.length).toBeGreaterThan(0);
+    expect(a.run).toMatchObject({ kind: "weekly", proposed: n });
+    expect(b).toEqual({ proposals: [], run: null, alreadyRan: true });
+    expect(ai.strategy).toHaveBeenCalledTimes(1);
+    expect(proposals.docs).toHaveLength(n);
+    expect(runs.docs).toHaveLength(1);
+    expect(runs.docs[0].proposed).toBe(n);
+  });
+
+  it("a failing weekly AI call updates the claimed run with the error and rethrows", async () => {
+    const { svc, ai, runs } = setup();
+    ai.strategy.mockRejectedValueOnce(new Error("boom"));
+    await expect(svc.plan("b1", { from: "2026-12-07", to: "2026-12-13" }, actor, "weekly")).rejects.toThrow("boom");
+    expect(runs.docs).toHaveLength(1);
+    expect(runs.docs[0].error).toBe("boom");
   });
 
   it("throws BadRequestException without an AI key", async () => {
@@ -174,6 +213,16 @@ describe("trends", () => {
     svc.clock = () => new Date(NOW.getTime() + 7 * 3600_000);
     await svc.trends("b1", false, actor);
     expect(ai.strategy).toHaveBeenCalledTimes(3);
+  });
+
+  it("falls back to raw trends, unranked and uncached, when the AI call throws", async () => {
+    const { svc, ai } = setup({ text: trends });
+    ai.strategy.mockRejectedValueOnce(new Error("429"));
+    const r = await svc.trends("b1", false, actor);
+    expect(r.ranked).toBe(false);
+    expect(r.trends[0].topic).toBe("Fed holds");
+    expect((await svc.trends("b1", false, actor)).ranked).toBe(true);
+    expect(ai.strategy).toHaveBeenCalledTimes(2);
   });
 
   it("without a key returns the raw headlines, unranked, and never calls the AI", async () => {

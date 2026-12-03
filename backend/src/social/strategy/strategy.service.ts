@@ -23,6 +23,7 @@ const DEFAULT_TZ = "Africa/Tunis";
 const TRENDS_TTL = 6 * 3600_000;
 const DAY = 86400000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const STATUSES = ["pending", "approved", "rejected", "expired"];
 const EDITABLE = ["date", "format", "pillar", "title", "angle"] as const;
 const shift = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * DAY).toISOString().slice(0, 10);
 const newId = (prefix: string) => prefix + Array.from({ length: 8 }, () => Math.floor(Math.random() * 36).toString(36)).join("");
@@ -65,7 +66,7 @@ export class StrategyService {
   async list(brandId: string, q: { from?: string; to?: string; status?: string }): Promise<Proposal[]> {
     await this.expire(brandId, this.today());
     const f: Record<string, any> = { brandId };
-    if (q.status) f.status = q.status;
+    if (typeof q.status === "string" && STATUSES.includes(q.status)) f.status = q.status;
     const range: Record<string, string> = {};
     if (q.from && DATE.test(q.from)) range.$gte = q.from;
     if (q.to && DATE.test(q.to)) range.$lte = q.to;
@@ -106,29 +107,39 @@ export class StrategyService {
   }
 
   /** Proposes posts for the window's open slots (never more than the slots plus a small buffer) and records the run */
-  async plan(brandId: string, win: { from: string; to: string }, actor: StrategyActor, kind: RunKind = "manual", tz = DEFAULT_TZ): Promise<{ proposals: Proposal[]; run: StrategyRun }> {
+  async plan(brandId: string, win: { from: string; to: string }, actor: StrategyActor, kind: RunKind = "manual", tz = DEFAULT_TZ): Promise<{ proposals: Proposal[]; run: StrategyRun | null; alreadyRan?: boolean }> {
     if (!DATE.test(win.from) || !DATE.test(win.to) || win.from > win.to) throw new BadRequestException("Pick a valid date range");
     if (!(await this.ai.hasKey())) throw new BadRequestException(NO_KEY);
     const today = this.today(tz);
     await this.expire(brandId, today);
     const at = this.clock().toISOString();
     const week = await this.weekKey(today);
-    const pack = await this.pack(brandId, win.from, win.to, today, tz);
-    if (!pack.slots.length) {
-      const run = await this.recordRun(brandId, { kind, week, at, proposed: 0, skipped: [...pack.skipped, "no open slots"] });
-      return { proposals: [], run };
+    // A weekly run claims its (brand, week) slot first, so two runs never both plan
+    const runId = newId("sr");
+    const claim = (fields: { proposed: number; skipped: string[]; error?: string }): StrategyRun => ({ id: runId, brandId, week, kind, at, ...fields });
+    let run = claim({ proposed: 0, skipped: [] });
+    if (kind === "weekly") {
+      try { await this.runsModel.create(run as any); }
+      catch (e: any) { if (e?.code === 11000) return { proposals: [], run: null, alreadyRan: true }; throw e; }
     }
+    const finish = async (fields: { proposed: number; skipped: string[]; error?: string }) => {
+      run = claim(fields);
+      if (kind === "weekly") await this.runsModel.updateOne({ brandId, id: runId }, fields.error ? { $set: fields } : { $set: fields, $unset: { error: 1 } });
+      else await this.runsModel.create(run as any);
+      return run;
+    };
     try {
+      const pack = await this.pack(brandId, win.from, win.to, today, tz);
+      if (!pack.slots.length) return { proposals: [], run: await finish({ proposed: 0, skipped: [...pack.skipped, "no open slots"] }) };
       const { system, user, maxTokens } = buildPlanPrompt(pack, 2);
       const { text } = await this.ai.strategy("plan", system, user, maxTokens, actor);
       const drafts = parsePlan(text, pack);
-      const ref = { id: newId("sr"), kind, at };
+      const ref = { id: runId, kind, at };
       const proposals = drafts.map((d) => this.store(brandId, d, ref));
       if (proposals.length) await this.proposals.insertMany(proposals as any[]);
-      const run = await this.recordRun(brandId, { id: ref.id, kind, week, at, proposed: proposals.length, skipped: pack.skipped, error: proposals.length ? undefined : "The AI answer had no usable ideas" });
-      return { proposals, run };
+      return { proposals, run: await finish({ proposed: proposals.length, skipped: pack.skipped, error: proposals.length ? undefined : "The AI answer had no usable ideas" }) };
     } catch (e: any) {
-      await this.recordRun(brandId, { kind, week, at, proposed: 0, skipped: pack.skipped, error: String(e?.message ?? e).slice(0, 300) }).catch(() => {});
+      await finish({ proposed: 0, skipped: [], error: String(e?.message ?? e).slice(0, 300) }).catch(() => {});
       throw e;
     }
   }
@@ -166,13 +177,13 @@ export class StrategyService {
     return clean(next as any) as Proposal;
   }
 
-  private cleanEdits(edits: Record<string, unknown> | undefined): Record<string, unknown> {
+  private cleanEdits(edits: Record<string, unknown> | undefined, today: string): Record<string, unknown> {
     const out: Record<string, unknown> = {};
     for (const k of EDITABLE) {
       const v = edits?.[k];
       if (typeof v !== "string") continue;
       const s = v.trim();
-      if (k === "date" && !DATE.test(s)) continue;
+      if (k === "date") { if (!DATE.test(s)) continue; if (s < today) throw new BadRequestException("Pick today or a future day"); }
       if (k === "format" && s !== "single" && s !== "carousel") continue;
       if (k === "title" && !s) continue;
       out[k] = s.slice(0, k === "angle" ? 300 : 100);
@@ -197,7 +208,7 @@ export class StrategyService {
   async approve(brandId: string, id: string, body: { contentId: string; edits?: Record<string, unknown> }, actor: StrategyActor): Promise<Proposal> {
     const contentId = String(body?.contentId ?? "").trim();
     if (!contentId) throw new BadRequestException("contentId is required");
-    const set = { ...this.cleanEdits(body.edits), status: "approved", contentId, decidedBy: actor.name || actor.id, decidedAt: this.clock().toISOString() };
+    const set = { ...this.cleanEdits(body.edits, this.today()), status: "approved", contentId, decidedBy: actor.name || actor.id, decidedAt: this.clock().toISOString() };
     const hit = await this.decide(brandId, id, set, undefined, ["pending"]);
     if (hit) return hit;
     const cur = await this.current(brandId, id);
@@ -234,8 +245,8 @@ export class StrategyService {
     const fallback = () => ({ trends: rawTrends(pack), at: new Date(now).toISOString(), ranked: false });
     if (!(await this.ai.hasKey())) return fallback();
     const { system, user, maxTokens } = buildTrendsPrompt(pack);
-    const { text } = await this.ai.strategy("trends", system, user, maxTokens, actor);
-    const trends = parseTrends(text, pack);
+    let trends: Trend[];
+    try { trends = parseTrends((await this.ai.strategy("trends", system, user, maxTokens, actor)).text, pack); } catch { return fallback(); }
     if (!trends.length) return fallback();
     this.cache.set(brandId, { at: now, trends });
     return { trends, at: new Date(now).toISOString(), ranked: true };
