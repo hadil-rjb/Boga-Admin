@@ -257,7 +257,15 @@ export function installStrategyView(ctx) {
     const st = strategy(), i = pillarIndex(st, p.pillar);
     return { name: i >= 0 ? st.pillars[i].name : p.pillar || '', color: i >= 0 ? PILLAR_COLORS[i % PILLAR_COLORS.length] : 'var(--text-3)' };
   };
-  const meta = (p, pl, extra = '') => `<span class="st-meta"><span>${dayLabel(p.date)}</span><span aria-hidden="true">·</span><span>${p.format === 'carousel' ? 'Carousel' : 'Single'}</span>${pl.name ? `<span aria-hidden="true">·</span><span class="st-pc"><i aria-hidden="true"></i>${esc(pl.name)}</span>` : ''}${extra}</span>`;
+  /** Day badge, format icon and pillar: one quiet line, the words live in tooltips */
+  const meta = (p, pl, extra = '') => {
+    const fmt = p.format === 'carousel' ? 'Carousel' : 'Single post';
+    return `<span class="st-meta"><span class="st-day">${esc(dayLabel(p.date))}</span><span class="st-fmt" title="${fmt}" aria-label="${fmt}">${ic(p.format === 'carousel' ? 'layers' : 'image', 14)}</span>${pl.name ? `<span class="st-pc" title="Pillar: ${esc(pl.name)}"><i aria-hidden="true"></i><span>${esc(pl.name)}</span></span>` : ''}${extra}</span>`;
+  };
+  /** Reason chips: short labels with icons; the full text in the tooltip */
+  const SHORT = { pillar: 'Pillar gap' };
+  const reasonChips = (p) => whyChips(p).map((c) => ({ ...c, title: c.title || c.label, label: SHORT[c.kind] || c.label }));
+  const iconBtn = (act, id, icon, label, cls = 'ghost', d = '', extra = '') => `<button type="button" class="btn ${cls} icon sm st-ib" data-act="${act}" data-id="${esc(id)}" title="${label}" aria-label="${label}" ${d} ${extra}>${ic(icon, 16)}</button>`;
 
   /** The approved ideas of a week whose content is still an empty Idea (what Draft all approved takes) */
   const draftables = (items) => items.filter((p) => p.status === 'approved').map((p) => contentsOf(brand().id).find((c) => c.id === p.contentId))
@@ -270,7 +278,7 @@ export function installStrategyView(ctx) {
     const link = `<a class="st-card done" data-stid="${esc(p.id)}" href="#/content/${encodeURIComponent(c && c.id)}" style="--pc:${pl.color}">${inner}<span class="st-done xs-t">Approved${by} · ${esc(c && c.status)}${ic('chevR', 14)}</span></a>`;
     if (c && c.status === 'Idea' && !ro()) {
       const on = V.dr.has(c.id);
-      return `<div class="st-dwrap">${link}<button type="button" class="btn secondary sm" data-act="stDraft" data-cid="${esc(c.id)}" ${on || draftBusy() ? 'disabled' : ''} ${on ? 'aria-busy="true"' : ''}>${on ? '<i class="spin" aria-hidden="true"></i>Drafting…' : `${ic('wand', 14)}Draft it`}</button></div>`;
+      return `<div class="st-dwrap">${link}<button type="button" class="btn secondary sm" data-act="stDraft" data-cid="${esc(c.id)}" ${on || draftBusy() ? 'disabled' : ''} ${on ? 'aria-busy="true"' : ''}>${on ? '<i class="spin" aria-hidden="true"></i>Drafting…' : `${ic('wand', 14)}Draft`}</button></div>`;
     }
     return c
       ? link
@@ -293,18 +301,17 @@ export function installStrategyView(ctx) {
   function card(p) {
     if (p.status === 'approved') return approvedCard(p);
     if (V.edit === p.id && !ro()) return editCard(p);
-    const pl = pillarOf(p), chips = whyChips(p), busy = V.busy.has(p.id), d = busy ? 'disabled' : '';
+    const pl = pillarOf(p), chips = reasonChips(p), busy = V.busy.has(p.id), d = busy ? 'disabled' : '';
     const acts = ro() ? '' : `<div class="st-acts">
-      <button type="button" class="btn primary sm" data-act="stApprove" data-id="${esc(p.id)}" ${d}>${ic('check', 16)}Approve</button>
-      <button type="button" class="btn secondary sm" data-act="stEdit" data-id="${esc(p.id)}" ${d}>${ic('pencil', 15)}Edit</button>
-      <button type="button" class="btn secondary sm" data-act="stReject" data-id="${esc(p.id)}" aria-haspopup="dialog" ${d}>${ic('x', 16)}Reject</button>
-      <button type="button" class="btn ghost icon sm" data-act="stMore" data-id="${esc(p.id)}" aria-haspopup="menu" aria-label="More for ${esc(p.title)}" ${d}>${ic('more', 16)}</button></div>`;
+      ${iconBtn('stApprove', p.id, 'check', 'Approve', 'primary st-ok-btn', d)}
+      ${iconBtn('stEdit', p.id, 'pencil', 'Edit', 'ghost', d)}
+      ${iconBtn('stReject', p.id, 'x', 'Reject', 'ghost', d, 'aria-haspopup="dialog"')}
+      ${iconBtn('stMore', p.id, 'more', 'More', 'ghost', d, 'aria-haspopup="menu"')}</div>`;
+    const more = p.angle || p.why ? `<details class="st-more"><summary>${ic('chevD', 14)}<span>Details</span></summary>${p.angle ? `<p>${esc(p.angle)}</p>` : ''}${p.why ? `<p class="st-whyt">${ic('alert', 13)}<span>${esc(p.why)}</span></p>` : ''}</details>` : '';
     return `<article class="st-card ${busy ? 'busy' : ''}" data-stid="${esc(p.id)}" style="--pc:${pl.color}" aria-busy="${busy}">
-      ${meta(p, pl, busy ? '<i class="spin" aria-hidden="true"></i>' : '')}
+      <div class="st-top">${meta(p, pl, busy ? '<i class="spin" aria-hidden="true"></i>' : '')}${acts}</div>
       <h3 class="st-t">${esc(p.title)}</h3>
-      ${p.angle ? `<p class="st-angle"><b>Angle:</b> ${esc(p.angle)}</p>` : ''}
-      ${p.why || chips.length ? `<div class="st-why"><b>Why:</b>${p.why ? ` <span>${esc(p.why)}</span>` : ''}${chips.length ? `<span class="st-srcs">${chips.map(chip).join('')}</span>` : ''}</div>` : ''}
-      ${acts}</article>`;
+      ${chips.length || more ? `<div class="st-foot">${chips.length ? `<span class="st-srcs">${chips.map(chip).join('')}</span>` : ''}${more}</div>` : ''}</article>`;
   }
   /** "Proposed Mon 7 Dec by the weekly run" when the week's ideas come from one run */
   const proposedBy = (items) => {
@@ -317,8 +324,8 @@ export function installStrategyView(ctx) {
     const all = !ro() && pend.length > 1 ? `<button type="button" class="btn secondary sm" data-act="stApproveAll" data-id="${g.week}" ${pend.some((p) => V.busy.has(p.id)) ? 'disabled' : ''}>${ic('check', 16)}Approve all</button>` : '';
     const nd = ro() ? 0 : draftables(g.items).length, bt = V.batch && V.batch.week === g.week ? V.batch : null;
     const draft = bt ? `<button type="button" class="btn secondary sm" disabled aria-busy="true"><i class="spin" aria-hidden="true"></i>Drafting ${bt.i}/${bt.n}…</button>`
-      : nd ? `<button type="button" class="btn secondary sm" data-act="stDraftAll" data-id="${g.week}" ${draftBusy() ? 'disabled' : ''}>${ic('wand', 14)}Draft all approved</button>` : '';
-    return `<section class="st-week" aria-labelledby="stW-${g.week}"><div class="st-wh"><h2 id="stW-${g.week}">${weekTitle(g.week, today)}</h2><span class="xs-t muted grow">${esc([by, `${g.items.length} idea${g.items.length === 1 ? '' : 's'}`].filter(Boolean).join(' · '))}</span>${draft}${all}</div>
+      : nd ? `<button type="button" class="btn secondary sm" data-act="stDraftAll" data-id="${g.week}" ${draftBusy() ? 'disabled' : ''}>${ic('wand', 14)}Draft all</button>` : '';
+    return `<section class="st-week" aria-labelledby="stW-${g.week}"><div class="st-wh"><h2 id="stW-${g.week}">${weekTitle(g.week, today)}</h2><span class="st-count" title="${esc([by, `${g.items.length} idea${g.items.length === 1 ? '' : 's'}`].filter(Boolean).join(' · '))}">${g.items.length}</span><span class="grow"></span>${draft}${all}</div>
       <div class="st-cards">${g.items.map(card).join('')}</div></section>`;
   }
   function inbox(bid, setUp, today) {
@@ -344,10 +351,11 @@ export function installStrategyView(ctx) {
     else if (!t) body = `<p class="sm-t muted">${esc(e.tErr || 'No trends yet.')}</p><button type="button" class="btn secondary sm" data-act="stRefreshTrends">${ic('refresh', 15)}Try again</button>`;
     else {
       const when = t.at ? new Date(t.at).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '';
-      body = `<p class="xs-t muted">${t.ranked ? 'Ranked by AI' : 'Latest headlines (no AI key)'}${when ? ` · ${when}` : ''}</p>${t.list.length ? t.list.slice(0, MAX_TRENDS).map((x, i) => {
-        const chips = whyChips(x), busy = V.trendBusy === bid + ':' + i;
-        return `<div class="st-tr"><div class="st-trh"><b>${esc(x.topic)}</b>${x.heat ? `<span class="st-heat ${esc(String(x.heat).toLowerCase())}">${esc(x.heat)}</span>` : ''}</div>${x.why ? `<p>${esc(x.why)}</p>` : ''}${chips.length ? `<div class="st-srcs">${chips.map(chip).join('')}</div>` : ''}
-          ${ro() ? '' : `<button type="button" class="btn secondary sm" data-act="stTrendPlan" data-i="${i}" ${busy || V.trendBusy ? 'disabled' : ''}>${busy ? '<i class="spin" aria-hidden="true"></i>Planning…' : `${ic('plus', 15)}Plan a post`}</button>`}</div>`;
+      body = `<p class="xs-t muted st-trsub" title="${t.ranked ? 'Ranked for this brand by AI' : 'Latest headlines on the brand topics (add an AI key to rank them)'}${when ? ` · ${when}` : ''}">${t.ranked ? '✦ Ranked by AI' : 'Latest headlines'}</p>${t.list.length ? t.list.slice(0, MAX_TRENDS).map((x, i) => {
+        const chips = whyChips(x).slice(0, 2), busy = V.trendBusy === bid + ':' + i, heat = String(x.heat || '').toLowerCase();
+        return `<div class="st-tr"><div class="st-trb"><b title="${esc(x.why || x.topic)}">${esc(x.topic)}</b>
+          <div class="st-trm">${heat ? `<span class="st-heat ${esc(heat)}" title="${esc(x.heat)}" aria-label="${esc(x.heat)}">${ic(heat === 'upcoming' ? 'cal' : 'trend', 12)}</span>` : ''}${chips.map(chip).join('')}</div></div>
+          ${ro() ? '' : `<button type="button" class="btn secondary icon sm st-ib" data-act="stTrendPlan" data-i="${i}" title="Plan a post on this" aria-label="Plan a post on ${esc(x.topic)}" ${busy || V.trendBusy ? 'disabled' : ''}>${busy ? '<i class="spin" aria-hidden="true"></i>' : ic('plus', 16)}</button>`}</div>`;
       }).join('') : `<p class="sm-t muted">Nothing trending for ${esc(brand().name)}’s topics right now.</p>`}`;
     }
     return `<aside class="widget st-trends" aria-labelledby="stTrH">${head}${body}</aside>`;
@@ -363,8 +371,12 @@ export function installStrategyView(ctx) {
       <div class="ddm" role="menu" hidden>${RANGES.map(([k, l]) => { const w = planRange(k, today); return `<button type="button" role="menuitem" data-act="stPlan" data-range="${k}"><span class="grow">${l}</span><small class="xs-t muted">${dayLabel(w.from, true)} – ${dayLabel(w.to, true)}</small></button>`; }).join('')}</div></div>`;
     const tool = `<div class="ptool ct-tool st-tool"><div class="ptool-l">${STV.modeSwitch ? STV.modeSwitch('strategy') : ''}</div>
       <div class="ptool-r">${plan}<button type="button" class="picon" data-act="stSettings" title="Strategy settings" aria-label="Strategy settings">${ic('settings', 18)}</button></div></div>`;
-    const sum = `<div class="st-sum"><p class="sm-t">This week <b>${a.planned}/${a.target}</b> planned · Next week <b>${n.planned}/${n.target}</b>${def && def.gap > 0 ? ` · Pillars: <span class="st-pc" style="--pc:${pc}"><i aria-hidden="true"></i>${esc(def.name)}</span> ${def.actual}% (target ${def.target}%)` : ''}</p>
-      <p class="xs-t ${e.run && e.run.error ? 'st-err' : 'muted'}">${esc(runLine(e.run, st.auto))}</p></div>`;
+    const bar = (label, w) => { const pct = w.target ? Math.min(100, Math.round((w.planned / w.target) * 100)) : 0;
+      return `<span class="st-prog ${w.target && w.planned >= w.target ? 'full' : ''}" title="${label}: ${w.planned} of ${w.target} posts planned"><span>${label}</span><i style="--v:${pct}%" aria-hidden="true"></i><b>${w.planned}/${w.target}</b></span>`; };
+    const rl = runLine(e.run, st.auto), err = !!(e.run && e.run.error);
+    const sum = `<div class="st-sum">${bar('This week', a)}${bar('Next week', n)}
+      ${def && def.gap > 0 ? `<span class="st-stat" style="--pc:${pc}" title="Most behind: ${esc(def.name)} at ${def.actual}% of posts, target ${def.target}%"><i class="st-dot" aria-hidden="true"></i><span class="st-sn">${esc(def.name)}</span><b>${def.actual}/${def.target}%</b></span>` : ''}
+      <button type="button" class="st-stat st-run ${err ? 'err' : st.auto ? 'on' : ''}" data-act="stSettings" title="${esc(rl)}">${ic(err ? 'alert' : st.auto ? 'clock' : 'clock', 14)}<span>${err ? 'Run failed' : st.auto ? 'Weekly on' : 'Weekly off'}</span></button></div>`;
     return `${tool}${sum}<div class="st-lay"><div class="st-main">${inbox(bid, setUp, today)}</div>${trends(bid)}</div>`;
   }
 
