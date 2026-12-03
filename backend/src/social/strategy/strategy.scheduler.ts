@@ -73,6 +73,7 @@ export class StrategyScheduler implements OnModuleInit, OnModuleDestroy {
   private async runBrand(brandId: string, week: string, today: string, tz: string, win: { from: string; to: string }): Promise<BrandRunSummary> {
     const actor = { ...SYSTEM_ACTOR, id: "system:" + brandId };
     if (!(await this.ai.hasKey())) {
+      this.log.warn(`Weekly strategy run for ${brandId} skipped: No AI key`);
       try { await this.strategy.recordRun(brandId, { kind: "weekly", week, error: "No AI key" }); }
       catch (e: any) { if (e?.code !== 11000) throw e; return { brandId, week, status: "already-ran" }; }
       return { brandId, week, status: "no-key" };
