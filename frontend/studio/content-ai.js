@@ -46,6 +46,24 @@ export function fieldRequest(field, mode, content, brand) {
   return aiRequest('improve', content, brand, { field, text, style: mode });
 }
 
+/**
+ * "Fix with AI" on a failing formula check: { field, body } for the field the check names (check.fix), with the failing
+ * reason first in the brand's dos so the rewrite fixes it. Hook, body, CTA and caption are improved (or suggested when
+ * empty); the cover and closing questions ask for 3 questions of their hook type. null when the check has no fix.
+ */
+export function fixRequest(check, content, brand = {}) {
+  const field = check && check.fix, b = brand || {};
+  if (!field || !(Object.hasOwn(AI_FIELDS, field) || Object.hasOwn(Q_FIELDS, field))) return null;
+  const note = `Fix this (${str(check.label) || 'formula check'}): ${clip(check.why, 400).trim()}`;
+  const fixed = { ...b, dos: str(b.dos).trim() ? `${note}. ${str(b.dos)}` : note };
+  if (field === 'coverQ' || field === 'closeQ') {
+    const f = (content && content.formula) || {};
+    return { field, body: questionsRequest(content, fixed, field === 'coverQ' ? 'cover' : 'close', field === 'coverQ' ? f.coverType : f.closeType) };
+  }
+  const text = AI_FIELDS[field].split('.').reduce((x, k) => (x == null ? x : x[k]), content) || '';
+  return { field, body: str(text).trim() ? aiRequest('improve', content, fixed, { field, text, style: 'improve' }) : aiRequest(field === 'hook' ? 'hooks' : field, content, fixed) };
+}
+
 /** Suggestion strings from a response, cleaned (strings only, trimmed, no blanks) */
 export function cleanSuggestions(r) {
   return ((r && r.suggestions) || []).map((s) => str(s).trim()).filter(Boolean);

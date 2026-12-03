@@ -4496,6 +4496,20 @@ body.ct-mopen{overflow:hidden}
 .ct-sugl{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
 .ct-sugl li{display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-items:center;font-size:13px}.ct-sugl li .xs-t{grid-column:1}.ct-sugl li .btn{grid-column:2;grid-row:1 / span 2}
 .ct-iss{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+/* Content Formula check: score ring in the content page header, Checks panel in the rail column, red dot on calendar tiles */
+.ct-score{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 10px 0 6px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text-1);cursor:pointer;--scc:#16a34a}
+.ct-score:hover,.ct-score[aria-expanded="true"]{border-color:var(--scc)}.ct-score b{font:600 13px var(--jak)}
+.ct-score.mid{--scc:#d97706}.ct-score.low{--scc:#e11d48}
+.ct-scbg{fill:none;stroke:var(--border);stroke-width:3}.ct-scfg{fill:none;stroke:var(--scc);stroke-width:3;stroke-linecap:round;transition:stroke-dasharray .2s}
+.ct-chk{display:flex;flex-direction:column;gap:8px;padding:14px;margin-bottom:12px}
+.ct-chkh{display:flex;align-items:center;gap:8px}.ct-chkh b{font:600 15px var(--jak);color:var(--text-1)}
+.ct-chks{font:600 12px var(--jak);border-radius:999px;padding:1px 8px;color:#fff;background:#16a34a}.ct-chks.mid{background:#d97706}.ct-chks.low{background:#e11d48}
+.ct-chkl{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.ct-chkr{display:flex;gap:8px;align-items:flex-start}.ct-chkr b{font-size:13px;font-weight:600;color:var(--text-1)}.ct-chkr p{margin:2px 0 0}
+.ct-chki{flex:none;width:18px;text-align:center;font-size:13px;line-height:18px}.ct-chkr.na{opacity:.6}
+.ct-chkw{white-space:nowrap}.ct-chkfix{margin-top:4px;padding:0 6px}
+.st-rw{margin-top:8px;width:100%;max-width:520px}
+.ct-fdot{display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;background:#e11d48;margin-right:5px;vertical-align:middle}
 .ct-fl .ct-fx{position:relative;margin-left:auto}.ct-fxb{padding:0 6px}
 .ct-fxm{position:absolute;right:0;top:100%;z-index:20;display:flex;flex-direction:column;min-width:170px;padding:4px}
 .ct-fxm button{text-align:left;padding:8px 10px;border-radius:8px;font-size:13px;background:none;border:0;color:var(--text-1);cursor:pointer}.ct-fxm button:hover,.ct-fxm button:focus-visible{background:var(--pill)}

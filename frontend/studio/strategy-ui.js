@@ -12,6 +12,8 @@ import { whyChips, reconcile, planRange, pillarIndex, dayLabel, runDraftBatch, a
 import { aiRequest, aiError } from './content-ai.js';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+/** The risk warning wording a brand starts from when it turns the rule on */
+const RISK_DEFAULT = 'Risk warning: trading carries a high risk of losing money.';
 
 export function installStrategy(ctx) {
   const { ACT, BKP, ic, esc, toast, user, brand, save, persist, api, rerender } = ctx;
@@ -59,10 +61,24 @@ export function installStrategy(ctx) {
     const t = 'Propose next week’s posts every Monday';
     const weekly = `<div class="swlist"><div class="swrow"><div class="grow"><b>${t}</b><p>Uses the workspace AI key. Each run is logged in AI usage.</p></div>
       <button class="sw ${st.auto ? 'on' : ''}" data-act="sgAuto" aria-label="${t}" aria-pressed="${st.auto}" ${admin ? '' : 'disabled title="Only Owners can change this"'}><span></span></button></div></div>`;
-    return `${pillars}${rhythm}${markets}${weekly}`;
+    const rw = st.riskWarning, rules = `<div class="phead"><div><h2>Post rules</h2><p>Checked by the Content Formula check on every post. Off unless your brand needs them (brokers usually do).</p></div></div>
+      <div class="swlist"><div class="swrow"><div class="grow"><b>Risk warning on every slide</b><p>The wording each slide must carry.</p>
+        ${rw ? `<input class="inp st-rw" data-sg="risk" maxlength="200" value="${esc(rw)}" placeholder="${esc(RISK_DEFAULT)}" aria-label="Risk warning wording" ${d}>` : ''}</div>
+        <button class="sw ${rw ? 'on' : ''}" data-act="sgRisk" aria-label="Risk warning on every slide" aria-pressed="${!!rw}" ${d}><span></span></button></div>
+      <div class="swrow"><div class="grow"><b>Swipe cue on every slide but the last</b><p>"Swipe →" or similar, so a shared slide still invites the swipe.</p></div>
+        <button class="sw ${st.swipeCue ? 'on' : ''}" data-act="sgSwipe" aria-label="Swipe cue on every slide but the last" aria-pressed="${st.swipeCue}" ${d}><span></span></button></div></div>`;
+    return `${pillars}${rhythm}${markets}${rules}${weekly}`;
   };
 
   const edit = (fn) => (a) => { if (ro()) return toast('View only'); fn(a); };
+  let lastRisk = ''; // the wording last turned off, offered again when the toggle comes back on
+  ACT.sgRisk = edit(() => {
+    const st = cur();
+    if (st.riskWarning) { lastRisk = st.riskWarning; st.riskWarning = ''; } else st.riskWarning = lastRisk || RISK_DEFAULT;
+    commit(st);
+    if (st.riskWarning) { const x = document.querySelector('[data-sg="risk"]'); x && x.focus(); }
+  });
+  ACT.sgSwipe = edit(() => { const st = cur(); st.swipeCue = !st.swipeCue; commit(st); });
   const withPillar = (i, fn) => { const st = cur(); if (!st.pillars[i]) return; fn(st, st.pillars[i]); commitQuiet(st); };
 
   ACT.sgAddNew = edit(() => { const st = cur(); if (st.pillars.length >= MAX_PILLARS) return; st.pillars = addPillars(st.pillars, [{ name: '' }]); commit(st);
@@ -117,6 +133,7 @@ export function installStrategy(ctx) {
     const t = e.target, k = t && t.dataset && t.dataset.sg;
     if (!k || ro()) return;
     if (k === 'split') { const st = cur(), v = Math.min(100, Math.max(0, Math.round(+t.value))); st.rhythm.formats = { single: v, carousel: 100 - v }; return commitQuiet(st); }
+    if (k === 'risk') { const st = cur(); st.riskWarning = t.value.trim(); return st.riskWarning ? commitQuiet(st) : commit(st); } // emptied: the rule turns off
     withPillar(+t.dataset.i, (st, p) => { if (k === 'share') p.share = Math.max(0, Number(t.value) || 0); else if (k === 'name' || k === 'desc') p[k] = t.value.trim(); });
   });
   document.addEventListener('input', (e) => {

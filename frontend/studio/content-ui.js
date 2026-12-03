@@ -6,7 +6,8 @@
    the Ideas tab), drawn and run by strategy-ui.js through ctx.STV (this file adds undoToast, changed, draft and
    showIdeas to it). The old #/content/strategy lands on the calendar.
    ============================================================ */
-import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, draftRequest, applyDraft, agentDesignPrompt, GEM_PATTERNS, cleanGems, placeGem, gemsRequest, questionsRequest, Q_FIELDS } from './content-ai.js';
+import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, draftRequest, applyDraft, agentDesignPrompt, GEM_PATTERNS, cleanGems, placeGem, gemsRequest, questionsRequest, Q_FIELDS, fixRequest } from './content-ai.js';
+import { checkContent, scoreLevel, failCount } from './formula-check.js';
 import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './content-fill.js';
 import { OCCASION_GROUPS, occasionsIn, brandGroups, suggestGroups, isFintech, hasOccasion, seasonalContent } from './occasions.js';
 import { PILLAR_COLORS, normalizeStrategy, isSetUp, calendarSlots, weekProgress, pillarDeficits } from './strategy-model.js';
@@ -61,9 +62,13 @@ export function installContent(ctx) {
   const drag = (c) => (canPlan() ? `draggable="true" data-ctdrag="${esc(c.id)}"` : '');
   /** The ⋯ button on a card (shown on hover and focus): the same menu as a right-click */
   const moreBtn = (c) => (canPlan() ? `<button type="button" class="ct-more" data-act="ctMenu" data-cid="${esc(c.id)}" aria-haspopup="menu" aria-label="More actions for ${esc(c.title || 'Untitled content')}" tabindex="-1">${ic('more', 16)}</button>` : '');
+  /** Formula checks failing on planned content (not an Idea): a small red dot with "Fails N checks" */
+  const fails = (c) => failCount(c, { brand: brand() });
+  const failDot = (n) => (n ? `<i class="ct-fdot" title="Fails ${n} check${n > 1 ? 's' : ''}" aria-hidden="true"></i>` : '');
+  const failLab = (n) => (n ? `, fails ${n} check${n > 1 ? 's' : ''}` : '');
   /** A content card on the month grid or in a week day: format icon, title, format and networks, tinted by status */
-  const tile = (c) => `<div class="cal-post ct-cp${plColor(c.pillar) ? ' ct-pl' : ''}" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}" style="--sc:${stColor(c.status)}${plColor(c.pillar) ? ';--pc:' + plColor(c.pillar) : ''}" aria-label="${esc(c.title || 'Untitled content')}, ${esc(label(c.status))}${c.occasion ? ', seasonal' : ''}">
-    <span class="cp-th">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 16)}</span><span class="cp-b"><span class="cp-t">${c.occasion ? `<span><i class="ct-star" aria-hidden="true">${ic('star', 11)}</i>${esc(c.title || 'Untitled content')}</span>` : esc(c.title || 'Untitled content')}</span>${fmtOf(c) ? `<b>${esc(fmtOf(c))}</b>` : ''}${badges(c)}</span><span class="cp-f">${nets(c).map((k) => `<span title="${esc(PLATFORMS[k].n)}">${ic('net_' + k, 15)}</span>`).join('')}</span>${moreBtn(c)}</div>`;
+  const tile = (c, nf = fails(c)) => `<div class="cal-post ct-cp${plColor(c.pillar) ? ' ct-pl' : ''}" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}" style="--sc:${stColor(c.status)}${plColor(c.pillar) ? ';--pc:' + plColor(c.pillar) : ''}" aria-label="${esc(c.title || 'Untitled content')}, ${esc(label(c.status))}${c.occasion ? ', seasonal' : ''}${failLab(nf)}">
+    <span class="cp-th">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 16)}</span><span class="cp-b"><span class="cp-t">${failDot(nf)}${c.occasion ? `<span><i class="ct-star" aria-hidden="true">${ic('star', 11)}</i>${esc(c.title || 'Untitled content')}</span>` : esc(c.title || 'Untitled content')}</span>${fmtOf(c) ? `<b>${esc(fmtOf(c))}</b>` : ''}${badges(c)}</span><span class="cp-f">${nets(c).map((k) => `<span title="${esc(PLATFORMS[k].n)}">${ic('net_' + k, 15)}</span>`).join('')}</span>${moreBtn(c)}</div>`;
   /** a day before today: content can't be planned there (no +, no click to add, no drop) */
   const past = (k) => !!k && k < iso(new Date());
   const pastMsg = 'That day has passed. Plan it for today or later.';
@@ -163,7 +168,7 @@ export function installContent(ctx) {
     const ml = iso(new Date(f.getFullYear(), f.getMonth() + 1, 0));
     return `<div class="cal mcal">${calBar(fmt(f, { month: 'long', year: 'numeric' }), inMonth(all, iso(f).slice(0, 7)).length, 'month', rhythmBar(iso(f), ml, 'month'))}<div class="mc-head">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<span>${x}</span>`).join('')}</div><div class="mc-grid" style="--rows:${cells.length / 7}">${cells.map((d) => {
       const k = iso(d), cs = onDay(all, k), empty = !cs.length && canPlan() && !past(k);
-      const items = [...cs.map(tile), ...gs.filter((p) => p.date === k).map(ghost)], n = items.length; // ghosts after the day's content
+      const items = [...cs.map((c) => tile(c)), ...gs.filter((p) => p.date === k).map(ghost)], n = items.length; // ghosts after the day's content
       return `<div class="day mcd ${d.getMonth() !== f.getMonth() ? 'other' : ''} ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}"${empty ? ` data-act="ctNew" data-date="${k}" role="button" tabindex="0" aria-label="New content on ${dlabel(k)}"` : ''}><div class="mcd-h"><b>${d.getDate()}</b>${n > 3 ? `<small>${n}</small>` : ''}${addBtn(k)}</div>${occTags(occ[k], k)}${items.slice(0, n > 3 ? 2 : 3).join('')}${n > 3 ? `<button class="more7" data-act="ctDay" data-date="${k}">+${n - 2} more</button>` : ''}${slots.has(k) ? slotChip(k) : ''}</div>`;
     }).join('')}</div></div>`;
   }
@@ -177,7 +182,7 @@ export function installContent(ctx) {
       const k = iso(d), L = onDay(cs, k);
       return `<div class="day ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}" data-ctday="${k}">
         <div class="dh"><b>${fmt(d, { weekday: 'short' })}</b><span>${d.getDate()}</span>${L.length ? `<em class="cn7">${L.length}</em>` : ''}${addBtn(k)}</div>
-        ${occTags(occ[k], k)}${L.map(tile).join('')}${gs.filter((p) => p.date === k).map(ghost).join('')}${slots.has(k) ? slotChip(k) : canPlan() && !past(k) ? `<button class="slot" data-act="ctNew" data-date="${k}" aria-label="New content on ${dlabel(k)}">${ic('plus', 16)}</button>` : ''}</div>`;
+        ${occTags(occ[k], k)}${L.map((c) => tile(c)).join('')}${gs.filter((p) => p.date === k).map(ghost).join('')}${slots.has(k) ? slotChip(k) : canPlan() && !past(k) ? `<button class="slot" data-act="ctNew" data-date="${k}" aria-label="New content on ${dlabel(k)}">${ic('plus', 16)}</button>` : ''}</div>`;
     };
     const strip = narrow() ? `<div class="cal-strip" role="tablist">${all.map((d) => { const k = iso(d), n = onDay(cs, k).length; return `<button role="tab" aria-selected="${k === C.focus}" class="${k === C.focus ? 'on' : ''} ${k === today ? 'today' : ''}" data-act="ctFocus" data-date="${k}"><small>${fmt(d, { weekday: 'short' })}</small><b>${d.getDate()}</b>${n ? '<i></i>' : ''}</button>`; }).join('')}</div>` : '';
     const title = all[0].getMonth() === all[6].getMonth() ? fmt(all[0], { month: 'long', year: 'numeric' }) : `${fmt(all[0], { month: 'short' })} – ${fmt(all[6], { month: 'short', year: 'numeric' })}`;
@@ -189,7 +194,7 @@ export function installContent(ctx) {
     const gs = ghostsIn(keepProps(proposalsIn(today, iso(addD(new Date(), 56))))); // the next 8 weeks of ideas, no open slots
     if (!cs.length && !gs.length) return `<div class="empty7">${ic('cal', 28)}<b>${list().length ? 'No content matches these filters' : 'No content yet'}</b><p class="sm-t">${list().length ? 'Clear a filter or plan something new.' : 'Plan a post: write it here, then send it to Studio.'}</p>${canPlan() ? `<button class="btn primary sm" data-act="ctNew">${ic('plus', 16)}New content</button>` : ''}</div>`;
     const dated = cs.filter((c) => validDate(c.date)).sort((a, b) => a.date.localeCompare(b.date) || STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || String(a.title || '').localeCompare(String(b.title || '')));
-    const row = (c) => `<div class="l7r ct-l7r" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}"><span class="tt"><i class="pdot" style="--c:${stColor(c.status)}"></i></span><div class="thumbbox ct-ib">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 18)}</div><div style="min-width:0"><p>${esc(c.title || 'Untitled content')}</p>${fmtOf(c) || badges(c) ? `<small>${esc(fmtOf(c))}${badges(c) ? ' ' + badges(c) : ''}</small>` : ''}</div><span class="pfs">${nets(c).map(netIc).join('')}</span><span class="chip ct-stat"><span class="ct-dot" style="background:${stColor(c.status)}"></span>${esc(label(c.status))}</span>${moreBtn(c)}</div>`;
+    const row = (c, nf = fails(c)) => `<div class="l7r ct-l7r" role="button" tabindex="0" ${drag(c)} data-act="ctOpen" data-cid="${esc(c.id)}"${nf ? ` aria-label="${esc(c.title || 'Untitled content')}${failLab(nf)}"` : ''}><span class="tt"><i class="pdot" style="--c:${stColor(c.status)}"></i></span><div class="thumbbox ct-ib">${ic((c.brief || {}).format === 'carousel' ? 'layers' : 'doc', 18)}</div><div style="min-width:0"><p>${failDot(nf)}${esc(c.title || 'Untitled content')}</p>${fmtOf(c) || badges(c) ? `<small>${esc(fmtOf(c))}${badges(c) ? ' ' + badges(c) : ''}</small>` : ''}</div><span class="pfs">${nets(c).map(netIc).join('')}</span><span class="chip ct-stat"><span class="ct-dot" style="background:${stColor(c.status)}"></span>${esc(label(c.status))}</span>${moreBtn(c)}</div>`;
     const grow = (p) => `<div class="l7r ct-l7r st-ghost ${ghostBusy(p) ? 'busy' : ''}" role="button" tabindex="0" data-act="ctGhost" data-pid="${esc(p.id)}" style="--pc:${plColor(p.pillar) || 'var(--text-3)'}" aria-haspopup="dialog" aria-label="Proposed: ${esc(p.title || 'Untitled idea')}, ${esc(ghostLabel(p))}"><span class="tt"><i class="pdot" style="--c:var(--pc)"></i></span><div class="thumbbox ct-ib">${ghostBusy(p) ? '<i class="spin" aria-hidden="true"></i>' : ic(p.format === 'carousel' ? 'layers' : 'doc', 18)}</div><div style="min-width:0"><p>${esc(p.title || 'Untitled idea')}</p><small>${esc(ghostLabel(p))}</small></div><span class="pfs"></span><span class="chip ct-stat st-gchip">Proposed</span></div>`;
     const rows = [...dated.map((c) => ({ date: c.date, html: row(c) })), ...gs.map((p) => ({ date: p.date, html: grow(p), g: 1 }))].sort((a, b) => a.date.localeCompare(b.date) || (a.g || 0) - (b.g || 0)); // stable: content keeps its order, ghosts after it
     let last = '', out = '';
@@ -198,7 +203,7 @@ export function installContent(ctx) {
       out += c.html;
     });
     const un = unplanned(cs).sort((a, b) => STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || String(a.title || '').localeCompare(String(b.title || '')));
-    if (un.length) out += `<div class="l7d">Not planned yet</div>${un.map(row).join('')}`;
+    if (un.length) out += `<div class="l7d">Not planned yet</div>${un.map((c) => row(c)).join('')}`;
     return `<div class="l7">${out}</div>`;
   }
   /* The side panel's tab (Unplanned | Ideas), remembered per viewer */
@@ -317,6 +322,14 @@ export function installContent(ctx) {
   function sendBtn(c) {
     const r = readyToSend(c, approveOn()), why = role() === 'viewer' ? 'View only' : r.ok ? '' : r.missing;
     return `<span class="ct-send" data-ct-send-wrap title="${esc(why)}"><button type="button" class="btn primary sm" data-act="ctSend" data-ct-send data-cid="${esc(c.id)}" ${why ? 'disabled aria-disabled="true"' : ''}>Send to Studio${ic('chevR', 16)}</button></span>`;
+  }
+  /** The Content Formula checks for this content (the brand's rules, its other contents for the hook rotation) */
+  const checksOf = (c) => checkContent(c, { brand: brand(), others: list() });
+  const K = { open: false, all: false }; // the Checks panel in the rail column, and whether n/a rows show
+  /** The score ring in the header: passes out of the checks that apply; a click opens the Checks panel */
+  function scoreBtn(c, r = checksOf(c)) {
+    const lv = scoreLevel(r.score, r.total), p = r.total ? r.score / r.total : 1, C2 = 2 * Math.PI * 9;
+    return `<button type="button" class="ct-score ${lv}" data-act="ctChecks" data-ct-score aria-expanded="${K.open}" title="Content Formula check" aria-label="Formula check: ${r.score} of ${r.total} pass. ${K.open ? 'Hide' : 'Show'} the checks"><svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true"><circle cx="11" cy="11" r="9" class="ct-scbg"/><circle cx="11" cy="11" r="9" class="ct-scfg" stroke-dasharray="${(C2 * p).toFixed(1)} ${C2.toFixed(1)}" transform="rotate(-90 11 11)"/></svg><b>${r.score}/${r.total}</b></button>`;
   }
   function capInfo(c) {
     const r = captionRoom((c.copy || {}).caption, (c.brief || {}).pf, LIMITS);
@@ -445,7 +458,7 @@ export function installContent(ctx) {
       <header class="ct-head">${M.id ? '' : `<a class="btn ghost sm" href="#/content">${ic('chevL', 16)}Content</a>`}
         <input class="ct-title" data-ctf="title" value="${esc(c.title)}" placeholder="Untitled content" aria-label="Title" maxlength="140" ${ro(c)}>
         ${M.id ? `<span class="ct-mx">${canPlan() && canEdit(c) ? `<button type="button" class="btn ghost icon sm" data-act="ctDelete" data-cid="${esc(c.id)}" title="Delete" aria-label="Delete this content">${ic('trash', 16)}</button>` : ''}<a class="btn ghost icon sm" href="#/content/${encodeURIComponent(c.id)}" title="Open as a page" aria-label="Open as a page">${ic('ext', 16)}</a><button type="button" class="btn ghost icon sm" data-ct-close title="Close (Esc)" aria-label="Close">${ic('x', 18)}</button></span>` : ''}
-        <div class="ct-hact">${dateField(c)}${statusMenu(c)}${draftBtn(c)}<span class="ct-saved xs-t muted" data-ct-saved aria-live="polite">${P.dirty ? 'Saving…' : 'Saved'}</span>${sendBtn(c)}</div></header>
+        <div class="ct-hact">${scoreBtn(c)}${dateField(c)}${statusMenu(c)}${draftBtn(c)}<span class="ct-saved xs-t muted" data-ct-saved aria-live="polite">${P.dirty ? 'Saving…' : 'Saved'}</span>${sendBtn(c)}</div></header>
       ${banners(c)}
       <div class="ct-wrap"><div class="ct-main">${briefSec(c)}${copySec(c)}${carousel ? slidesSec(c) : ''}${reviewSec(c)}</div>
         <aside class="ct-rail" data-ct-rail data-cid="${esc(c.id)}" aria-label="AI suggestions"></aside></div></div>`;
@@ -478,6 +491,8 @@ export function installContent(ctx) {
       hintOf(row, shown[i]);
     });
     const w = el.querySelector('[data-ct-send-wrap]'); if (w) w.outerHTML = sendBtn(c);
+    const r = checksOf(c), sc = el.querySelector('[data-ct-score]'); if (sc) sc.outerHTML = scoreBtn(c, r);
+    const ck = el.querySelector('[data-ct-checks]'); if (ck) ck.outerHTML = checksHTML(c, r);
     const bs = el.querySelector('[data-ct-sum="brief"]'); if (bs) bs.textContent = briefSum(c);
     const cs = el.querySelector('[data-ct-sum="copy"]'); if (cs) cs.textContent = copySum(c);
   }
@@ -800,7 +815,7 @@ export function installContent(ctx) {
     const c = find(el.dataset.cid), s = c && (c.slides || []).find((x) => x.id === row.dataset.ctSlide), v = t.value;
     if (!s || !canEdit(c) || !SLIDE_TYPES.includes(v)) return;
     if (locked(c)) { t.value = s.type; return unlock(c, () => { const x = find(c.id), y = x && (x.slides || []).find((z) => z.id === s.id); if (y) { y.type = v; commit(x); paint(); } }); }
-    s.type = v; commit(c);
+    s.type = v; commit(c); deps(el, c);
   });
   document.addEventListener('change', (e) => { const t = e.target; if (t && t.dataset && 'ctDate' in t.dataset) setDate(cur(t), t.value); });
   document.addEventListener('toggle', (e) => { const d = e.target; if (d && d.matches && d.matches('[data-ct-sec]')) P.open[d.dataset.ctSec] = d.open; }, true);
@@ -920,11 +935,38 @@ export function installContent(ctx) {
       <div class="ct-sugb"><button type="button" class="btn secondary sm" data-act="ctGemUse" data-i="${i}">Use</button><button type="button" class="btn ghost sm" data-act="ctGemDis" data-i="${i}">Dismiss</button></div></div>`).join('');
     return `<div class="card ct-ai"><b class="ct-aih">${ic('wand', 16)}AI suggestions</b><p class="xs-t muted">Nothing changes until you press Use.</p>${D.has(c.id) ? '<p class="xs-t" role="status"><i class="spin" aria-hidden="true"></i> Drafting the brief, copy and slides…</p>' : ''}<div class="ct-aibs">${btns}</div>${cards}${gm}${sl}${is}</div>`;
   }
+  /**
+   * The Checks panel (top of the rail column): one row per Content Formula check with its icon, label and one-line
+   * reason; failing or warning rows the AI can rewrite get Fix with AI (suggestion cards below, never a silent
+   * overwrite). n/a rows stay behind Show all.
+   */
+  const CHK_IC = { pass: ['✅', 'Pass'], warn: ['⚠️', 'Warning'], fail: ['⛔', 'Fails'], na: ['–', 'Not applicable'] };
+  function checksHTML(c, r = checksOf(c)) {
+    const na = r.checks.filter((x) => x.status === 'na').length, rows = r.checks.filter((x) => K.all || x.status !== 'na');
+    const fixOn = railOn(c), busy = railBusy(c);
+    const row = (x) => `<li class="ct-chkr ${x.status}"><span class="ct-chki" role="img" aria-label="${CHK_IC[x.status][1]}">${CHK_IC[x.status][0]}</span><div class="grow"><b>${esc(x.label)}</b><p class="xs-t muted">${esc(x.why)}${x.where && x.status !== 'pass' ? ` <span class="ct-chkw">· ${esc(x.where)}</span>` : ''}</p>
+      ${fixOn && x.fix && (x.status === 'fail' || x.status === 'warn') ? `<button type="button" class="btn ghost sm ct-chkfix" data-act="ctChkFix" data-k="${esc(x.id)}" ${busy ? 'disabled' : ''}>${R.busy.has('f:' + x.fix) ? '<i class="spin"></i>Fixing…' : `${ic('wand', 14)}Fix with AI`}</button>` : ''}</div></li>`;
+    return `<div class="card ct-chk" data-ct-checks role="region" aria-label="Formula checks"><div class="ct-chkh"><b>Checks</b><span class="ct-chks ${scoreLevel(r.score, r.total)}">${r.score}/${r.total}</span><span class="grow"></span><button type="button" class="btn ghost icon sm" data-act="ctChecks" title="Close" aria-label="Close the checks">${ic('x', 14)}</button></div>
+      <ul class="ct-chkl">${rows.map(row).join('')}</ul>${na ? `<button type="button" class="btn ghost sm" data-act="ctChkAll" aria-pressed="${K.all}">${K.all ? 'Hide n/a' : `Show all (${na} n/a)`}</button>` : ''}<p class="xs-t muted">Form only: still read the gem, the questions and the facts yourself.</p></div>`;
+  }
+  ACT.ctChecks = () => { K.open = !K.open; const el = pageEl(), c = el && find(el.dataset.cid); if (!c) return; const sc = el.querySelector('[data-ct-score]'), had = !!sc && document.activeElement === sc; if (sc) { sc.outerHTML = scoreBtn(c); if (had) { const n = el.querySelector('[data-ct-score]'); n && n.focus(); } } railRefresh(); if (K.open) { const ck = el.querySelector('[data-ct-checks]'); ck && ck.scrollIntoView({ block: 'nearest' }); } };
+  ACT.ctChkAll = () => { K.all = !K.all; railRefresh(); };
+  /** Fix with AI: the improve / questions request on the check's field with the failing reason as the note; results are rail cards */
+  ACT.ctChkFix = (a) => {
+    const c = ctx.ct.current(); if (!c) return;
+    const x = checksOf(c).checks.find((y) => y.id === a.dataset.k), q = x && fixRequest(x, c, brand()); if (!q) return;
+    ask('f:' + q.field, q.body, (r) => {
+      const L = cleanSuggestions(r); if (!L.length) return toast('The AI returned nothing. Try again.');
+      const cards = L.map((text) => ({ id: 'k' + (++R.n), field: q.field, text }));
+      R.cards = R.cards.filter((y) => y.field !== q.field).concat(cards);
+      setTimeout(() => { const n = document.querySelector(`[data-ct-sug="${cards[0].id}"]`); n && n.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 0);
+    });
+  };
   /** Fills the rail and the fields' ✦ slots; runs after every render of the page */
   function railPaint() {
     const el = pageEl(), c = el && find(el.dataset.cid); if (!el || !c) return;
-    if (R.cid !== c.id) Object.assign(R, { cid: c.id, cards: [], slides: null, issues: null, gems: null, busy: new Set(), menu: null });
-    const rail = el.querySelector('[data-ct-rail]'); if (rail) rail.innerHTML = railOn(c) ? railHTML(c) : '';
+    if (R.cid !== c.id) { Object.assign(R, { cid: c.id, cards: [], slides: null, issues: null, gems: null, busy: new Set(), menu: null }); Object.assign(K, { open: false, all: false }); const sc = el.querySelector('[data-ct-score]'); if (sc) sc.outerHTML = scoreBtn(c); }
+    const rail = el.querySelector('[data-ct-rail]'); if (rail) rail.innerHTML = (K.open ? checksHTML(c) : '') + (railOn(c) ? railHTML(c) : '');
     el.querySelectorAll('[data-ct-qsug]').forEach((b) => {
       const on = R.busy.has('q:' + b.dataset.f); b.hidden = !railOn(c); b.disabled = railBusy(c);
       b.innerHTML = on ? '<i class="spin"></i>Suggesting…' : ic('wand', 14) + 'Suggest'; b.toggleAttribute('aria-busy', on);

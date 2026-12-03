@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, canInsert, draftRequest, applyDraft, agentDesignPrompt, GEM_PATTERNS, cleanGems, placeGem, gemsRequest, questionsRequest, Q_FIELDS } from './content-ai.js';
+import { aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, canInsert, draftRequest, applyDraft, agentDesignPrompt, GEM_PATTERNS, cleanGems, placeGem, gemsRequest, questionsRequest, Q_FIELDS, fixRequest } from './content-ai.js';
 
 const c = { brief: { idea: 'i', pf: ['ig'], format: 'carousel' }, copy: { hook: 'Hook', body: 'B', cta: 'Buy', caption: 'C' },
   slides: [{ id: 'a', type: 'hook', title: '', body: '', linked: true }, { id: 'b', type: 'take', title: '', body: 'x', linked: true }] };
@@ -153,5 +153,27 @@ describe('question helper ai', () => {
     expect(questionsRequest(x, brand, 'close', 'side')).toMatchObject({ field: 'close', qtype: 'side' });
     expect(questionsRequest(x, brand, 'nope', 'side')).toBeNull();
     expect(Q_FIELDS).toEqual({ coverQ: 'formula.coverQ', closeQ: 'formula.closeQ' });
+  });
+});
+
+describe('fixRequest (Fix with AI on a formula check)', () => {
+  const c = { brief: { format: 'single' }, copy: { hook: 'Buy gold now', body: '', cta: '', caption: 'Hi' }, formula: { coverType: 'guess', closeType: 'side' } };
+  const brand = { name: 'B', dos: 'Be calm' };
+  it('improves a typed field with the failing reason first in the dos', () => {
+    const r = fixRequest({ label: 'Banned phrases', why: 'Buy/sell call: “Buy gold”', fix: 'hook' }, c, brand);
+    expect(r.field).toBe('hook');
+    expect(r.body).toMatchObject({ action: 'improve', field: 'hook', text: 'Buy gold now', style: 'improve' });
+    expect(r.body.dos).toBe('Fix this (Banned phrases): Buy/sell call: “Buy gold”. Be calm');
+  });
+  it('suggests for an empty field, asks questions for the cover and closing questions', () => {
+    expect(fixRequest({ why: 'x', fix: 'body' }, c, {}).body.action).toBe('body');
+    const q = fixRequest({ label: 'Closing question', why: 'Asks about a trade', fix: 'closeQ' }, c, brand);
+    expect(q.field).toBe('closeQ');
+    expect(q.body).toMatchObject({ action: 'questions', field: 'close', qtype: 'side' });
+    expect(q.body.dos).toMatch(/^Fix this \(Closing question\): Asks about a trade/);
+  });
+  it('null without a fixable field', () => {
+    expect(fixRequest({ why: 'x' }, c, brand)).toBeNull();
+    expect(fixRequest({ why: 'x', fix: 'slides' }, c, brand)).toBeNull();
   });
 });
