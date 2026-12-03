@@ -13,6 +13,7 @@ const NOTIFS: [string, string, string][] = [
   ["editorial", "Editorial reminders", "Upcoming publications, new posts and publishing gaps."],
   ["seo", "SEO alerts", "Missing meta descriptions, alt text and long titles."],
   ["gsc", "Search Console", "Connection status and indexing alerts."],
+  ["strategy", "Content strategy", "Post ideas waiting for approval in the Social Media workspace."],
 ];
 
 function PwInput({ v, set, ac }: { v: string; set: (s: string) => void; ac: string }) {
@@ -31,7 +32,7 @@ export default function Profile() {
   const router = useRouter();
   const [sec, setSec] = useState("info");
   const [f, setF] = useState({ name: user.name, email: user.email, job: user.job || "", bio: user.bio || "" });
-  const [n, setN] = useState({ seo: user.notifications.seo !== false, editorial: user.notifications.editorial !== false, gsc: user.notifications.gsc !== false });
+  const [n, setN] = useState({ seo: user.notifications.seo !== false, editorial: user.notifications.editorial !== false, gsc: user.notifications.gsc !== false, strategy: user.notifications.strategy !== false });
   const [pw, setPw] = useState({ c: "", a: "", b: "" });
   const af = useRef<HTMLInputElement>(null);
   useEffect(() => { const k = new URLSearchParams(location.search).get("s"); if (k) setSec(k); }, []);

@@ -2499,7 +2499,7 @@ const showTab = () => { const b = $('.splitnav button.on'); b && b.scrollIntoVie
 /* ---------- Profile (same sections and API as Blog Admin → Profile) ---------- */
 const PR = { sec: 'info', u: null, f: null, pw: { c: '', a: '', b: '' }, show: {}, loading: null };
 const PR_ROLE = { admin: 'Owner', editor: 'Editor', viewer: 'Viewer' };
-const PR_NOTIFS = [['editorial', 'Editorial reminders', 'Upcoming publications, new posts and publishing gaps.'], ['seo', 'SEO alerts', 'Missing meta descriptions, alt text and long titles.'], ['gsc', 'Search Console', 'Connection status and indexing alerts.']];
+const PR_NOTIFS = [['editorial', 'Editorial reminders', 'Upcoming publications, new posts and publishing gaps.'], ['seo', 'SEO alerts', 'Missing meta descriptions, alt text and long titles.'], ['gsc', 'Search Console', 'Connection status and indexing alerts.'], ['strategy', 'Content strategy', 'Post ideas waiting for approval in the Social Media workspace.']];
 const PR_SECS = [['info', 'Profile settings', 'user'], ['notif', 'Notifications', 'bell'], ['sec', 'Password & security', 'lock'], ['sess', 'Session', 'logout']];
 const prForm = (u) => ({ name: u.name || '', email: u.email || '', job: u.job || '', bio: u.bio || '' });
 function prLoad() {
@@ -2511,7 +2511,7 @@ function prLoad() {
 async function prPatch(extra) {
   const u = PR.u, n = u.notifications || {};
   try {
-    const r = await api('/auth/me', { method: 'PATCH', body: { name: u.name, email: u.email, job: u.job || '', bio: u.bio || '', avatar: u.avatar || '', notifications: { seo: n.seo !== false, editorial: n.editorial !== false, gsc: n.gsc !== false }, ...extra } });
+    const r = await api('/auth/me', { method: 'PATCH', body: { name: u.name, email: u.email, job: u.job || '', bio: u.bio || '', avatar: u.avatar || '', notifications: { seo: n.seo !== false, editorial: n.editorial !== false, gsc: n.gsc !== false, strategy: n.strategy !== false }, ...extra } });
     PR.u = { ...u, ...r }; Object.assign(user, { name: PR.u.name, email: PR.u.email, avatar: PR.u.avatar }); renderSide(); return true;
   } catch (e) { toast(e.message || 'Could not save your profile'); return false; }
 }
@@ -2661,7 +2661,7 @@ Object.assign(ACT, {
   prNotif: async (a) => {
     const k = a.dataset.k, n = { ...(PR.u.notifications || {}) }; n[k] = n[k] === false;
     a.classList.toggle('on', n[k]); a.setAttribute('aria-pressed', n[k]);
-    if (await prPatch({ notifications: { seo: n.seo !== false, editorial: n.editorial !== false, gsc: n.gsc !== false } })) PR.u.notifications = n; else rerender();
+    if (await prPatch({ notifications: { seo: n.seo !== false, editorial: n.editorial !== false, gsc: n.gsc !== false, strategy: n.strategy !== false } })) PR.u.notifications = n; else rerender();
   },
   prShow: (a) => { PR.show[a.dataset.k] = !PR.show[a.dataset.k]; rerender(); },
   prPwReset: () => { PR.pw = { c: '', a: '', b: '' }; rerender(); },
