@@ -4709,3 +4709,6 @@ button.ct-slot:hover,button.ct-slot:focus-visible{color:var(--accent);border-col
 .rd-slist{list-style:none;margin:10px 0;padding:0;display:flex;flex-direction:column;gap:10px}
 .rd-srow{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--border);border-radius:10px}
 .rd-srow1{display:flex;align-items:center;gap:8px}.rd-simp{width:auto;flex:none}
+/* Up next header: one line in the side panel */
+.rd-ish{flex-wrap:nowrap}.rd-ish>b{white-space:nowrap}
+.rd-seg{flex:none;padding:2px}.rd-seg button{white-space:nowrap;padding:3px 10px;font-size:12px;min-height:26px}

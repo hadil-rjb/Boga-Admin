@@ -117,12 +117,12 @@ export function installRadar(ctx) {
     const t = today();
     ensureEcon(t, addDays(t, 13)); // the next two weeks of the economic calendar; later days join once shown on the calendar
     const L = remember(upNext(mergeEvents(stored(), autoIn(t, addDays(t, WINDOW))), t, { sort })); // auto events: high only, whatever the calendar filter
-    const seg = `<div class="seg rd-seg" role="group" aria-label="Sort">${[['date', 'By date'], ['size', 'By size']].map(([k, l]) => `<button type="button" class="${sort === k ? 'on' : ''}" data-act="rdSort" data-v="${k}" aria-pressed="${sort === k}">${l}</button>`).join('')}</div>`;
+    const seg = `<div class="seg rd-seg" role="group" aria-label="Sort">${[['date', 'Date'], ['size', 'Size']].map(([k, l]) => `<button type="button" class="${sort === k ? 'on' : ''}" data-act="rdSort" data-v="${k}" aria-pressed="${sort === k}" title="Sort by ${k === 'date' ? 'date' : 'impact'}">${l}</button>`).join('')}</div>`;
     const add = ro() ? '' : `<button type="button" class="btn ghost icon sm st-ib" data-act="rdNew" title="Add event" aria-label="Add event">${ic('plus', 16)}</button>`;
     const row = (e) => { const p = prepInfo(e, t);
       return `<div class="dcard st-irow rd-urow" role="button" tabindex="0" data-act="rdOpen" data-eid="${esc(e.id)}" aria-haspopup="dialog" aria-label="${esc(e.title)}, ${esc(name(e))}, ${esc(countdown(e, t))}${p && p.now ? ', prep now' : ''}">
         ${dot(e)}<div class="grow"><p class="sm-t st-it">${esc(e.title)}</p><small class="xs-t muted"><span>${esc(countdown(e, t))}</span>${e.status ? `<span aria-hidden="true">·</span><span>${esc(stLab(e.status))}</span>` : ''}</small></div>${p && p.now ? '<span class="rd-prep now">Prep now</span>' : ''}</div>`; };
-    const up = `<section class="st-isec rd-sec" aria-label="Up next"><div class="st-ish"><b>Up next</b><small class="xs-t muted">${WINDOW} days</small><span class="grow"></span>${seg}${add}</div>
+    const up = `<section class="st-isec rd-sec" aria-label="Up next"><div class="st-ish rd-ish"><b title="Events in the next ${WINDOW} days">Up next</b><span class="grow"></span>${seg}${add}</div>
       ${L.length ? `<div class="st-ilist">${L.slice(0, 12).map(row).join('')}</div>${L.length > 12 ? `<p class="xs-t muted">+${L.length - 12} more on the calendar</p>` : ''}` : `<p class="xs-t muted">No events in the next ${WINDOW} days.${ro() ? '' : ' Add one, or pick markets in Brand kit → Strategy.'}</p>`}</section>`;
     const SL = stories().slice().sort((a, b) => imp(b) - imp(a));
     const srow = (s) => `<div class="dcard st-irow rd-urow" role="button" tabindex="0" data-act="rdStory" data-sid="${esc(s.id)}" aria-haspopup="dialog" aria-label="${esc(s.title)}, running story, ${esc(name(s))}">
