@@ -52,7 +52,7 @@ export function normalizeStrategy(s, brand) {
   }));
 
   const r = src.rhythm && typeof src.rhythm === 'object' ? src.rhythm : {};
-  const perWeek = Math.min(7, Math.max(1, Math.round(num(r.perWeek, 3))));
+  const perWeek = Math.min(14, Math.max(1, Math.round(num(r.perWeek, 3))));
   const days = Array.isArray(r.days)
     ? [...new Set(r.days.map(Number).filter((d) => Number.isInteger(d) && d >= 1 && d <= 7))].sort((a, b) => a - b)
     : [1, 3, 5];
@@ -94,18 +94,19 @@ export function isoWeekKey(date) {
 
 const dated = (list) => (Array.isArray(list) ? list : []).filter((x) => x && isDate(x.date));
 
-/** The days in a window that still need a post: per week, perWeek minus what is planned or proposed, rhythm days first */
+/** The days in a window that still need a post: per week, perWeek minus what is planned or proposed (pending), rhythm days first; a day repeats when perWeek exceeds the free days */
 export function openSlots({ from, to, today, strategy, contents, proposals }) {
+  if (!isDate(from) || !isDate(to) || from > to) return [];
   const st = normalizeStrategy(strategy);
   const { perWeek, days } = st.rhythm;
-  const items = [...dated(contents), ...dated(proposals)];
+  const pending = dated(proposals).filter((p) => !p.status || p.status === 'pending');
+  const items = [...dated(contents), ...pending];
   const taken = new Set(items.map((x) => x.date));
   const floor = isDate(today) ? today : null;
   const out = [];
   for (let mon = weekStart(from); mon <= to; mon = shift(mon, 7)) {
     const sun = shift(mon, 6);
-    const count = items.filter((x) => x.date >= mon && x.date <= sun).length;
-    let need = perWeek - count;
+    let need = perWeek - items.filter((x) => x.date >= mon && x.date <= sun).length;
     if (need <= 0) continue;
     const free = [];
     for (let i = 0; i < 7; i++) {
@@ -113,7 +114,10 @@ export function openSlots({ from, to, today, strategy, contents, proposals }) {
       if (d < from || d > to || (floor && d < floor) || taken.has(d)) continue;
       free.push({ d, rhythm: days.includes(i + 1) });
     }
-    const picked = [...free.filter((x) => x.rhythm), ...free.filter((x) => !x.rhythm)].slice(0, need).map((x) => x.d);
+    const order = [...free.filter((x) => x.rhythm), ...free.filter((x) => !x.rhythm)].map((x) => x.d);
+    if (!order.length) continue;
+    const picked = [];
+    for (let k = 0; need > 0; k++, need--) picked.push(order[k % order.length]);
     out.push(...picked.sort());
   }
   return out;

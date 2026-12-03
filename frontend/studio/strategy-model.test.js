@@ -40,6 +40,35 @@ describe('normalizeStrategy', () => {
   });
 });
 
+describe('fix round 1', () => {
+  it('clamps perWeek to 1..14', () => {
+    const pw = (v) => normalizeStrategy({ rhythm: { perWeek: v } }).rhythm.perWeek;
+    expect([pw(14), pw(20), pw(0)]).toEqual([14, 14, 1]);
+  });
+  it('fills more than one slot a day when perWeek exceeds 7', () => {
+    const r = openSlots({ from: '2026-12-14', to: '2026-12-20', today: '2026-12-01', strategy: { rhythm: { perWeek: 9, days: [1, 3, 5] } }, contents: [], proposals: [] });
+    expect(r).toHaveLength(9);
+    expect(r.filter((d) => d === '2026-12-14')).toHaveLength(2);
+    expect(r.filter((d) => d === '2026-12-16')).toHaveLength(2);
+    expect(r.filter((d) => d === '2026-12-18')).toHaveLength(1);
+  });
+  it('counts only pending proposals', () => {
+    const base = { from: '2026-12-14', to: '2026-12-20', strategy: strat, contents: [] };
+    const n = (status) => openSlots({ ...base, proposals: [{ date: '2026-12-15', status }] }).length;
+    expect([n('approved'), n('rejected'), n('pending'), n(undefined)]).toEqual([3, 3, 2, 2]);
+  });
+  it('returns [] for a missing or invalid window', () => {
+    expect(openSlots({ strategy: strat, contents: [], proposals: [] })).toEqual([]);
+    expect(openSlots({ from: 'x', to: '2026-12-20', strategy: strat })).toEqual([]);
+    expect(openSlots({ from: '2026-12-20', to: '2026-12-14', strategy: strat })).toEqual([]);
+  });
+  it('proposalToContent has the newContent shape', () => {
+    const c = proposalToContent({ id: 'x', title: 'T', date: '2026-12-14', format: 'single' }, { by: 'u' });
+    expect(Object.keys(c).sort()).toEqual(['at', 'brief', 'by', 'comments', 'copy', 'date', 'id', 'pillar', 'review', 'slides', 'status', 'strategy', 'title', 'upd'].sort());
+    expect(c.slides).toEqual([]); expect(c.review).toEqual({}); expect(c.comments).toEqual([]);
+  });
+});
+
 describe('isSetUp', () => {
   it('needs three pillars', () => {
     expect(isSetUp({ pillars: [{}, {}] })).toBe(false);
