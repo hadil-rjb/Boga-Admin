@@ -56,4 +56,11 @@ describe("gatherSignals", () => {
     await gatherSignals({ ...base, brand: { ...brand, industry: "Trading education · Forex" } }, deps);
     expect(news).toHaveBeenCalledWith("cnbc", "", "en", 40, expect.arrayContaining(["gold", "fed", "forex"]));
   });
+
+  it("an explicitly empty topic list means every headline: no suggested topics", async () => {
+    const news = vi.fn(async () => ({ items: [] }));
+    const deps = { news, dayEvents: vi.fn(async () => ({ events: [] })) } as unknown as SignalDeps;
+    await gatherSignals({ ...base, brand: { ...brand, industry: "Trading education · Forex", newsTopics: { en: [] } } }, deps);
+    expect(news).toHaveBeenCalledWith("google", "", "en", 40, []);
+  });
 });

@@ -18,8 +18,11 @@ describe("topicsFor", () => {
   it("uses the brand's own topics in that language", () => {
     expect(topicsFor({ industry: "Fintech", newsTopics: { en: ["gold", " "] } }, "en")).toEqual(["gold"]);
   });
-  it("falls back to the suggestion when the brand has none for that language", () => {
+  it("falls back to the suggestion when the brand never set topics for that language", () => {
     expect(topicsFor({ industry: "Fintech" }, "en")).toContain("fed");
-    expect(topicsFor({ industry: "Fintech", newsTopics: { en: [], ar: ["ذهب"] } }, "en")).toContain("fed");
+    expect(topicsFor({ industry: "Fintech", newsTopics: { ar: ["ذهب"] } }, "en")).toContain("fed");
+  });
+  it("keeps an explicitly empty list: every headline, no suggestion", () => {
+    expect(topicsFor({ industry: "Fintech", newsTopics: { en: [], ar: ["ذهب"] } }, "en")).toEqual([]);
   });
 });

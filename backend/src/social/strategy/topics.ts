@@ -13,9 +13,10 @@ export function suggestTopics(b: any, lang: "en" | "ar"): string[] {
   return hit ? [...hit[1][lang === "ar" ? "ar" : "en"]] : [];
 }
 
-/** The brand's own news topics in a language, or the suggested ones when it has none */
+/** The brand's own news topics in a language (an empty list set on purpose means every headline, as in the studio),
+ *  or the suggested ones when it never set any for that language */
 export function topicsFor(b: any, lang: "en" | "ar"): string[] {
   const own = b?.newsTopics?.[lang];
-  const list: string[] = Array.isArray(own) ? own.filter((t: unknown): t is string => typeof t === "string" && !!t.trim()) : [];
-  return list.length ? list : suggestTopics(b, lang);
+  if (!Array.isArray(own)) return suggestTopics(b, lang);
+  return own.filter((t: unknown): t is string => typeof t === "string" && !!t.trim());
 }
