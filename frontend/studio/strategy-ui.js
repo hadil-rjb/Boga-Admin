@@ -17,12 +17,19 @@ export function installStrategy(ctx) {
   const ro = () => !!persist.readOnly || user.role === 'viewer';
   const cur = () => normalizeStrategy(brand().strategy, brand());
   const commit = (st) => { brand().strategy = normalizeStrategy(st, brand()); save(); rerender(); };
+  /** Saves a text, share or slider edit without redrawing, so focus and clicks in progress survive; shares and the total are updated in place */
+  const commitQuiet = (st) => {
+    const n = brand().strategy = normalizeStrategy(st, brand()); save();
+    n.pillars.forEach((p, i) => { const x = document.querySelector(`[data-sg="share"][data-i="${i}"]`); if (x && x.value !== String(p.share)) x.value = p.share; });
+    const t = document.getElementById('sgTotal');
+    if (t) { const sum = n.pillars.reduce((a, p) => a + p.share, 0); t.textContent = `Total ${sum}%${n.pillars.length < 3 ? ' · add at least 3 pillars for the planner to work from' : ''}`; t.classList.toggle('warn', sum !== 100); }
+  };
   const suggestions = () => (G.bid === brand().id ? G.sug : []);
 
   const pillarRow = (p, i, d) => `<li class="st-pl" data-sgrow="${i}" ${d ? '' : 'draggable="true"'}>
       <button type="button" class="st-grip" data-sggrip="${i}" aria-label="Move ${esc(p.name || 'pillar')} (arrow keys)" ${d}>${ic('grid', 16)}</button>
       <i class="st-dot" style="background:${PILLAR_COLORS[i % PILLAR_COLORS.length]}" aria-hidden="true"></i>
-      <div class="st-pn2"><input class="inp" data-sg="name" data-i="${i}" maxlength="60" value="${esc(p.name)}" placeholder="Pillar name" aria-label="Pillar ${i + 1} name" ${d}>
+      <div class="st-pn2"><input class="inp" data-sg="name" data-i="${i}" maxlength="60" value="${esc(p.name)}" placeholder="New pillar" aria-label="Pillar ${i + 1} name" ${d}>
         <input class="inp" data-sg="desc" data-i="${i}" maxlength="200" value="${esc(p.desc)}" placeholder="One line on what it covers" aria-label="Pillar ${i + 1} description" ${d}></div>
       <label class="st-sh"><input class="inp" type="number" min="0" max="100" data-sg="share" data-i="${i}" value="${p.share}" aria-label="Pillar ${i + 1} share in percent" ${d}><span>%</span></label>
       <button type="button" class="btn ghost sm st-x" data-act="sgDel" data-i="${i}" aria-label="Delete ${esc(p.name || 'pillar')}" ${d}>${ic('trash', 16)}</button></li>`;
@@ -36,7 +43,7 @@ export function installStrategy(ctx) {
         <div class="row" style="gap:8px"><button class="btn secondary sm" data-act="sgSuggest" ${d} ${G.busy ? 'aria-busy="true" disabled' : ''}>${G.busy ? '<i class="spin"></i>Thinking' : '✦ Suggest pillars'}</button>
         <button class="btn secondary sm" data-act="sgAddNew" ${d || full ? 'disabled' : ''}>${ic('plus', 16)}Add pillar</button></div></div>
       ${st.pillars.length ? `<ul class="st-pls">${st.pillars.map((p, i) => pillarRow(p, i, d)).join('')}</ul>` : `<div class="empty">${ic('layers', 28)}<p>No pillars yet. Add your own or let the AI suggest some.</p></div>`}
-      ${st.pillars.length ? `<p class="hint st-hint ${total === 100 ? '' : 'warn'}">Total ${total}%${st.pillars.length < 3 ? ' · add at least 3 pillars for the planner to work from' : ''}</p>` : ''}
+      ${st.pillars.length ? `<p class="hint st-hint ${total === 100 ? '' : 'warn'}" id="sgTotal">Total ${total}%${st.pillars.length < 3 ? ' · add at least 3 pillars for the planner to work from' : ''}</p>` : ''}
       ${sug.length ? `<div class="st-sgs" role="group" aria-label="Suggested pillars"><div class="row sp"><b>Suggested for ${esc(b.name)}</b><span class="row" style="gap:8px"><button class="btn primary sm" data-act="sgUseAll" ${d || full ? 'disabled' : ''}>Use all</button><button class="btn ghost sm" data-act="sgDismiss">Dismiss</button></span></div>${sug.map((s, i) => sugCard(s, i, full || d)).join('')}</div>` : ''}`;
     const r = st.rhythm, split = r.formats.single;
     const rhythm = `<div class="phead"><div><h2>Posting rhythm</h2><p>How often and on which days the planner proposes posts.</p></div></div>
@@ -53,9 +60,10 @@ export function installStrategy(ctx) {
   };
 
   const edit = (fn) => (a) => { if (ro()) return toast('View only'); fn(a); };
-  const withPillar = (i, fn) => { const st = cur(); if (!st.pillars[i]) return; fn(st, st.pillars[i]); commit(st); };
+  const withPillar = (i, fn) => { const st = cur(); if (!st.pillars[i]) return; fn(st, st.pillars[i]); commitQuiet(st); };
 
-  ACT.sgAddNew = edit(() => { const st = cur(); if (st.pillars.length >= MAX_PILLARS) return; st.pillars = addPillars(st.pillars, [{ name: 'New pillar' }]); commit(st); });
+  ACT.sgAddNew = edit(() => { const st = cur(); if (st.pillars.length >= MAX_PILLARS) return; st.pillars = addPillars(st.pillars, [{ name: '' }]); commit(st);
+    const x = document.querySelector(`[data-sg="name"][data-i="${st.pillars.length - 1}"]`); x && x.focus(); });
   ACT.sgDel = edit((a) => { const st = cur(), i = +a.dataset.i; if (!st.pillars[i]) return; st.pillars.splice(i, 1); commit(st); });
   ACT.sgPer = edit((a) => { const st = cur(); st.rhythm.perWeek += +a.dataset.n; commit(st); });
   ACT.sgDay = edit((a) => {
@@ -93,7 +101,7 @@ export function installStrategy(ctx) {
     if (G.busy) return;
     const b = brand(), id = b.id; G.busy = true; rerender();
     try {
-      const r = await api('/ai/social-content', { method: 'POST', body: aiRequest('pillars', {}, b) });
+      const r = await api('/ai/social-content', { method: 'POST', body: aiRequest('pillars', { brief: { idea: [b.industry, b.about].filter(Boolean).join('. ') } }, b) });
       const list = cleanPillarSuggestions(r);
       if (!list.length) toast('The AI had no pillars to suggest. Add more about the brand and try again.');
       G.sug = list; G.bid = id;
@@ -105,7 +113,7 @@ export function installStrategy(ctx) {
   document.addEventListener('change', (e) => {
     const t = e.target, k = t && t.dataset && t.dataset.sg;
     if (!k || ro()) return;
-    if (k === 'split') { const st = cur(), v = Math.min(100, Math.max(0, Math.round(+t.value))); st.rhythm.formats = { single: v, carousel: 100 - v }; return commit(st); }
+    if (k === 'split') { const st = cur(), v = Math.min(100, Math.max(0, Math.round(+t.value))); st.rhythm.formats = { single: v, carousel: 100 - v }; return commitQuiet(st); }
     withPillar(+t.dataset.i, (st, p) => { if (k === 'share') p.share = Math.max(0, Number(t.value) || 0); else if (k === 'name' || k === 'desc') p[k] = t.value.trim(); });
   });
   document.addEventListener('input', (e) => {

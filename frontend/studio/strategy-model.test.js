@@ -176,6 +176,13 @@ describe('pillar suggestions', () => {
     const full = addPillars(Array.from({ length: 5 }, (_, i) => ({ id: 'pl' + (i + 1), name: 'N' + i, share: 20 })), [{ name: 'a' }, { name: 'b' }]);
     expect(full).toHaveLength(6);
   });
+  it('keeps several blank-name adds (Add pillar before naming)', () => {
+    let l = addPillars([], [{ name: '' }]);
+    l = addPillars(l, [{ name: '' }]); l = addPillars(l, [{}]);
+    expect(l).toHaveLength(3);
+    expect(new Set(l.map((p) => p.id)).size).toBe(3);
+    expect(normalizeStrategy({ pillars: l }).pillars.reduce((a, p) => a + p.share, 0)).toBe(100);
+  });
   it('exports the supported markets without Tunisia', () => {
     expect(COUNTRY_CODES).toContain('FR');
     expect(COUNTRY_CODES).not.toContain('TN');

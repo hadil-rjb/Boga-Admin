@@ -84,16 +84,16 @@ export function cleanPillarSuggestions(r) {
   return out;
 }
 
-/** The pillar list after adding suggestions: ones whose name is already there are skipped, the list stops at 6, and new ids never clash. Shares are left for normalizeStrategy to balance (a suggestion without a share gets an equal one) */
+/** The pillar list after adding suggestions: ones whose (non-blank) name is already there are skipped, the list stops at 6, and new ids never clash. Shares are left for normalizeStrategy to balance (a suggestion without a share gets an equal one) */
 export function addPillars(pillars, adds) {
   const list = (Array.isArray(pillars) ? pillars : []).map((p) => ({ ...p }));
-  const names = new Set(list.map((p) => str(p.name).trim().toLowerCase()));
+  const names = new Set(list.map((p) => str(p.name).trim().toLowerCase()).filter(Boolean));
   const ids = new Set(list.map((p) => p.id));
   for (const a of Array.isArray(adds) ? adds : []) {
     if (list.length >= MAX_PILLARS) break;
     const name = str(a && a.name).trim();
-    if (!name || names.has(name.toLowerCase())) continue;
-    names.add(name.toLowerCase());
+    if (name && names.has(name.toLowerCase())) continue; // blank names (a pillar still being named) never count as duplicates
+    if (name) names.add(name.toLowerCase());
     let n = list.length + 1; while (ids.has('pl' + n)) n++;
     ids.add('pl' + n);
     const share = num(a.share, 0) > 0 ? num(a.share, 0) : Math.round(100 / (list.length + 1));
