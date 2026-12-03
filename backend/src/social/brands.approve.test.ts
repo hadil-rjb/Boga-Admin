@@ -49,6 +49,19 @@ describe("PATCH /social/brands/:id: strategy.auto is Owner-only", () => {
     await svc.updateBrand("b1", { strategy: { auto: true, pillars: [] } }, { role: "editor" });
     expect(sets[0]).toEqual({ strategy: { auto: false, pillars: [] } });
   });
+  it("dotted and $ keys never reach the update, so an editor can't set strategy.auto by path", async () => {
+    const { svc, sets } = withStored({ auto: false, pillars: [] });
+    await svc.updateBrand("b1", { "strategy.auto": true, "publish.x": 1, $where: "1", name: "Ok" } as any, { role: "editor" });
+    expect(sets[0]).toEqual({ name: "Ok" });
+  });
+  it("a brand an editor creates can't carry strategy.auto by path either", async () => {
+    const made: any[] = [];
+    const brands = { countDocuments: async () => 0, create: async (d: any) => { made.push(d); return { toObject: () => d }; } };
+    const none = {};
+    const svc = new BrandsService(brands as any, none as any, none as any, none as any, none as any, none as any, none as any, none as any, none as any, none as any);
+    await svc.createBrand({ name: "N", "strategy.auto": true } as any, { role: "editor" });
+    expect(made[0]["strategy.auto"]).toBeUndefined();
+  });
   it("a brand an editor creates starts with weekly planning off", async () => {
     const made: any[] = [];
     const brands = { countDocuments: async () => 0, create: async (d: any) => { made.push(d); return { toObject: () => d }; } };

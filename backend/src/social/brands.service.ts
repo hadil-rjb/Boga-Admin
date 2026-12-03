@@ -24,8 +24,10 @@ const shade = (h: string, k: number) => {
   const f = (v: number) => Math.max(0, Math.min(255, Math.round(v * (1 + k))));
   return "#" + [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(f).map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase();
 };
+/** Top-level fields only: a dotted path ("strategy.auto", "publish.x") or a $ operator would slip past LOCKED and the Owner-only checks */
+const plainKey = (k: string) => !k.includes(".") && !k.startsWith("$");
 const editable = (body: Record<string, unknown>, actor: { role?: string } = {}) =>
-  Object.fromEntries(Object.entries(body).filter(([k]) => !LOCKED.includes(k) && (k !== "approveContent" || actor.role === "admin"))); // approveContent is Owner-only
+  Object.fromEntries(Object.entries(body).filter(([k]) => plainKey(k) && !LOCKED.includes(k) && (k !== "approveContent" || actor.role === "admin"))); // approveContent is Owner-only
 
 /** REST access to brands, designs and posts (for integrations, scripts and future clients). */
 @Injectable()
