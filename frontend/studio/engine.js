@@ -18,7 +18,7 @@ import { BOGA_LOGO } from './assets/bogaLogo';
 import { createRuntime } from './runtime';
 import { migrateIdeas, ideasFrom } from './content-model.js';
 import { installContent } from './content-ui.js';
-import { installStrategy } from './strategy-ui.js';
+import { installStrategy, installStrategyView } from './strategy-ui.js';
 import { buildPages as buildTplPages, pageTemplates } from './content-fill.js';
 import * as PATH from './paths';
 import * as MO from './motion';
@@ -690,7 +690,7 @@ function renderSide() {
       <button class="it on" data-act="ws"><span class="ico">${ic('globe', 16)}</span><span class="grow"><b>Social Media Admin</b><small>Social &amp; Publishing</small></span>${ic('check', 14, 'faint')}</button>
     </div>
   </div>
-  <nav class="nav" id="nav">${NAV.map(([k, l, i]) => `<a href="#/${k}" data-k="${k}">${ic(i)}${l}</a>`).join('')}</nav>
+  <nav class="nav" id="nav">${NAV.map(([k, l, i]) => `<a href="#/${k}" data-k="${k}">${ic(i)}${l}${k === 'content' ? pendingBadge() : ''}</a>`).join('')}</nav>
   ${ugAllowed() ? `<a class="sb-ug" id="sideUsage" href="#/usage" data-act="goUsage" title="Open AI usage">${sbUsage()}</a>` : ''}
   <div class="me">
     <div class="menu" id="meMenu" hidden>
@@ -704,6 +704,9 @@ function renderSide() {
     <button data-act="me">${userAv()}<span class="grow"><b style="font-size:14px;font-weight:500;display:block">${esc(user.name)}</b><small class="muted xs-t">${esc(user.email)}</small></span>${ic('chevD', 16, 'muted')}</button>
   </div>`;
 }
+/** The Content item's count of post ideas waiting for the active brand (S.stPending, kept by strategy-ui.js) */
+const pendingBadge = () => { const n = S.stPending | 0; return n > 0 ? `<em class="nav-n" title="${n} post idea${n === 1 ? '' : 's'} waiting"><span aria-hidden="true">${n > 99 ? '99+' : n}</span><span class="nav-sr">, ${n} post idea${n === 1 ? '' : 's'} waiting</span></em>` : ''; };
+function paintPending() { const a = $('#nav a[data-k="content"]'); if (!a) return; const o = a.querySelector('.nav-n'); if (o) o.remove(); a.insertAdjacentHTML('beforeend', pendingBadge()); }
 const userAv = () => user.avatar
   ? `<span class="av img" style="background-image:url(${esc(user.avatar)})"></span>`
   : `<span class="av">${esc((user.name || '?').charAt(0).toUpperCase())}</span>`;
@@ -13565,8 +13568,12 @@ const wrapEd = (w) => {
 const edApi = { all: () => edAll(), stage: () => edStage(), panel: () => edPanel(), props: () => edProps(), pages: () => edPages(), rail: () => edRail() };
 /* the shell (video-studio.js) takes videos over: rail, transport, timeline and inspector; the footage editor is its `video` source */
 /* the Content calendar (#/content); the content page, AI rail and Send to Studio extend this ctx */
-installContent({ S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, save: () => save(), persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, scope: runtime.scope });
+/* STV: the Strategy view's hooks shared by both (content-ui adds the Calendar | Strategy switch and undoToast, strategy-ui the view) */
+const STV = {};
+installContent({ S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, save: () => save(), persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV, scope: runtime.scope });
 installStrategy({ ACT, BKP, ic, esc, toast, user, brand, save: () => save(), persist, api, rerender, scope: runtime.scope });
+installStrategyView({ S, ACT, ic, esc, toast, user, brand, saveContent, save: () => save(), persist, api, route, STV, paintPending,
+  openSettings: () => { BK.tab = 'strategy'; if (location.hash === '#/brand') route(); else location.hash = '#/brand'; }, scope: runtime.scope });
 /* a design sent from Content opens with its fill notice: text that found no layer (Copy) and text longer than its box
    (Select). It is a panel over the canvas, not a modal, so Select can show the layer while every row stays; only OK or
    the close button dismisses it, which deletes d.fillNotice (synced like any edit). Left open, it shows again next time. */

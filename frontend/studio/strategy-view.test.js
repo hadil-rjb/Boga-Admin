@@ -1,0 +1,94 @@
+import { describe, it, expect } from 'vitest';
+import { groupByWeek, whyChips, reconcile, planRange, pillarIndex, withPillarIds, runLine, weekTitle, dayLabel } from './strategy-view.js';
+
+const P = (id, date, status = 'pending', extra = {}) => ({ id, date, status, title: id, format: 'single', pillar: '', sources: [], run: { id: 'r1', kind: 'manual', at: '2026-12-03T08:00:00Z' }, ...extra });
+
+describe('groupByWeek', () => {
+  it('puts a Tue 15 Dec proposal in the week of Mon 14 Dec', () => {
+    const g = groupByWeek([P('a', '2026-12-15')]);
+    expect(g).toHaveLength(1);
+    expect(g[0]).toMatchObject({ week: '2026-12-14', from: '2026-12-14', to: '2026-12-20' });
+    expect(g[0].items.map((p) => p.id)).toEqual(['a']);
+  });
+  it('keeps pending and approved, sorted by date, and leaves rejected out', () => {
+    const g = groupByWeek([P('c', '2026-12-18', 'approved'), P('b', '2026-12-16'), P('x', '2026-12-17', 'rejected'), P('d', '2026-12-22')]);
+    expect(g.map((w) => w.week)).toEqual(['2026-12-14', '2026-12-21']);
+    expect(g[0].items.map((p) => p.id)).toEqual(['b', 'c']);
+  });
+  it('excludes expired proposals and counts them', () => {
+    const g = groupByWeek([P('e', '2026-12-01', 'expired'), P('f', '2026-12-02', 'expired'), P('a', '2026-12-15')]);
+    expect(g.flatMap((w) => w.items).map((p) => p.id)).toEqual(['a']);
+    expect(g.expired).toBe(2);
+  });
+  it('counts a pending proposal whose day has passed as expired when today is given', () => {
+    const g = groupByWeek([P('old', '2026-12-01'), P('a', '2026-12-15')], { today: '2026-12-03' });
+    expect(g.expired).toBe(1);
+    expect(g.flatMap((w) => w.items).map((p) => p.id)).toEqual(['a']);
+  });
+  it('ignores entries without a valid date', () => {
+    expect(groupByWeek([P('a', 'soon'), null]).length).toBe(0);
+  });
+});
+
+describe('whyChips', () => {
+  it('keeps a news chip url and drops an empty label', () => {
+    const chips = whyChips({ sources: [{ kind: 'news', label: 'Fed holds rates', url: 'https://cnbc.com/x' }, { kind: 'news', label: '  ' }] });
+    expect(chips).toEqual([{ kind: 'news', label: 'Fed holds rates', url: 'https://cnbc.com/x' }]);
+  });
+  it('drops a url that is not http(s) and adds an event date to its label', () => {
+    const chips = whyChips({ sources: [{ kind: 'news', label: 'A', url: 'javascript:alert(1)' }, { kind: 'event', label: 'FOMC decision', date: '2026-12-16' }] });
+    expect(chips).toEqual([{ kind: 'news', label: 'A' }, { kind: 'event', label: 'FOMC decision · 16 Dec' }]);
+  });
+  it('removes duplicates and unknown kinds become news', () => {
+    const chips = whyChips({ sources: [{ kind: 'pillar', label: 'Education' }, { kind: 'pillar', label: 'Education' }, { kind: 'weird', label: 'B' }] });
+    expect(chips).toEqual([{ kind: 'pillar', label: 'Education' }, { kind: 'news', label: 'B' }]);
+  });
+  it('is empty without sources', () => { expect(whyChips({})).toEqual([]); expect(whyChips(null)).toEqual([]); });
+});
+
+describe('reconcile', () => {
+  it('shows a pending proposal as approved while its content exists', () => {
+    const [p] = reconcile([P('a', '2026-12-15')], [{ id: 'p_a', strategy: { proposalId: 'a' } }]);
+    expect(p).toMatchObject({ status: 'approved', contentId: 'p_a' });
+  });
+  it('leaves other proposals alone', () => {
+    const list = [P('b', '2026-12-15'), P('c', '2026-12-16', 'rejected')];
+    expect(reconcile(list, [{ id: 'p_a', strategy: { proposalId: 'a' } }])).toEqual(list);
+  });
+});
+
+describe('planRange', () => {
+  it('next week is the following Monday to Sunday', () => { expect(planRange('next-week', '2026-12-03')).toEqual({ from: '2026-12-07', to: '2026-12-13' }); });
+  it('this month runs from today to the end of the month', () => { expect(planRange('this-month', '2026-12-03')).toEqual({ from: '2026-12-03', to: '2026-12-31' }); });
+  it('next month is the whole month after', () => { expect(planRange('next-month', '2026-12-03')).toEqual({ from: '2027-01-01', to: '2027-01-31' }); });
+  it('is null for an unknown range', () => { expect(planRange('someday', '2026-12-03')).toBe(null); });
+});
+
+describe('pillars', () => {
+  const st = { pillars: [{ id: 'pl1', name: 'Education' }, { id: 'pl2', name: 'Market moves' }] };
+  it('finds a pillar by id or by name, any case', () => {
+    expect(pillarIndex(st, 'pl2')).toBe(1);
+    expect(pillarIndex(st, 'market moves')).toBe(1);
+    expect(pillarIndex(st, 'Other')).toBe(-1);
+    expect(pillarIndex(st, '')).toBe(-1);
+  });
+  it('withPillarIds turns pillar names into ids', () => {
+    expect(withPillarIds([{ pillar: 'Education' }, { pillar: 'pl2' }, { pillar: 'Other' }, {}], st).map((c) => c.pillar)).toEqual(['pl1', 'pl2', 'Other', undefined]);
+  });
+});
+
+describe('labels', () => {
+  it('dayLabel', () => { expect(dayLabel('2026-12-15')).toBe('Tue 15'); expect(dayLabel('2026-12-15', true)).toBe('Tue 15 Dec'); });
+  it('weekTitle is relative to today', () => {
+    expect(weekTitle('2026-11-30', '2026-12-03')).toBe('This week');
+    expect(weekTitle('2026-12-07', '2026-12-03')).toBe('Next week');
+    expect(weekTitle('2026-12-14', '2026-12-03')).toBe('Week of 14 Dec');
+  });
+  it('runLine', () => {
+    expect(runLine({ kind: 'weekly', at: '2026-12-07T06:00:00Z', proposed: 6 }, true)).toBe('Weekly run: Mon 7 Dec, 6 proposed');
+    expect(runLine({ kind: 'weekly', at: '2026-12-07T06:00:00Z', proposed: 0, error: 'No AI key' }, true)).toBe('Weekly run: Mon 7 Dec failed: No AI key');
+    expect(runLine(null, false)).toBe('Weekly planning is off');
+    expect(runLine({ kind: 'manual', at: '2026-12-03T09:00:00Z', proposed: 3 }, false)).toBe('Weekly planning is off · Last plan: Thu 3 Dec, 3 proposed');
+    expect(runLine(null, true)).toBe('Weekly planning is on: the first run is next Monday');
+  });
+});

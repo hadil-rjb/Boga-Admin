@@ -4,8 +4,11 @@
    registers BKP.strategy and the ACT.sg* actions. Everything saved goes through normalizeStrategy() (shares add up to 100).
    ✦ Suggest pillars shows cards from POST /ai/social-content; nothing is written until the person adds them.
    Viewers (and read-only workspaces) only look; only Owners (admin) change the weekly switch.
+   installStrategyView(ctx) is the Strategy view of Content (#/content/strategy): the inbox of proposals by week, the
+   Trending now panel and Plan ▾ (see its own header below).
    ============================================================ */
-import { PILLAR_COLORS, COUNTRY_CODES, MAX_PILLARS, normalizeStrategy, cleanPillarSuggestions, addPillars } from './strategy-model.js';
+import { PILLAR_COLORS, COUNTRY_CODES, MAX_PILLARS, REJECT_REASONS, normalizeStrategy, cleanPillarSuggestions, addPillars, isSetUp, weekStart, weekProgress, pillarDeficits, openSlots, proposalToContent } from './strategy-model.js';
+import { groupByWeek, whyChips, reconcile, planRange, pillarIndex, withPillarIds, runLine, weekTitle, dayLabel } from './strategy-view.js';
 import { aiRequest, aiError } from './content-ai.js';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -146,4 +149,438 @@ export function installStrategy(ctx) {
     e.preventDefault(); const i = +g.dataset.sggrip;
     if (move(i, i + dir)) { const n = document.querySelector(`[data-sggrip="${i + dir}"]`); n && n.focus(); }
   });
+}
+
+/* ============================================================
+   The Strategy view (#/content/strategy), a mode of Content next to the calendar, in its look (.ptool, .pviews, .pdd).
+   Header: this week's and next week's progress, the pillar most behind its target, Plan ▾ (next week, the rest of this
+   month, next month), ⚙ (Brand kit → Strategy) and the last run. Main column: the proposals by week, each with Approve /
+   Edit / Reject / ⋯ (Another angle, Move to another day) and Approve all per week; approved ones become a link to their
+   content; expired ones fold into "Expired (n)". Right column (below on phones): Trending now. Data loads from the
+   strategy API after the first paint (a skeleton until then) and is cached per brand; every action reloads it.
+   Approve follows the spec's steps: the content (id p_<proposal id>) is saved first, then approve is sent; a 409 means
+   someone else decided, a network failure is retried once and then the content stays (it shows the card as approved).
+   S.stPending (the active brand's waiting proposals, shown in the sidebar) is refreshed on routes to #/content* and
+   after every action. Viewers (and read-only workspaces) see everything without the action buttons.
+   ============================================================ */
+const RANGES = [['next-week', 'Next week'], ['this-month', 'This month'], ['next-month', 'Next month']];
+const KIND_ICON = { news: 'trend', event: 'cal', occasion: 'star', pillar: 'layers' };
+const MAX_TRENDS = 8;
+
+export function installStrategyView(ctx) {
+  const { S, ACT, ic, esc, toast, user, brand, saveContent, save: saveAll, persist, api, STV, openSettings, paintPending } = ctx;
+  const { document, window: win, addEventListener, setTimeout } = ctx.scope;
+  const ro = () => !!persist.readOnly || user.role === 'viewer';
+  const onView = () => /^#\/content\/strategy\/?$/.test(location.hash.split('?')[0]);
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+  const shift = (k, n) => { const [y, m, d] = k.split('-').map(Number), x = new Date(Date.UTC(y, m - 1, d + n)); return `${x.getUTCFullYear()}-${pad2(x.getUTCMonth() + 1)}-${pad2(x.getUTCDate())}`; };
+  const strategy = () => normalizeStrategy(brand().strategy, brand());
+  const base = (bid) => '/social/strategy/' + encodeURIComponent(bid);
+  const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return undefined; } };
+  const contentsOf = (bid) => ((S.data[bid] || {}).contents || []);
+  const retryable = (e) => !e || !e.status || e.status >= 500;
+
+  /* Per brand: proposals, the last run and the trends; loading flags; what is busy or open in the view */
+  const cache = new Map();
+  const entry = (bid) => { if (!cache.has(bid)) cache.set(bid, { props: null, run: null, err: '', trends: null, tErr: '' }); return cache.get(bid); };
+  const V = { loading: new Set(), tLoading: new Set(), busy: new Set(), planning: null, edit: null, expOpen: false, trendBusy: null, flash: null };
+  const pendingBy = {};
+  Object.defineProperty(S, 'stPending', { get: () => pendingBy[S.active] || 0, configurable: true });
+  const find = (id) => (entry(brand().id).props || []).find((p) => p.id === id);
+  const view = (bid) => reconcile(entry(bid).props || [], contentsOf(bid));
+  const pendingCount = (bid) => { const t = todayKey(); return view(bid).filter((p) => p.status === 'pending' && p.date >= t).length; };
+
+  /* ---------- loading ---------- */
+  async function loadProposals(bid) {
+    if (V.loading.has(bid)) return;
+    V.loading.add(bid);
+    const e = entry(bid);
+    try {
+      const from = shift(weekStart(todayKey()), -7);
+      const [props, runs] = await Promise.all([api(`${base(bid)}/proposals?from=${from}`), api(`${base(bid)}/runs?limit=1`).catch(() => null)]);
+      e.props = Array.isArray(props) ? props : [];
+      if (Array.isArray(runs)) e.run = runs[0] || null;
+      e.err = '';
+      pendingBy[bid] = pendingCount(bid); paintPending();
+    } catch (err) { e.err = (err && err.message) || 'Could not load the ideas'; }
+    V.loading.delete(bid); paint();
+  }
+  async function loadTrends(bid, refresh) {
+    if (V.tLoading.has(bid)) return;
+    V.tLoading.add(bid); paint();
+    const e = entry(bid);
+    try {
+      const r = await api(`${base(bid)}/trends${refresh ? '?refresh=1' : ''}`);
+      e.trends = { list: Array.isArray(r && r.trends) ? r.trends : [], at: r && r.at, ranked: !!(r && r.ranked) }; e.tErr = '';
+    } catch (err) { e.tErr = (err && err.message) || 'Could not load the trends'; }
+    V.tLoading.delete(bid); paint();
+  }
+  let pendingAt = 0, pendingHash = '';
+  async function loadPending(force) {
+    const h = location.hash.split('?')[0];
+    if (!force && h === pendingHash && Date.now() - pendingAt < 60000) return; // the calendar re-routes on every filter change
+    pendingAt = Date.now(); pendingHash = h;
+    try {
+      const rows = await api('/social/strategy/pending');
+      (Array.isArray(rows) ? rows : []).forEach((r) => { if (r && r.brandId) pendingBy[r.brandId] = Math.max(0, r.pending | 0); });
+      paintPending();
+    } catch (e) { /* the count stays as it was */ }
+  }
+  /** After an action: reload the brand's proposals and the sidebar count */
+  const afterAction = (bid) => { loadProposals(bid); loadPending(true); };
+
+  /* ---------- painting ---------- */
+  /** Repaints the view in place, keeping focus on the same control when it is still there */
+  function paint() {
+    if (!onView()) return;
+    const root = document.querySelector('[data-stview]'); if (!root) return;
+    const a = document.activeElement, d = a && root.contains(a) ? a.dataset || {} : null;
+    const keep = !d ? '' : d.act ? `[data-act="${CSS.escape(d.act)}"]${['id', 'i', 'range'].filter((k) => d[k] != null).map((k) => `[data-${k}="${CSS.escape(d[k])}"]`).join('')}` : a.name ? `[name="${CSS.escape(a.name)}"]` : '';
+    root.innerHTML = page();
+    const n = keep && root.querySelector(keep); if (n) n.focus({ preventScroll: true });
+    if (V.flash) { const el = root.querySelector(`[data-stid="${CSS.escape(V.flash)}"]`); V.flash = null; if (el) { el.classList.add('flash'); el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }
+  }
+
+  const chip = (c) => c.url
+    ? `<a class="st-src ${c.kind}" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${ic(KIND_ICON[c.kind], 12)}<span>${esc(c.label)}</span></a>`
+    : `<span class="st-src ${c.kind}">${ic(KIND_ICON[c.kind], 12)}<span>${esc(c.label)}</span></span>`;
+  const pillarOf = (p) => {
+    const st = strategy(), i = pillarIndex(st, p.pillar);
+    return { name: i >= 0 ? st.pillars[i].name : p.pillar || '', color: i >= 0 ? PILLAR_COLORS[i % PILLAR_COLORS.length] : 'var(--text-3)' };
+  };
+  const meta = (p, pl, extra = '') => `<span class="st-meta"><span>${dayLabel(p.date)}</span><span aria-hidden="true">·</span><span>${p.format === 'carousel' ? 'Carousel' : 'Single'}</span>${pl.name ? `<span aria-hidden="true">·</span><span class="st-pc"><i aria-hidden="true"></i>${esc(pl.name)}</span>` : ''}${extra}</span>`;
+
+  function approvedCard(p) {
+    const pl = pillarOf(p), c = contentsOf(brand().id).find((x) => x.id === p.contentId);
+    const by = p.decidedBy ? ` by ${esc(p.decidedBy)}` : '';
+    const inner = `<span class="st-ok" aria-hidden="true">${ic('check', 14)}</span><span class="grow">${meta(p, pl)}<b class="st-t">${esc((c && c.title) || p.title)}</b></span>`;
+    return c
+      ? `<a class="st-card done" data-stid="${esc(p.id)}" href="#/content/${encodeURIComponent(c.id)}" style="--pc:${pl.color}">${inner}<span class="st-done xs-t">Approved${by} · ${esc(c.status)}${ic('chevR', 14)}</span></a>`
+      : `<div class="st-card done" data-stid="${esc(p.id)}" style="--pc:${pl.color}">${inner}<span class="st-done xs-t">Approved${by} · its content was deleted</span></div>`;
+  }
+  function editCard(p) {
+    const st = strategy(), pl = pillarOf(p), today = todayKey(), f = `stE-${esc(p.id)}`;
+    const names = st.pillars.map((x) => x.name).filter(Boolean);
+    if (pl.name && !names.includes(pl.name)) names.unshift(pl.name);
+    return `<article class="st-card editing" data-stid="${esc(p.id)}" style="--pc:${pl.color}" aria-label="Edit idea: ${esc(p.title)}">
+      <div class="st-form" data-stform="${esc(p.id)}"><div class="fgrid">
+        <div class="fld"><label for="${f}-d">Day</label><input type="date" class="inp" id="${f}-d" name="date" min="${today}" value="${esc(p.date)}"></div>
+        <div class="fld"><label for="${f}-f">Format</label><select class="field" id="${f}-f" name="format">${[['single', 'Single'], ['carousel', 'Carousel']].map(([v, l]) => `<option value="${v}" ${p.format === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="fld full"><label for="${f}-p">Pillar</label><select class="field" id="${f}-p" name="pillar">${names.map((n) => `<option value="${esc(n)}" ${n === pl.name ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
+        <div class="fld full"><label for="${f}-t">Title</label><input class="inp" id="${f}-t" name="title" maxlength="100" value="${esc(p.title)}"></div>
+        <div class="fld full"><label for="${f}-a">Angle</label><textarea class="inp" id="${f}-a" name="angle" maxlength="300" rows="3">${esc(p.angle || '')}</textarea></div>
+      </div>
+      <div class="st-acts"><span class="xs-t muted grow">Your changes are kept when you approve.</span><button type="button" class="btn ghost sm" data-act="stEdit" data-id="${esc(p.id)}">Cancel</button><button type="button" class="btn primary sm" data-act="stSaveEdit" data-id="${esc(p.id)}" ${V.busy.has(p.id) ? 'disabled aria-busy="true"' : ''}>${ic('check', 16)}Approve</button></div></div></article>`;
+  }
+  function card(p) {
+    if (p.status === 'approved') return approvedCard(p);
+    if (V.edit === p.id && !ro()) return editCard(p);
+    const pl = pillarOf(p), chips = whyChips(p), busy = V.busy.has(p.id), d = busy ? 'disabled' : '';
+    const acts = ro() ? '' : `<div class="st-acts">
+      <button type="button" class="btn primary sm" data-act="stApprove" data-id="${esc(p.id)}" ${d}>${ic('check', 16)}Approve</button>
+      <button type="button" class="btn secondary sm" data-act="stEdit" data-id="${esc(p.id)}" ${d}>${ic('pencil', 15)}Edit</button>
+      <button type="button" class="btn secondary sm" data-act="stReject" data-id="${esc(p.id)}" aria-haspopup="dialog" ${d}>${ic('x', 16)}Reject</button>
+      <button type="button" class="btn ghost icon sm" data-act="stMore" data-id="${esc(p.id)}" aria-haspopup="menu" aria-label="More for ${esc(p.title)}" ${d}>${ic('more', 16)}</button></div>`;
+    return `<article class="st-card ${busy ? 'busy' : ''}" data-stid="${esc(p.id)}" style="--pc:${pl.color}" aria-busy="${busy}">
+      ${meta(p, pl, busy ? '<i class="spin" aria-hidden="true"></i>' : '')}
+      <h3 class="st-t">${esc(p.title)}</h3>
+      ${p.angle ? `<p class="st-angle"><b>Angle:</b> ${esc(p.angle)}</p>` : ''}
+      ${p.why || chips.length ? `<div class="st-why"><b>Why:</b>${p.why ? ` <span>${esc(p.why)}</span>` : ''}${chips.length ? `<span class="st-srcs">${chips.map(chip).join('')}</span>` : ''}</div>` : ''}
+      ${acts}</article>`;
+  }
+  /** "Proposed Mon 7 Dec by the weekly run" when the week's ideas come from one run */
+  const proposedBy = (items) => {
+    const ids = new Set(items.map((p) => p.run && p.run.id)); if (ids.size !== 1) return '';
+    const r = items[0].run; if (!r || typeof r.at !== 'string') return '';
+    return `${r.kind === 'weekly' ? 'Proposed' : 'Planned'} ${dayLabel(r.at.slice(0, 10), true)}${r.kind === 'weekly' ? ' by the weekly run' : ''}`;
+  };
+  function week(g, today) {
+    const pend = g.items.filter((p) => p.status === 'pending'), by = proposedBy(g.items);
+    const all = !ro() && pend.length > 1 ? `<button type="button" class="btn secondary sm" data-act="stApproveAll" data-id="${g.week}" ${pend.some((p) => V.busy.has(p.id)) ? 'disabled' : ''}>${ic('check', 16)}Approve all</button>` : '';
+    return `<section class="st-week" aria-labelledby="stW-${g.week}"><div class="st-wh"><h2 id="stW-${g.week}">${weekTitle(g.week, today)}</h2><span class="xs-t muted grow">${esc([by, `${g.items.length} idea${g.items.length === 1 ? '' : 's'}`].filter(Boolean).join(' · '))}</span>${all}</div>
+      <div class="st-cards">${g.items.map(card).join('')}</div></section>`;
+  }
+  function inbox(bid, setUp, today) {
+    const b = brand(), e = entry(bid);
+    if (!setUp) return `<div class="widget st-setup">${ic('trend', 28)}<b>Tell the strategist about ${esc(b.name)}: 3+ pillars and a posting rhythm</b>
+      <p class="sm-t muted">It plans posts from your pillars, the news and the economic calendar. You approve every idea before it reaches the calendar.</p>
+      ${ro() ? '<p class="xs-t muted">Ask an Owner or Editor to set it up.</p>' : `<div class="row" style="gap:8px;justify-content:center"><button type="button" class="btn primary sm" data-act="stSettings">Set up</button><button type="button" class="btn secondary sm" data-act="stSuggestPillars">✦ Suggest pillars</button></div>`}</div>`;
+    if (!e.props && (V.loading.has(bid) || !e.err)) return `<div class="st-cards" aria-busy="true" aria-label="Loading ideas">${[0, 1, 2].map(() => '<div class="st-card st-sk"><span class="skel sk-line"></span><span class="skel" style="height:18px;width:70%"></span><span class="skel sk-line" style="width:90%"></span></div>').join('')}</div>`;
+    if (!e.props) return `<div class="empty7">${ic('alert', 28)}<b>Couldn’t load the ideas</b><p class="sm-t">${esc(e.err)}</p><button type="button" class="btn secondary sm" data-act="stReload">${ic('refresh', 15)}Try again</button></div>`;
+    const groups = groupByWeek(view(bid), { today });
+    const planning = V.planning && V.planning.bid === bid ? `<div class="st-busy" role="status"><i class="spin" aria-hidden="true"></i>Planning ${esc(RANGES.find(([k]) => k === V.planning.range)[1].toLowerCase())}… this can take a minute.</div>` : '';
+    const expired = (e.props || []).filter((p) => p.status === 'expired' || (p.status === 'pending' && p.date < today));
+    const exp = groups.expired ? `<div class="st-exp"><button type="button" class="st-exph" data-act="stExp" aria-expanded="${V.expOpen}">${ic(V.expOpen ? 'chevD' : 'chevR', 14)}Expired (${groups.expired})</button>
+      ${V.expOpen ? `<ul>${expired.map((p) => `<li><span class="xs-t muted">${dayLabel(p.date, true)}</span> ${esc(p.title)}</li>`).join('')}</ul>` : ''}</div>` : '';
+    if (!groups.length) return `${planning}<div class="empty7">${ic('trend', 28)}<b>No ideas waiting</b><p class="sm-t">${ro() ? 'Proposed posts show here once someone plans them.' : 'Plan next week and the strategist proposes posts for its open days.'}</p>${ro() || planning ? '' : `<button type="button" class="btn primary sm" data-act="stPlan" data-range="next-week">Plan next week</button>`}</div>${exp}`;
+    return `${planning}${groups.map((g) => week(g, today)).join('')}${exp}`;
+  }
+  function trends(bid) {
+    const e = entry(bid), t = e.trends, loading = V.tLoading.has(bid);
+    const head = `<div class="st-th"><h2 id="stTrH">Trending now</h2>${ro() ? '' : `<button type="button" class="btn ghost sm" data-act="stRefreshTrends" ${loading ? 'disabled aria-busy="true"' : ''}>${loading ? '<i class="spin" aria-hidden="true"></i>' : ic('refresh', 15)}Refresh</button>`}</div>`;
+    let body;
+    if (!t && loading) body = `<div aria-busy="true" aria-label="Loading trends">${[0, 1, 2, 3].map(() => '<div class="st-tr"><span class="skel" style="height:14px;width:60%"></span><span class="skel sk-line" style="width:90%"></span></div>').join('')}</div>`;
+    else if (!t) body = `<p class="sm-t muted">${esc(e.tErr || 'No trends yet.')}</p><button type="button" class="btn secondary sm" data-act="stRefreshTrends">${ic('refresh', 15)}Try again</button>`;
+    else {
+      const when = t.at ? new Date(t.at).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' }) : '';
+      body = `<p class="xs-t muted">${t.ranked ? 'Ranked by AI' : 'Latest headlines (no AI key)'}${when ? ` · ${when}` : ''}</p>${t.list.length ? t.list.slice(0, MAX_TRENDS).map((x, i) => {
+        const chips = whyChips(x), busy = V.trendBusy === bid + ':' + i;
+        return `<div class="st-tr"><div class="st-trh"><b>${esc(x.topic)}</b>${x.heat ? `<span class="st-heat ${esc(String(x.heat).toLowerCase())}">${esc(x.heat)}</span>` : ''}</div>${x.why ? `<p>${esc(x.why)}</p>` : ''}${chips.length ? `<div class="st-srcs">${chips.map(chip).join('')}</div>` : ''}
+          ${ro() ? '' : `<button type="button" class="btn secondary sm" data-act="stTrendPlan" data-i="${i}" ${busy || V.trendBusy ? 'disabled' : ''}>${busy ? '<i class="spin" aria-hidden="true"></i>Planning…' : `${ic('plus', 15)}Plan a post`}</button>`}</div>`;
+      }).join('') : `<p class="sm-t muted">Nothing trending for ${esc(brand().name)}’s topics right now.</p>`}`;
+    }
+    return `<aside class="widget st-trends" aria-labelledby="stTrH">${head}${body}</aside>`;
+  }
+  function page() {
+    const b = brand(), bid = b.id, st = strategy(), setUp = isSetUp(st), e = entry(bid), today = todayKey(), cs = contentsOf(bid);
+    const tw = weekStart(today), nw = shift(tw, 7);
+    const a = weekProgress({ from: tw, to: shift(tw, 6), strategy: st, contents: cs }), n = weekProgress({ from: nw, to: shift(nw, 6), strategy: st, contents: cs });
+    const def = setUp ? pillarDeficits(st, withPillarIds(cs, st), today)[0] : null;
+    const pc = def ? PILLAR_COLORS[st.pillars.findIndex((p) => p.id === def.id) % PILLAR_COLORS.length] : '';
+    const planning = !!V.planning;
+    const plan = ro() ? '' : `<div class="dd pdd st-plan"><button type="button" class="btn primary" data-act="ddt" aria-haspopup="menu" ${setUp && !planning ? '' : 'disabled'} ${planning ? 'aria-busy="true"' : ''}>${planning ? '<i class="spin" aria-hidden="true"></i>Planning…' : `Plan${ic('chevD', 15)}`}</button>
+      <div class="ddm" role="menu" hidden>${RANGES.map(([k, l]) => { const w = planRange(k, today); return `<button type="button" role="menuitem" data-act="stPlan" data-range="${k}"><span class="grow">${l}</span><small class="xs-t muted">${dayLabel(w.from, true)} – ${dayLabel(w.to, true)}</small></button>`; }).join('')}</div></div>`;
+    const tool = `<div class="ptool ct-tool st-tool"><div class="ptool-l">${STV.modeSwitch ? STV.modeSwitch('strategy') : ''}</div>
+      <div class="ptool-r">${plan}<button type="button" class="picon" data-act="stSettings" title="Strategy settings" aria-label="Strategy settings">${ic('settings', 18)}</button></div></div>`;
+    const sum = `<div class="st-sum"><p class="sm-t">This week <b>${a.planned}/${a.target}</b> planned · Next week <b>${n.planned}/${n.target}</b>${def && def.gap > 0 ? ` · Pillars: <span class="st-pc" style="--pc:${pc}"><i aria-hidden="true"></i>${esc(def.name)}</span> ${def.actual}% (target ${def.target}%)` : ''}</p>
+      <p class="xs-t ${e.run && e.run.error ? 'st-err' : 'muted'}">${esc(runLine(e.run, st.auto))}</p></div>`;
+    return `${tool}${sum}<div class="st-lay"><div class="st-main">${inbox(bid, setUp, today)}</div>${trends(bid)}</div>`;
+  }
+
+  /* ---------- hooks for content-ui (the route and the sidebar count) ---------- */
+  STV.view = () => {
+    const bid = brand().id, e = entry(bid);
+    setTimeout(() => { loadProposals(bid); if (!e.trends && !V.tLoading.has(bid)) loadTrends(bid, false); });
+    return `<div class="st-page" data-stview>${page()}</div>`;
+  };
+  STV.onRoute = () => loadPending(false);
+
+  /* ---------- popovers (Reject, ⋯): one at a time, Esc or a click outside closes it ---------- */
+  let pop = null;
+  function closePop(focusBack) { if (!pop) return; const { el, from } = pop; pop = null; el.remove(); if (focusBack && from && from.isConnected) from.focus(); }
+  function openPop(anchor, cls, html, label) {
+    closePop(false);
+    const el = document.createElement('div'); el.className = cls; el.setAttribute('role', cls === 'ct-menu' ? 'menu' : 'dialog'); el.setAttribute('aria-label', label); el.innerHTML = html;
+    document.body.append(el);
+    const r = anchor.getBoundingClientRect(), w = el.getBoundingClientRect();
+    el.style.left = Math.max(8, Math.min(r.right - w.width, win.innerWidth - w.width - 8)) + 'px';
+    el.style.top = (r.bottom + 6 + w.height > win.innerHeight - 8 ? Math.max(8, r.top - w.height - 6) : r.bottom + 6) + 'px';
+    pop = { el, from: anchor };
+    el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePop(true); } });
+    return el;
+  }
+  document.addEventListener('pointerdown', (e) => { if (pop && !pop.el.contains(e.target) && !(pop.from && pop.from.contains(e.target))) closePop(false); }, true);
+  addEventListener('hashchange', () => closePop(false));
+  addEventListener('scroll', (e) => { if (pop && !pop.el.contains(e.target)) closePop(false); }, true);
+
+  /* ---------- approve, reject, reopen ---------- */
+  const guard = () => { if (ro()) { toast('View only: ask an Owner or Editor'); return false; } return true; };
+  const setBusy = (ids, on) => { ids.forEach((id) => (on ? V.busy.add(id) : V.busy.delete(id))); paint(); };
+  const replace = (bid, p) => { const e = entry(bid); if (!p || !p.id || !e.props) return; const i = e.props.findIndex((x) => x.id === p.id); if (i >= 0) e.props[i] = p; else e.props.push(p); };
+  /** Removes contents of a brand by id (the normal content delete: splice + save) */
+  const removeContents = (bid, ids) => {
+    const arr = contentsOf(bid); let n = 0;
+    ids.filter(Boolean).forEach((id) => { const i = arr.findIndex((c) => c.id === id); if (i >= 0) { arr.splice(i, 1); n++; } });
+    if (n) { saveAll(); if (location.hash.startsWith('#/content') && !onView()) ctx.route(); }
+  };
+  /**
+   * Approve, step by step: 1. save the content (id p_<proposal id>) unless it is already there, 2. send approve with its
+   * id (retried once on a network failure). Returns { state: ok | kept | conflict | fail, created, msg }, created being
+   * the content id this call made (null when it already existed), so an undo deletes only what it added.
+   */
+  async function approveOne(bid, p, edits) {
+    const merged = { ...p, ...(edits || {}) }, st = strategy();
+    const c = proposalToContent(merged, { by: user.name, brand: brand() });
+    const i = pillarIndex(st, merged.pillar); if (i >= 0) c.pillar = st.pillars[i].id; // the calendar's pillar filter and deficits use ids
+    if (bid !== S.active) return { state: 'fail', created: null, msg: 'You switched brands, so it stopped' }; // saveContent writes to the active brand
+    const existed = contentsOf(bid).some((x) => x.id === c.id);
+    if (!existed) { try { saveContent(c); } catch (e) { return { state: 'fail', created: null, msg: 'Couldn’t add it to the calendar' }; } }
+    const created = existed ? null : c.id;
+    const body = { contentId: c.id, ...(edits && Object.keys(edits).length ? { edits } : {}) };
+    const send = () => api(`${base(bid)}/proposals/${encodeURIComponent(p.id)}/approve`, { method: 'POST', body });
+    try {
+      replace(bid, await send().catch((e) => { if (retryable(e)) return send(); throw e; }));
+      return { state: 'ok', created };
+    } catch (e) {
+      if (e && e.status === 409) return { state: 'conflict', created };
+      if (retryable(e)) return { state: 'kept', created }; // the content stays and shows the card as approved
+      removeContents(bid, [created]);
+      return { state: 'fail', created: null, msg: (e && e.message) || 'Couldn’t approve it' };
+    }
+  }
+  /** Someone else decided: reload, say who, and drop the content this tab just made unless the idea ended up approved (same id) */
+  async function conflict(bid, list) {
+    const e = entry(bid);
+    try { const props = await api(`${base(bid)}/proposals?from=${shift(weekStart(todayKey()), -7)}`); if (Array.isArray(props)) e.props = props; } catch (err) { /* keep what we have */ }
+    const drop = [], names = new Set();
+    list.forEach(({ id, created }) => {
+      const now = (e.props || []).find((x) => x.id === id);
+      if (now && now.decidedBy) names.add(now.decidedBy);
+      if (created && !(now && now.status === 'approved' && now.contentId === created)) drop.push(created);
+    });
+    removeContents(bid, drop);
+    toast(`Already decided by ${names.size ? [...names].join(', ') : 'someone else'}`);
+  }
+  async function reopen(bid, ids) {
+    await Promise.all(ids.map((id) => api(`${base(bid)}/proposals/${encodeURIComponent(id)}/reopen`, { method: 'POST' }).then((p) => replace(bid, p)).catch(() => {})));
+  }
+  /** Undo of an approval: delete the contents it created, then reopen the proposals */
+  async function undoApprove(bid, done) {
+    removeContents(bid, done.map((d) => d.created));
+    await reopen(bid, done.map((d) => d.id));
+    toast(done.length > 1 ? 'Ideas back in the inbox' : 'Idea back in the inbox'); afterAction(bid);
+  }
+  async function approveWith(p, edits) {
+    const bid = brand().id;
+    setBusy([p.id], true);
+    const r = await approveOne(bid, p, edits);
+    V.busy.delete(p.id);
+    if (r.state === 'ok' || r.state === 'kept') {
+      if (V.edit === p.id) V.edit = null;
+      const t = (edits && edits.title) || p.title;
+      STV.undoToast(r.state === 'ok' ? `“${t}” added to the calendar` : `“${t}” added to the calendar. The server didn’t answer; it will show as approved.`, () => undoApprove(bid, [{ id: p.id, created: r.created }]));
+    } else if (r.state === 'conflict') await conflict(bid, [{ id: p.id, created: r.created }]);
+    else toast(r.msg);
+    paint(); afterAction(bid);
+  }
+
+  ACT.stApprove = (a) => { if (!guard()) return; const p = find(a.dataset.id); if (p && !V.busy.has(p.id)) approveWith(p, null); };
+  ACT.stApproveAll = async (a) => {
+    if (!guard()) return;
+    const bid = brand().id, today = todayKey();
+    const g = groupByWeek(view(bid), { today }).find((w) => w.week === a.dataset.id); if (!g) return;
+    const todo = g.items.filter((p) => p.status === 'pending' && !V.busy.has(p.id)); if (!todo.length) return;
+    setBusy(todo.map((p) => p.id), true);
+    const done = [], clash = [], failed = [];
+    for (const p of todo) { // one after another: each content is saved before its approve is sent
+      const r = await approveOne(bid, p, null);
+      V.busy.delete(p.id); paint();
+      if (r.state === 'ok' || r.state === 'kept') done.push({ id: p.id, created: r.created });
+      else if (r.state === 'conflict') clash.push({ id: p.id, created: r.created });
+      else failed.push(r.msg);
+    }
+    if (clash.length) await conflict(bid, clash);
+    if (failed.length) toast(`${failed.length} couldn’t be approved: ${failed[0]}`);
+    if (done.length) STV.undoToast(`${done.length} idea${done.length === 1 ? '' : 's'} added to the calendar`, () => undoApprove(bid, done));
+    paint(); afterAction(bid);
+  };
+  ACT.stEdit = (a) => {
+    if (!guard()) return;
+    const id = a.dataset.id; V.edit = V.edit === id ? null : id; closePop(false); paint();
+    const el = document.querySelector(V.edit ? `[data-stform="${CSS.escape(id)}"] [name="${a.dataset.focus || 'title'}"]` : `[data-act="stEdit"][data-id="${CSS.escape(id)}"]`);
+    if (el) el.focus();
+  };
+  ACT.stSaveEdit = (a) => {
+    if (!guard()) return;
+    const p = find(a.dataset.id), form = document.querySelector(`[data-stform="${CSS.escape(a.dataset.id)}"]`); if (!p || !form || V.busy.has(p.id)) return;
+    const val = (n) => { const x = form.querySelector(`[name="${n}"]`); return x ? x.value.trim() : ''; };
+    const edits = {};
+    for (const k of ['date', 'format', 'pillar', 'title', 'angle']) { const v = val(k); if (v !== String(p[k] || '')) edits[k] = v; }
+    if (edits.title === '') { toast('Give it a title'); return form.querySelector('[name="title"]').focus(); }
+    if (edits.date !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(edits.date) || edits.date < todayKey())) { toast('Pick today or a later day'); return form.querySelector('[name="date"]').focus(); }
+    approveWith(p, edits);
+  };
+  async function rejectOne(p, reason) {
+    closePop(false);
+    const bid = brand().id;
+    setBusy([p.id], true);
+    try {
+      replace(bid, await api(`${base(bid)}/proposals/${encodeURIComponent(p.id)}/reject`, { method: 'POST', body: reason ? { reason } : {} }));
+      V.busy.delete(p.id);
+      STV.undoToast(`“${p.title}” rejected`, async () => { await reopen(bid, [p.id]); toast('Idea back in the inbox'); afterAction(bid); });
+    } catch (e) {
+      V.busy.delete(p.id);
+      if (e && e.status === 409) await conflict(bid, [{ id: p.id, created: null }]); else toast((e && e.message) || 'Couldn’t reject it');
+    }
+    paint(); afterAction(bid);
+  }
+  ACT.stReject = (a) => {
+    if (!guard()) return;
+    const p = find(a.dataset.id); if (!p) return;
+    if (pop && pop.from === a) return closePop(true);
+    const el = openPop(a, 'st-pop', `<b class="sm-t">Why not? <span class="muted">(optional)</span></b>
+      <div class="chips">${REJECT_REASONS.map((r) => `<button type="button" class="chip" data-rr="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+      <input class="inp" data-rtext maxlength="200" placeholder="Or say why…" aria-label="Reason">
+      <div class="st-acts"><button type="button" class="btn ghost sm" data-rno>Cancel</button><button type="button" class="btn primary sm" data-rgo>Reject</button></div>`, `Reject “${p.title}”`);
+    el.addEventListener('click', (e) => {
+      const r = e.target.closest('[data-rr]');
+      if (r) return rejectOne(p, r.dataset.rr);
+      if (e.target.closest('[data-rgo]')) return rejectOne(p, el.querySelector('[data-rtext]').value.trim());
+      if (e.target.closest('[data-rno]')) closePop(true);
+    });
+    el.querySelector('[data-rtext]').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); rejectOne(p, e.target.value.trim()); } });
+    el.querySelector('[data-rr]').focus();
+  };
+  ACT.stMore = (a) => {
+    if (!guard()) return;
+    const p = find(a.dataset.id); if (!p) return;
+    if (pop && pop.from === a) return closePop(true);
+    const el = openPop(a, 'ct-menu', `<button type="button" role="menuitem" data-m="another">${ic('refresh', 15)}<span>Another angle</span></button><button type="button" role="menuitem" data-m="move">${ic('cal', 15)}<span>Move to another day</span></button>`, p.title);
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-m]'); if (!b) return;
+      closePop(false);
+      if (b.dataset.m === 'another') ACT.stAnother(a); else ACT.stMove(a);
+    });
+    el.addEventListener('keydown', (e) => {
+      const bs = [...el.querySelectorAll('[data-m]')], j = bs.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); bs[(j + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length].focus(); }
+      else if (e.key === 'Tab') closePop(false);
+    });
+    el.querySelector('[data-m]').focus();
+  };
+  ACT.stAnother = async (a) => {
+    if (!guard()) return;
+    const p = find(a.dataset.id); if (!p || V.busy.has(p.id)) return;
+    const bid = brand().id;
+    setBusy([p.id], true);
+    try { replace(bid, await api(`${base(bid)}/proposals/${encodeURIComponent(p.id)}/regenerate`, { method: 'POST' })); V.flash = p.id; toast('Here is another angle'); }
+    catch (e) { if (e && e.status === 409) await conflict(bid, [{ id: p.id, created: null }]); else toast(aiError(e)); }
+    V.busy.delete(p.id); paint(); afterAction(bid);
+  };
+  /* A pending idea can only change at approval, so moving it opens the edit form on its day */
+  ACT.stMove = (a) => { if (!guard()) return; V.edit = null; ACT.stEdit({ dataset: { id: a.dataset.id, focus: 'date' } }); };
+
+  /* ---------- planning and trends ---------- */
+  ACT.stPlan = async (a) => {
+    if (!guard()) return;
+    if (!isSetUp(strategy())) return toast('Set up the strategy first: 3 pillars and a posting rhythm');
+    if (V.planning) return;
+    const range = a.dataset.range, w = planRange(range, todayKey()), label = (RANGES.find(([k]) => k === range) || [])[1]; if (!w || !label) return;
+    const bid = brand().id;
+    V.planning = { bid, range }; paint();
+    try {
+      const r = await api(`${base(bid)}/plan`, { method: 'POST', body: { ...w, tz: tz() } });
+      const e = entry(bid);
+      if (r && r.alreadyRan) toast('This week’s plan is already running. Try again in a minute.');
+      else {
+        const list = (r && Array.isArray(r.proposals)) ? r.proposals : [];
+        list.forEach((p) => replace(bid, p)); if (r && r.run) e.run = r.run;
+        const skipped = (r && r.run && r.run.skipped) || [];
+        toast(list.length ? `${list.length} idea${list.length === 1 ? '' : 's'} proposed for ${label.toLowerCase()}` : skipped.includes('no open slots') ? `${label} is already planned: no open days left` : (r && r.run && r.run.error) || 'No ideas this time. Try again.');
+        if (list[0]) V.flash = list[0].id;
+      }
+    } catch (e) { toast(aiError(e)); }
+    V.planning = null; paint(); afterAction(bid);
+  };
+  ACT.stTrendPlan = async (a) => {
+    if (!guard()) return;
+    if (!isSetUp(strategy())) return toast('Set up the strategy first: 3 pillars and a posting rhythm');
+    const bid = brand().id, e = entry(bid), t = e.trends && e.trends.list[+a.dataset.i]; if (!t || V.trendBusy) return;
+    const tomorrow = shift(todayKey(), 1);
+    const pend = view(bid).filter((p) => p.status === 'pending');
+    const date = openSlots({ from: tomorrow, to: shift(tomorrow, 27), today: tomorrow, strategy: brand().strategy, contents: contentsOf(bid), proposals: pend })[0] || tomorrow;
+    V.trendBusy = bid + ':' + a.dataset.i; paint();
+    try {
+      const p = await api(`${base(bid)}/suggest`, { method: 'POST', body: { date, topic: t.topic } });
+      replace(bid, p); V.flash = p && p.id;
+      toast(`Planned for ${dayLabel(date, true)}: “${(p && p.title) || t.topic}”`);
+    } catch (err) { toast(aiError(err)); }
+    V.trendBusy = null; paint(); afterAction(bid);
+  };
+  ACT.stRefreshTrends = () => { if (!guard()) return; loadTrends(brand().id, true); };
+  ACT.stReload = () => loadProposals(brand().id);
+  ACT.stExp = (a, e) => { e && e.preventDefault && e.preventDefault(); V.expOpen = !V.expOpen; paint(); };
+  ACT.stSettings = () => openSettings();
+  ACT.stSuggestPillars = () => { if (!guard()) return; openSettings(); setTimeout(() => ACT.sgSuggest && ACT.sgSuggest(), 0); };
 }

@@ -2,6 +2,8 @@
    Studio Content UI: the Content calendar (#/content), the content page (#/content/:id), the AI rail and Send to Studio.
    installContent(ctx) registers PAGES.content and the ACT.ct* actions. The calendar looks and works like the Planner
    (Month / Week / List, search, status filter, an Unplanned side panel); dragging a card only changes its planned date.
+   Its toolbar starts with the Calendar | Strategy switch; #/content/strategy is the Strategy view (strategy-ui.js),
+   reached through ctx.STV (this file adds modeSwitch and undoToast to it, strategy-ui adds view and onRoute).
    ============================================================ */
 import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError } from './content-ai.js';
 import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './content-fill.js';
@@ -9,7 +11,7 @@ import { OCCASION_GROUPS, occasionsIn, brandGroups, suggestGroups, isFintech, ha
 import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
 
 export function installContent(ctx) {
-  const { S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, save: saveAll, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages } = ctx;
+  const { S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, save: saveAll, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV = {} } = ctx;
   // the tracked page globals (runtime.js): destroy() removes these listeners and timers when the studio unmounts
   const { document, addEventListener, setTimeout, clearTimeout } = ctx.scope;
   /** Saves one content; with the content modal open, the calendar behind it shows the change too */
@@ -131,11 +133,17 @@ export function installContent(ctx) {
         ${active ? `<div class="pdd-sep"></div><button type="button" class="pf-reset" data-act="ctfReset">Clear filters</button>` : ''}</div></div>`;
     const views = [['month', 'Month'], ['week', 'Week'], ['list', 'List']];
     return `<div class="ptool ct-tool">
-      <div class="ptool-l"><button class="btn secondary ptoday" data-act="ctNav" data-n="0">Today</button><div class="pviews" role="tablist">${views.map(([k, l]) => `<button role="tab" aria-selected="${C.view === k}" class="${C.view === k ? 'on' : ''}" data-act="ctView" data-v="${k}">${l}</button>`).join('')}</div></div>
+      <div class="ptool-l">${modeSwitch('calendar')}<button class="btn secondary ptoday" data-act="ctNav" data-n="0">Today</button><div class="pviews" role="tablist">${views.map(([k, l]) => `<button role="tab" aria-selected="${C.view === k}" class="${C.view === k ? 'on' : ''}" data-act="ctView" data-v="${k}">${l}</button>`).join('')}</div></div>
       <div class="ptool-r"><label class="psearch">${ic('search', 18)}<input id="ctQ" type="search" placeholder="Search..." value="${esc(C.q)}" aria-label="Search content" autocomplete="off"></label>
         ${canPlan() ? `<button class="btn secondary ct-seas" data-act="ctSeasons" title="Plan greetings and seasonal posts">${ic('star', 16)}<span>Seasonal</span></button>` : ''}${filter}<button class="picon ${C.side ? 'on' : ''}" data-act="ctSide" aria-pressed="${C.side}" title="${C.side ? 'Hide' : 'Show'} the unplanned panel" aria-label="Unplanned panel">${ic('panelR', 18)}</button></div></div>
       <div class="pl7 ct-pl7 ${C.side ? '' : 'noside'}"><div class="widget pcal ct-cal ${C.view === 'week' ? 'ctweek' : C.view}" style="padding:${C.view === 'list' ? 10 : 0}px">${C.view === 'month' ? monthView() : C.view === 'list' ? listView() : weekView()}</div>${C.side ? side() : ''}</div>${(setTimeout(fitCal, 0), '')}`;
   }
+  /** Calendar | Strategy, left of the views (also drawn by the Strategy view's toolbar) */
+  function modeSwitch(cur) {
+    return `<div class="pviews ct-modes" role="tablist" aria-label="Content mode">${[['calendar', 'Calendar'], ['strategy', 'Strategy']].map(([k, l]) => `<button role="tab" aria-selected="${cur === k}" class="${cur === k ? 'on' : ''}" data-act="ctMode" data-v="${k}">${l}</button>`).join('')}</div>`;
+  }
+  STV.modeSwitch = modeSwitch;
+  ACT.ctMode = (a) => { const h = a.dataset.v === 'strategy' ? '#/content/strategy' : '#/content'; if (location.hash.split('?')[0] !== h) location.hash = h; };
   /** The calendar and the side panel run down to the bottom of the window (like the Planner) */
   function fitCal() {
     const g = document.querySelector('.ct-pl7'); if (!g) return;
@@ -847,7 +855,9 @@ export function installContent(ctx) {
     t: 'Content', s: 'Plan and write posts before you design them',
     actions: () => (persist.readOnly || location.hash.split('/')[2] ? '' : `<button class="btn primary" data-act="ctNew">${ic('plus')}New content</button>`),
     view: (arg) => {
+      if (STV.onRoute) STV.onRoute(); // the sidebar's count of ideas waiting
       if (!arg) { setTimeout(syncModal); return calendar(); }
+      if (arg === 'strategy' && STV.view) { closeModal({ nav: false }); return STV.view(); }
       closeModal({ nav: false }); setTimeout(() => mounted(pageEl())); return page(decodeURIComponent(arg));
     },
     /** only ?content= changed: open, switch or close the modal; the calendar stays as it is */
@@ -991,6 +1001,7 @@ export function installContent(ctx) {
     const x = setTimeout(() => t.remove(), 7000);
     t.querySelector('button').addEventListener('click', () => { clearTimeout(x); t.remove(); undo(); });
   };
+  STV.undoToast = undoToast;
   function deleteContent(id) {
     const c = find(id); if (!c) return;
     if (!canPlan()) return toast('View only');
