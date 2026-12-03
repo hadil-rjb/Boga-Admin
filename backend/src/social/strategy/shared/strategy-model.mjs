@@ -1,0 +1,154 @@
+/* ============================================================
+   Studio Strategy Model: the content strategy behind "Content strategy" (pillars, weekly rhythm, countries) and the
+   AI proposals it produces, with no DOM. normalizeStrategy() cleans what is saved, openSlots() finds the days that
+   still need a post in a date window, pillarDeficits() says which pillar is behind its target share, and
+   proposalToContent() turns an accepted proposal into a planned piece of content (status Idea). Dates are
+   YYYY-MM-DD strings, weekdays are 1 = Monday .. 7 = Sunday. Shared with the backend (synced copy), so it stays
+   pure ESM. Unit-tested (strategy-model.test.js).
+   ============================================================ */
+
+export const PILLAR_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#8b5cf6'];
+export const REJECT_REASONS = ['Off-brand', 'Not timely', 'Already covered', 'Too generic'];
+
+/* Mirrors COUNTRY_CODES in backend/src/social/calendar/feeds.ts (that file is TypeScript, so it is repeated here) */
+const COUNTRY_CODES = ['US', 'EU', 'GB', 'JP', 'CN', 'CA', 'AU', 'NZ', 'CH', 'DE', 'FR', 'IT', 'ES'];
+const MAX_PILLARS = 6;
+const RECENT_DAYS = 60;
+
+const str = (v) => (typeof v === 'string' ? v : '');
+const pad2 = (n) => String(n).padStart(2, '0');
+const ymd = (y, m, d) => `${y}-${pad2(m)}-${pad2(d)}`;
+const utc = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const fromUtc = (dt) => ymd(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+const shift = (k, n) => { const d = utc(k); d.setUTCDate(d.getUTCDate() + n); return fromUtc(d); };
+const isDate = (k) => {
+  if (typeof k !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(k)) return false;
+  return fromUtc(utc(k)) === k;
+};
+const todayKey = () => fromUtc(new Date());
+const num = (v, fallback) => (Number.isFinite(Number(v)) && v !== '' && v !== null ? Number(v) : fallback);
+
+/* Shares as whole numbers adding up to 100 (largest remainder); an equal split when they are all 0 */
+function normalizeShares(raw) {
+  const n = raw.length;
+  if (!n) return [];
+  const clean = raw.map((v) => Math.max(0, num(v, 0)));
+  const total = clean.reduce((a, b) => a + b, 0);
+  const exact = total > 0 ? clean.map((v) => (v * 100) / total) : clean.map(() => 100 / n);
+  const shares = exact.map(Math.floor);
+  let left = 100 - shares.reduce((a, b) => a + b, 0);
+  const order = exact.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  for (let k = 0; left > 0; k = (k + 1) % n, left--) shares[order[k][1]]++;
+  return shares;
+}
+
+/** A clean strategy: pillars (max 6, shares adding up to 100), weekly rhythm, auto flag and countries */
+export function normalizeStrategy(s, brand) {
+  const src = s && typeof s === 'object' ? s : {};
+  const rawPillars = (Array.isArray(src.pillars) ? src.pillars : []).filter((p) => p && typeof p === 'object').slice(0, MAX_PILLARS);
+  const shares = normalizeShares(rawPillars.map((p) => p.share));
+  const pillars = rawPillars.map((p, i) => ({
+    id: str(p.id) || 'pl' + (i + 1), name: str(p.name), share: shares[i], desc: str(p.desc),
+  }));
+
+  const r = src.rhythm && typeof src.rhythm === 'object' ? src.rhythm : {};
+  const perWeek = Math.min(7, Math.max(1, Math.round(num(r.perWeek, 3))));
+  const days = Array.isArray(r.days)
+    ? [...new Set(r.days.map(Number).filter((d) => Number.isInteger(d) && d >= 1 && d <= 7))].sort((a, b) => a - b)
+    : [1, 3, 5];
+  const f = r.formats && typeof r.formats === 'object' ? r.formats : {};
+  const single = Math.min(100, Math.max(0, Math.round(num(f.single, 50))));
+  const carousel = f.carousel === undefined ? 100 - single : Math.min(100, Math.max(0, Math.round(num(f.carousel, 50))));
+
+  let countries;
+  if (Array.isArray(src.countries)) countries = [...new Set(src.countries.filter((c) => COUNTRY_CODES.includes(c)))];
+  else {
+    countries = ['US', 'EU'];
+    if (/^fr|french|français/i.test(str(brand && brand.lang))) countries.push('FR');
+  }
+
+  return { pillars, rhythm: { perWeek, days, formats: { single, carousel } }, auto: src.auto === true, countries };
+}
+
+/** Whether the strategy has enough pillars (3) to plan from */
+export function isSetUp(s) { return !!(s && Array.isArray(s.pillars) && s.pillars.length >= 3); }
+
+/** The Monday of the week a date falls in */
+export function weekStart(date) {
+  const wd = utc(date).getUTCDay() || 7;
+  return shift(date, 1 - wd);
+}
+/** The Monday to Sunday week after the one a date falls in */
+export function followingWeek(date) {
+  const from = shift(weekStart(date), 7);
+  return { from, to: shift(from, 6) };
+}
+/** ISO 8601 week key, e.g. '2026-W50' (the year is the week's Thursday's year) */
+export function isoWeekKey(date) {
+  const thu = shift(weekStart(date), 3);
+  const year = Number(thu.slice(0, 4));
+  const jan1 = ymd(year, 1, 1);
+  const week = Math.floor((utc(thu) - utc(jan1)) / 86400000 / 7) + 1;
+  return `${year}-W${pad2(week)}`;
+}
+
+const dated = (list) => (Array.isArray(list) ? list : []).filter((x) => x && isDate(x.date));
+
+/** The days in a window that still need a post: per week, perWeek minus what is planned or proposed, rhythm days first */
+export function openSlots({ from, to, today, strategy, contents, proposals }) {
+  const st = normalizeStrategy(strategy);
+  const { perWeek, days } = st.rhythm;
+  const items = [...dated(contents), ...dated(proposals)];
+  const taken = new Set(items.map((x) => x.date));
+  const floor = isDate(today) ? today : null;
+  const out = [];
+  for (let mon = weekStart(from); mon <= to; mon = shift(mon, 7)) {
+    const sun = shift(mon, 6);
+    const count = items.filter((x) => x.date >= mon && x.date <= sun).length;
+    let need = perWeek - count;
+    if (need <= 0) continue;
+    const free = [];
+    for (let i = 0; i < 7; i++) {
+      const d = shift(mon, i);
+      if (d < from || d > to || (floor && d < floor) || taken.has(d)) continue;
+      free.push({ d, rhythm: days.includes(i + 1) });
+    }
+    const picked = [...free.filter((x) => x.rhythm), ...free.filter((x) => !x.rhythm)].slice(0, need).map((x) => x.d);
+    out.push(...picked.sort());
+  }
+  return out;
+}
+
+/** Each pillar's target share against its actual share of recent and upcoming content, the furthest behind first */
+export function pillarDeficits(strategy, contents, today) {
+  const st = normalizeStrategy(strategy);
+  const since = shift(isDate(today) ? today : todayKey(), -RECENT_DAYS);
+  const counted = (Array.isArray(contents) ? contents : []).filter((c) => c && c.pillar && (isDate(c.date) ? c.date >= since : false));
+  const total = counted.length;
+  return st.pillars.map((p) => {
+    const actual = total ? Math.round((counted.filter((c) => c.pillar === p.id).length * 100) / total) : 0;
+    return { id: p.id, name: p.name, target: p.share, actual, gap: p.share - actual };
+  }).sort((a, b) => b.gap - a.gap);
+}
+
+/** How many pieces are planned in a week against the weekly target */
+export function weekProgress({ from, to, strategy, contents }) {
+  const st = normalizeStrategy(strategy);
+  const planned = dated(contents).filter((c) => c.date >= from && c.date <= to).length;
+  return { planned, target: st.rhythm.perWeek };
+}
+
+/** An accepted proposal as a planned piece of content (status Idea); the networks are picked while writing */
+export function proposalToContent(p, { by, brand = {} } = {}) {
+  const now = Date.now();
+  return {
+    id: 'p_' + p.id,
+    title: p.title, status: 'Idea', date: p.date,
+    brief: { idea: p.title, objective: str(p.objective), audience: str(brand.audience), message: '', format: p.format, pf: [] },
+    copy: { hook: '', body: '', cta: str(brand.cta), caption: '' },
+    slides: [], review: {}, comments: [],
+    pillar: p.pillar,
+    strategy: { proposalId: p.id, why: p.why, sources: p.sources },
+    by, at: now, upd: now,
+  };
+}
