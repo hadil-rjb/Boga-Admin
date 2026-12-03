@@ -143,14 +143,14 @@ describe('weekProgress', () => {
 describe('proposalToContent', () => {
   it('makes an Idea', () => {
     const c = proposalToContent(
-      { id: 'x1', title: 'T', date: '2026-12-14', objective: 'O', format: 'carousel', pillar: 'a', why: 'W', sources: ['s'] },
+      { id: 'x1', title: 'T', date: '2026-12-14', objective: 'O', format: 'carousel', pillar: 'a', why: 'W', angle: 'AN', sources: ['s'] },
       { by: 'u1', brand: { audience: 'AU', cta: 'Go' } },
     );
     expect(c).toMatchObject({
       id: 'p_x1', status: 'Idea', title: 'T', date: '2026-12-14', pillar: 'a', by: 'u1',
       brief: { idea: 'T', objective: 'O', format: 'carousel', audience: 'AU', message: '', pf: [] },
       copy: { hook: '', body: '', cta: 'Go', caption: '' },
-      strategy: { proposalId: 'x1', why: 'W', sources: ['s'] },
+      strategy: { proposalId: 'x1', angle: 'AN', why: 'W', sources: ['s'] },
     });
   });
 });

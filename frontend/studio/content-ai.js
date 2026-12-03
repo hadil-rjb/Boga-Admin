@@ -3,7 +3,7 @@
    and the brand, validates what comes back (it is untrusted text) and works out what Use / Insert / Fix would write,
    so the UI never overwrites a field without a visible, undoable step. Unit-tested (content-ai.test.js).
    ============================================================ */
-import { carouselSlides, SLIDE_TYPES } from './content-model.js';
+import { carouselSlides, newSlide, SLIDE_TYPES } from './content-model.js';
 
 const str = (v) => (v == null ? '' : String(v));
 const clip = (v, n) => str(v).slice(0, n);
@@ -75,4 +75,32 @@ export function applyText(current, text, mode) {
 export function aiError(e) {
   const m = (e && e.message) || 'The AI could not answer';
   return /api key|settings → ai/i.test(m) ? 'No AI key yet. Add a key in Settings → AI assistant to use suggestions.' : m;
+}
+
+/** One source of a proposal as a short line: a string stays, a { kind, label } becomes its label */
+const sourceLine = (s) => (s && typeof s === 'object' ? str(s.label || s.kind) : str(s)).trim();
+
+/** The 'draft' request: the normal body plus the proposal's angle, why and sources, clipped to the server's limits */
+export function draftRequest(content, brand) {
+  const body = aiRequest('draft', content, brand), st = (content && content.strategy) || {};
+  const angle = clip(st.angle, 400).trim(), why = clip(st.why, 400).trim();
+  const sources = (Array.isArray(st.sources) ? st.sources : []).map((s) => clip(sourceLine(s), 200)).filter(Boolean).slice(0, 8);
+  if (angle) body.angle = angle;
+  if (why) body.why = why;
+  if (sources.length) body.sources = sources;
+  return body;
+}
+
+/** A copy of the content with the draft filled into empty fields only (typed text stays); Idea becomes Writing */
+export function applyDraft(content, draft) {
+  const c = { ...content, brief: { ...(content.brief || {}) }, copy: { ...(content.copy || {}) } }, d = draft || {};
+  const fill = (o, k, v) => { const t = str(v).trim(); if (t && !str(o[k]).trim()) o[k] = t; };
+  for (const k of ['audience', 'message']) fill(c.brief, k, (d.brief || {})[k]);
+  for (const k of ['hook', 'body', 'cta', 'caption']) fill(c.copy, k, (d.copy || {})[k]);
+  if (!(content.slides || []).length) {
+    const slides = cleanSlides(d).map((s) => newSlide(s.type, { title: s.title, body: s.body, linked: false }));
+    if (slides.length) c.slides = slides;
+  }
+  if (c.status === 'Idea') c.status = 'Writing';
+  return c;
 }

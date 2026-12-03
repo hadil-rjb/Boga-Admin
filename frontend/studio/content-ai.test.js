@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, canInsert } from './content-ai.js';
+import { aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, canInsert, draftRequest, applyDraft } from './content-ai.js';
 
 const c = { brief: { idea: 'i', pf: ['ig'], format: 'carousel' }, copy: { hook: 'Hook', body: 'B', cta: 'Buy', caption: 'C' },
   slides: [{ id: 'a', type: 'hook', title: '', body: '', linked: true }, { id: 'b', type: 'cta', title: '', body: 'x', linked: true }] };
@@ -49,5 +49,36 @@ describe('content ai', () => {
   it('points a missing key to Settings', () => {
     expect(aiError(new Error('No API key configured'))).toMatch(/Settings → AI/);
     expect(aiError(new Error('The AI answer could not be read — try again'))).toMatch(/could not be read/);
+  });
+});
+
+describe('draft', () => {
+  const idea = { status: 'Idea', brief: { format: 'carousel', audience: '', message: '' }, copy: { hook: '', body: '', cta: 'Join', caption: '' }, slides: [],
+    strategy: { proposalId: 'x', angle: 'A', why: 'W', sources: [{ kind: 'news', label: 'Src one' }, 'plain', { kind: 'trend' }, ''] } };
+  const draft = { brief: { audience: 'Founders', message: 'M' }, copy: { hook: 'H', body: 'B', cta: 'Go', caption: 'Cap' },
+    slides: [{ type: 'hook', title: 'S1', body: '' }, { type: 'weird', title: 'S2', body: 'b' }] };
+  it('draftRequest carries angle, why and clipped sources, and the format', () => {
+    const r = draftRequest(idea, brand);
+    expect(r).toMatchObject({ action: 'draft', angle: 'A', why: 'W', sources: ['Src one', 'plain', 'trend'] });
+    expect(r.brief.format).toBe('carousel');
+    const long = draftRequest({ strategy: { why: 'w'.repeat(500), sources: Array.from({ length: 12 }, () => 's'.repeat(300)) } }, brand);
+    expect(long.why).toHaveLength(400); expect(long.sources).toHaveLength(8); expect(long.sources[0]).toHaveLength(200);
+    const none = draftRequest({ brief: {}, copy: {} }, brand);
+    expect(none.why).toBeUndefined(); expect(none.sources).toBeUndefined(); expect(none.angle).toBeUndefined();
+  });
+  it('applyDraft fills empty fields, moves Idea to Writing and adds slides', () => {
+    const r = applyDraft(idea, draft);
+    expect(r.status).toBe('Writing');
+    expect(r.brief).toMatchObject({ audience: 'Founders', message: 'M', format: 'carousel' });
+    expect(r.copy).toEqual({ hook: 'H', body: 'B', cta: 'Join', caption: 'Cap' }); // the typed CTA stays
+    expect(r.slides.map((s) => [s.type, s.title, s.linked])).toEqual([['hook', 'S1', false], ['point', 'S2', false]]);
+    expect(r.slides.every((s) => s.id)).toBe(true);
+    expect(idea.status).toBe('Idea'); expect(idea.slides).toEqual([]);
+  });
+  it('applyDraft keeps a typed hook, only adds slides when none exist, leaves Writing alone', () => {
+    const typed = { ...idea, status: 'Writing', copy: { ...idea.copy, hook: 'Mine' }, slides: [{ id: 'a', type: 'hook', title: 'x', body: '' }] };
+    const r = applyDraft(typed, draft);
+    expect(r.copy.hook).toBe('Mine'); expect(r.copy.caption).toBe('Cap');
+    expect(r.slides).toEqual(typed.slides); expect(r.status).toBe('Writing');
   });
 });

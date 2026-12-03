@@ -6,7 +6,7 @@
    reached through ctx.STV (this file adds modeSwitch, undoToast and changed to it, strategy-ui adds view, onRoute and
    the proposal hooks the calendar's ghost tiles and open slots use).
    ============================================================ */
-import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError } from './content-ai.js';
+import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, draftRequest, applyDraft } from './content-ai.js';
 import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './content-fill.js';
 import { OCCASION_GROUPS, occasionsIn, brandGroups, suggestGroups, isFintech, hasOccasion, seasonalContent } from './occasions.js';
 import { PILLAR_COLORS, normalizeStrategy, isSetUp, calendarSlots, weekProgress, pillarDeficits } from './strategy-model.js';
@@ -271,6 +271,8 @@ export function installContent(ctx) {
   const ro = (c) => (!canEdit(c) || locked(c) ? 'readonly' : '');
   const dis = (c) => (canEdit(c) ? '' : 'disabled');
 
+  const D = new Set(); // ids being drafted
+
   /* ---------- saving ---------- */
   const setSaved = (t) => { const el = document.querySelector('[data-ct-saved]'); if (el) el.textContent = t; };
   function flush() {
@@ -301,6 +303,13 @@ export function installContent(ctx) {
     if (past(v)) { paint(); return toast(pastMsg); }
     let n; try { n = planDate(c, v || null); } catch (err) { paint(); return toast('Pick a valid date'); }
     saveContent(n); setSaved('Saved'); paint();
+  }
+  /** ✦ Draft it: only on an Idea someone may edit, never in a read-only workspace */
+  const canDraft = (c) => !!c && c.status === 'Idea' && canEdit(c) && canPlan() && !persist.readOnly;
+  function draftBtn(c) {
+    if (!canDraft(c)) return '';
+    const on = D.has(c.id);
+    return `<button type="button" class="btn secondary sm" data-act="ctDraft" data-cid="${esc(c.id)}" ${on ? 'disabled aria-busy="true"' : ''}>${on ? '<i class="spin" aria-hidden="true"></i>Drafting…' : `${ic('wand', 14)}Draft it`}</button>`;
   }
   function sendBtn(c) {
     const r = readyToSend(c, approveOn()), why = role() === 'viewer' ? 'View only' : r.ok ? '' : r.missing;
@@ -399,7 +408,7 @@ export function installContent(ctx) {
       <header class="ct-head">${M.id ? '' : `<a class="btn ghost sm" href="#/content">${ic('chevL', 16)}Content</a>`}
         <input class="ct-title" data-ctf="title" value="${esc(c.title)}" placeholder="Untitled content" aria-label="Title" maxlength="140" ${ro(c)}>
         ${M.id ? `<span class="ct-mx">${canPlan() && canEdit(c) ? `<button type="button" class="btn ghost icon sm" data-act="ctDelete" data-cid="${esc(c.id)}" title="Delete" aria-label="Delete this content">${ic('trash', 16)}</button>` : ''}<a class="btn ghost icon sm" href="#/content/${encodeURIComponent(c.id)}" title="Open as a page" aria-label="Open as a page">${ic('ext', 16)}</a><button type="button" class="btn ghost icon sm" data-ct-close title="Close (Esc)" aria-label="Close">${ic('x', 18)}</button></span>` : ''}
-        <div class="ct-hact">${dateField(c)}${statusMenu(c)}<span class="ct-saved xs-t muted" data-ct-saved aria-live="polite">${P.dirty ? 'Saving…' : 'Saved'}</span>${sendBtn(c)}</div></header>
+        <div class="ct-hact">${dateField(c)}${statusMenu(c)}${draftBtn(c)}<span class="ct-saved xs-t muted" data-ct-saved aria-live="polite">${P.dirty ? 'Saving…' : 'Saved'}</span>${sendBtn(c)}</div></header>
       ${banners(c)}
       <div class="ct-wrap"><div class="ct-main">${briefSec(c)}${copySec(c)}${carousel ? slidesSec(c) : ''}${reviewSec(c)}</div>
         <aside class="ct-rail" data-ct-rail data-cid="${esc(c.id)}" aria-label="AI suggestions"></aside></div></div>`;
@@ -767,6 +776,7 @@ export function installContent(ctx) {
   const R = { cid: null, cards: [], slides: null, issues: null, busy: new Set(), n: 0, menu: null };
   const RAIL = [['hooks', 'Suggest 5 hooks', 'Suggesting…'], ['body', 'Draft the body', 'Drafting…'], ['slides', 'Plan the slides', 'Planning…'], ['caption', 'Write the caption', 'Writing…'], ['check', 'Check against brand voice', 'Checking…']];
   const railOn = (c) => !!c && canEdit(c);
+  const railBusy = (c) => R.busy.size > 0 || (!!c && D.has(c.id));
   const aiToast = (msg, undo) => {
     document.querySelectorAll('.toast.tu').forEach((x) => x.remove());
     const t = document.createElement('div'); t.className = 'toast tu'; t.innerHTML = ic('check', 16) + '<span>' + esc(msg) + '</span>' + (undo ? '<button type="button">Undo</button>' : ''); document.body.append(t);
@@ -777,7 +787,7 @@ export function installContent(ctx) {
     const carousel = (c.brief || {}).format === 'carousel';
     const btns = RAIL.filter(([k]) => k !== 'slides' || carousel).map(([k, l, w]) => {
       const on = R.busy.has(k);
-      return `<button type="button" class="btn secondary sm ct-aib" data-act="ctAi" data-k="${k}" ${R.busy.size ? 'disabled' : ''} ${on ? 'aria-busy="true"' : ''}>${on ? `<i class="spin"></i>${w}` : `${ic('wand', 14)}${l}`}</button>`;
+      return `<button type="button" class="btn secondary sm ct-aib" data-act="ctAi" data-k="${k}" ${railBusy(c) ? 'disabled' : ''} ${on ? 'aria-busy="true"' : ''}>${on ? `<i class="spin"></i>${w}` : `${ic('wand', 14)}${l}`}</button>`;
     }).join('');
     const cards = R.cards.map((k) => `<div class="ct-sug" data-ct-sug="${k.id}"><span class="xs-t muted ct-sugf">${esc(AI_FIELD_LABEL[k.field] || k.field)}</span><p class="ct-pre">${esc(k.text)}</p>
       <div class="ct-sugb"><button type="button" class="btn secondary sm" data-act="ctAiUse" data-i="${k.id}">Use</button>${canInsert(k.field) ? `<button type="button" class="btn ghost sm" data-act="ctAiIns" data-i="${k.id}">Insert</button>` : ''}<button type="button" class="btn ghost sm" data-act="ctAiDis" data-i="${k.id}">Dismiss</button></div></div>`).join('');
@@ -785,7 +795,7 @@ export function installContent(ctx) {
       <div class="ct-sugb"><button type="button" class="btn secondary sm" data-act="ctAiAll">Use all</button><button type="button" class="btn ghost sm" data-act="ctAiSlDis">Dismiss</button></div></div>` : '';
     const is = R.issues ? `<div class="ct-sug" data-ct-iss><span class="xs-t muted ct-sugf">Brand voice check</span>${R.issues.length ? R.issues.map((x, i) => `<div class="ct-iss"><b>${esc(AI_FIELD_LABEL[x.field] || x.field)}</b><p>${esc(x.problem)}</p>${x.fixable ? `<p class="xs-t muted">${esc(x.fix)}</p><button type="button" class="btn secondary sm" data-act="ctAiFix" data-i="${i}">Fix</button>` : ''}</div>`).join('') : '<p>Nothing to fix. This reads in your brand voice.</p>'}
       <div class="ct-sugb"><button type="button" class="btn ghost sm" data-act="ctAiIsDis">Dismiss</button></div></div>` : '';
-    return `<div class="card ct-ai"><b class="ct-aih">${ic('wand', 16)}AI suggestions</b><p class="xs-t muted">Nothing changes until you press Use.</p><div class="ct-aibs">${btns}</div>${cards}${sl}${is}</div>`;
+    return `<div class="card ct-ai"><b class="ct-aih">${ic('wand', 16)}AI suggestions</b><p class="xs-t muted">Nothing changes until you press Use.</p>${D.has(c.id) ? '<p class="xs-t" role="status"><i class="spin" aria-hidden="true"></i> Drafting the brief, copy and slides…</p>' : ''}<div class="ct-aibs">${btns}</div>${cards}${sl}${is}</div>`;
   }
   /** Fills the rail and the fields' ✦ slots; runs after every render of the page */
   function railPaint() {
@@ -796,7 +806,7 @@ export function installContent(ctx) {
       const f = x.dataset.ctFx.replace('copy.', '');
       if (!railOn(c) || !AI_FIELDS[f]) { x.innerHTML = ''; return; }
       const open = R.menu === f;
-      x.innerHTML = `<button type="button" class="btn ghost sm ct-fxb" data-act="ctAiFx" data-f="${f}" aria-haspopup="true" aria-expanded="${open}" aria-label="AI for ${esc(AI_FIELD_LABEL[f])}" ${R.busy.size ? 'disabled' : ''}>${R.busy.has('f:' + f) ? '<i class="spin"></i>' : ic('wand', 14)}</button>`
+      x.innerHTML = `<button type="button" class="btn ghost sm ct-fxb" data-act="ctAiFx" data-f="${f}" aria-haspopup="true" aria-expanded="${open}" aria-label="AI for ${esc(AI_FIELD_LABEL[f])}" ${railBusy(c) ? 'disabled' : ''}>${R.busy.has('f:' + f) ? '<i class="spin"></i>' : ic('wand', 14)}</button>`
         + (open ? `<span class="ct-fxm card" role="menu">${FIELD_STYLES.map(([k, l]) => `<button type="button" role="menuitem" data-act="ctAiFld" data-f="${f}" data-k="${k}">${l}</button>`).join('')}</span>` : '');
     });
   }
@@ -805,7 +815,7 @@ export function installContent(ctx) {
 
   /** Runs one request; the result is kept only if the same content is still open */
   async function ask(key, body, got) {
-    const c = ctx.ct.current(); if (!c || !railOn(c) || R.busy.size) return;
+    const c = ctx.ct.current(); if (!c || !railOn(c) || railBusy(c)) return;
     const cid = c.id; R.busy.add(key); R.menu = null; railRefresh();
     try {
       const r = await api('/ai/social-content', { method: 'POST', body });
@@ -820,6 +830,31 @@ export function installContent(ctx) {
     if (k === 'check') return ask('check', aiRequest('check', c, brand()), (r) => { R.issues = cleanIssues(r); });
     const field = k === 'hooks' ? 'hook' : k;
     ask(k, aiRequest(k, c, brand()), (r) => { const L = cleanSuggestions(r); if (!L.length) return toast('The AI returned nothing. Try again.'); R.cards = R.cards.filter((x) => x.field !== field).concat(L.map((text) => ({ id: 'k' + (++R.n), field, text }))); });
+  };
+  /**
+   * ✦ Draft it: one AI call fills the empty brief, copy and (carousel) slides of an Idea and moves it to Writing.
+   * Resolves { ok } or { ok: false, error }; the content is read again after the answer, so what was typed meanwhile stays.
+   */
+  async function draftContent(id) {
+    if (D.has(id)) return { ok: false, error: 'Already drafting this one' };
+    flush(); const c = find(id);
+    if (!c) return { ok: false, error: 'This content was deleted' };
+    if (!canDraft(c)) return { ok: false, error: persist.readOnly || role() === 'viewer' ? 'View only' : 'Only ideas can be drafted' };
+    const body = draftRequest(c, brand()), same = () => { const el = pageEl(); return !!el && el.dataset.cid === id; };
+    D.add(id); if (same()) paint();
+    try {
+      const r = await api('/ai/social-content', { method: 'POST', body });
+      const d = r && r.draft; if (!d || typeof d !== 'object') return { ok: false, error: 'The AI returned no draft. Try again.' };
+      flush(); const x = find(id);
+      if (!x) return { ok: false, error: 'This content was deleted' };
+      saveContent(applyDraft(x, d)); return { ok: true };
+    } catch (e) { return { ok: false, error: aiError(e) };
+    } finally { D.delete(id); if (same()) paint(); }
+  }
+  STV.draft = draftContent;
+  ACT.ctDraft = async (a) => {
+    const id = a.dataset.cid, r = await draftContent(id);
+    if (r.ok) { toast('Drafted. Check it and make it yours.'); if (onCal() && !pageEl()) rerender(); } else toast(r.error);
   };
   ACT.ctAiFx = (a) => { R.menu = R.menu === a.dataset.f ? null : a.dataset.f; railRefresh(); };
   ACT.ctAiFld = (a) => {
@@ -1090,11 +1125,11 @@ export function installContent(ctx) {
      (also the Delete key on a focused card and the trash in the modal) removes it at once with an Undo toast; the
      design already sent to Studio stays. Viewers get no menu; In review content can only be deleted by an Owner.
      ============================================================ */
-  const undoToast = (msg, undo) => {
+  const undoToast = (msg, undo, action = 'Undo') => {
     document.querySelectorAll('.toast.tu').forEach((x) => x.remove());
     const t = document.createElement('div'); t.className = 'toast tu'; t.setAttribute('role', 'status');
-    t.innerHTML = ic('check', 16) + '<span>' + esc(msg) + '</span><button type="button">Undo</button>'; document.body.append(t);
-    const x = setTimeout(() => t.remove(), 7000);
+    t.innerHTML = ic('check', 16) + '<span>' + esc(msg) + '</span><button type="button">' + esc(action) + '</button>'; document.body.append(t);
+    const x = setTimeout(() => t.remove(), action === 'Undo' ? 7000 : 12000);
     t.querySelector('button').addEventListener('click', () => { clearTimeout(x); t.remove(); undo(); });
   };
   STV.undoToast = undoToast;
@@ -1143,10 +1178,10 @@ export function installContent(ctx) {
   const mItem = (k, l, i, cls = '', extra = '') => `<button type="button" role="menuitem" data-m="${k}" class="${cls}"${extra}>${ic(i, 15)}<span>${l}</span></button>`;
   function openMenu(card, x, y) {
     const c = find(card.dataset.cid); if (!c || !canPlan()) return closeMenu(false);
-    const items = [['open', 'Open', 'ext'], ...(validDate(c.date) ? [['unplan', 'Remove from calendar', 'cal']] : []), ...(canEdit(c) ? [['delete', 'Delete', 'trash']] : [])];
+    const items = [['open', 'Open', 'ext'], ...(canDraft(c) ? [['draft', 'Draft it', 'wand']] : []), ...(validDate(c.date) ? [['unplan', 'Remove from calendar', 'cal']] : []), ...(canEdit(c) ? [['delete', 'Delete', 'trash']] : [])];
     menuAt(card, x, y, items.map(([k, l, i]) => `${k === 'delete' ? '<div class="ct-menu-sep" role="separator"></div>' : ''}${mItem(k, l, i, k === 'delete' ? 'danger' : '')}`).join(''), c.title || 'Content', (b) => {
       const id = card.dataset.cid, k = b.dataset.m;
-      if (k === 'open') ACT.ctOpen(card); else if (k === 'unplan') unplanContent(id); else if (k === 'delete') deleteContent(id);
+      if (k === 'open') ACT.ctOpen(card); else if (k === 'draft') ACT.ctDraft({ dataset: { cid: id } }); else if (k === 'unplan') unplanContent(id); else if (k === 'delete') deleteContent(id);
     });
   }
   /* A ghost tile (pending proposal): Approve, Reject, Open in Strategy. Viewers go straight to Strategy */

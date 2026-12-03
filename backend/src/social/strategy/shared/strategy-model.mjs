@@ -191,7 +191,7 @@ export function proposalToContent(p, { by, brand = {} } = {}) {
     copy: { hook: '', body: '', cta: str(brand.cta), caption: '' },
     slides: [], review: {}, comments: [],
     pillar: p.pillar,
-    strategy: { proposalId: p.id, why: p.why, sources: p.sources },
+    strategy: { proposalId: p.id, angle: str(p.angle), why: p.why, sources: p.sources },
     by, at: now, upd: now,
   };
 }

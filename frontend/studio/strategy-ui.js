@@ -186,7 +186,7 @@ export function installStrategyView(ctx) {
   /* Per brand: proposals, the last run and the trends; loading flags; what is busy or open in the view */
   const cache = new Map();
   const entry = (bid) => { if (!cache.has(bid)) cache.set(bid, { props: null, run: null, err: '', trends: null, tErr: '', gen: 0 }); return cache.get(bid); };
-  const V = { loading: new Set(), again: new Set(), tLoading: new Set(), busy: new Set(), planning: null, edit: null, expOpen: false, trendBusy: null, flash: null };
+  const V = { dr: new Set(), batch: null, loading: new Set(), again: new Set(), tLoading: new Set(), busy: new Set(), planning: null, edit: null, expOpen: false, trendBusy: null, flash: null };
   const pendingBy = {};
   Object.defineProperty(S, 'stPending', { get: () => pendingBy[S.active] || 0, configurable: true });
   const find = (id) => (entry(brand().id).props || []).find((p) => p.id === id);
@@ -258,12 +258,21 @@ export function installStrategyView(ctx) {
   };
   const meta = (p, pl, extra = '') => `<span class="st-meta"><span>${dayLabel(p.date)}</span><span aria-hidden="true">·</span><span>${p.format === 'carousel' ? 'Carousel' : 'Single'}</span>${pl.name ? `<span aria-hidden="true">·</span><span class="st-pc"><i aria-hidden="true"></i>${esc(pl.name)}</span>` : ''}${extra}</span>`;
 
+  /** The approved ideas of a week whose content is still an empty Idea (what Draft all approved takes) */
+  const draftables = (items) => items.filter((p) => p.status === 'approved').map((p) => contentsOf(brand().id).find((c) => c.id === p.contentId))
+    .filter((c) => c && c.status === 'Idea' && !String((c.copy || {}).hook || '').trim());
+  const draftBusy = () => !!V.batch || V.dr.size > 0;
   function approvedCard(p) {
     const pl = pillarOf(p), c = contentsOf(brand().id).find((x) => x.id === p.contentId);
     const by = p.decidedBy ? ` by ${esc(p.decidedBy)}` : '';
     const inner = `<span class="st-ok" aria-hidden="true">${ic('check', 14)}</span><span class="grow">${meta(p, pl)}<b class="st-t">${esc((c && c.title) || p.title)}</b></span>`;
+    const link = `<a class="st-card done" data-stid="${esc(p.id)}" href="#/content/${encodeURIComponent(c && c.id)}" style="--pc:${pl.color}">${inner}<span class="st-done xs-t">Approved${by} · ${esc(c && c.status)}${ic('chevR', 14)}</span></a>`;
+    if (c && c.status === 'Idea' && !ro()) {
+      const on = V.dr.has(c.id);
+      return `<div class="st-dwrap">${link}<button type="button" class="btn secondary sm" data-act="stDraft" data-cid="${esc(c.id)}" ${on || draftBusy() ? 'disabled' : ''} ${on ? 'aria-busy="true"' : ''}>${on ? '<i class="spin" aria-hidden="true"></i>Drafting…' : `${ic('wand', 14)}Draft it`}</button></div>`;
+    }
     return c
-      ? `<a class="st-card done" data-stid="${esc(p.id)}" href="#/content/${encodeURIComponent(c.id)}" style="--pc:${pl.color}">${inner}<span class="st-done xs-t">Approved${by} · ${esc(c.status)}${ic('chevR', 14)}</span></a>`
+      ? link
       : `<div class="st-card done" data-stid="${esc(p.id)}" style="--pc:${pl.color}">${inner}<span class="st-done xs-t">Approved${by} · its content was deleted</span></div>`;
   }
   function editCard(p) {
@@ -305,7 +314,10 @@ export function installStrategyView(ctx) {
   function week(g, today) {
     const pend = g.items.filter((p) => p.status === 'pending'), by = proposedBy(g.items);
     const all = !ro() && pend.length > 1 ? `<button type="button" class="btn secondary sm" data-act="stApproveAll" data-id="${g.week}" ${pend.some((p) => V.busy.has(p.id)) ? 'disabled' : ''}>${ic('check', 16)}Approve all</button>` : '';
-    return `<section class="st-week" aria-labelledby="stW-${g.week}"><div class="st-wh"><h2 id="stW-${g.week}">${weekTitle(g.week, today)}</h2><span class="xs-t muted grow">${esc([by, `${g.items.length} idea${g.items.length === 1 ? '' : 's'}`].filter(Boolean).join(' · '))}</span>${all}</div>
+    const nd = ro() ? 0 : draftables(g.items).length, bt = V.batch && V.batch.week === g.week ? V.batch : null;
+    const draft = bt ? `<button type="button" class="btn secondary sm" disabled aria-busy="true"><i class="spin" aria-hidden="true"></i>Drafting ${bt.i}/${bt.n}…</button>`
+      : nd ? `<button type="button" class="btn secondary sm" data-act="stDraftAll" data-id="${g.week}" ${draftBusy() ? 'disabled' : ''}>${ic('wand', 14)}Draft all approved</button>` : '';
+    return `<section class="st-week" aria-labelledby="stW-${g.week}"><div class="st-wh"><h2 id="stW-${g.week}">${weekTitle(g.week, today)}</h2><span class="xs-t muted grow">${esc([by, `${g.items.length} idea${g.items.length === 1 ? '' : 's'}`].filter(Boolean).join(' · '))}</span>${draft}${all}</div>
       <div class="st-cards">${g.items.map(card).join('')}</div></section>`;
   }
   function inbox(bid, setUp, today) {
@@ -494,6 +506,33 @@ export function installStrategyView(ctx) {
     if (failed.length) toast(`${failed.length} couldn’t be approved: ${failed[0]}`);
     if (done.length) STV.undoToast(`${done.length} idea${done.length === 1 ? '' : 's'} added to the calendar`, () => undoApprove(bid, done));
     paint(); afterAction(bid);
+  };
+  /* ---------- Draft it / Draft all approved (the drafting itself is Content's: STV.draft) ---------- */
+  ACT.stDraft = async (a) => {
+    if (!guard() || !STV.draft || draftBusy()) return;
+    const id = a.dataset.cid; V.dr.add(id); paint();
+    const r = await STV.draft(id); V.dr.delete(id); paint();
+    toast(r.ok ? 'Drafted. Check it and make it yours.' : r.error);
+  };
+  /** One after another; progress shows in the week's button; failures are collected and Retry runs only those */
+  async function draftRun(bid, week, ids) {
+    const failed = []; let ok = 0;
+    for (let i = 0; i < ids.length; i++) {
+      if (brand().id !== bid) { failed.push(...ids.slice(i)); break; } // content saves go to the active brand
+      V.batch = { week, i: i + 1, n: ids.length }; paint();
+      const r = await STV.draft(ids[i]);
+      if (r.ok) ok++; else failed.push(ids[i]);
+    }
+    V.batch = null; paint();
+    const msg = `${ok} drafted${failed.length ? `, ${failed.length} failed` : ''}`;
+    if (failed.length && STV.undoToast) STV.undoToast(msg, () => { if (!draftBusy() && brand().id === bid) draftRun(bid, week, failed.filter((id) => draftables(group(week)).some((c) => c.id === id))); }, 'Retry');
+    else toast(msg);
+  }
+  const group = (week) => { const g = groupByWeek(view(brand().id), { today: todayKey() }).find((w) => w.week === week); return g ? g.items : []; };
+  ACT.stDraftAll = (a) => {
+    if (!guard() || !STV.draft || draftBusy()) return;
+    const ids = draftables(group(a.dataset.id)).map((c) => c.id); if (!ids.length) return;
+    return draftRun(brand().id, a.dataset.id, ids);
   };
   ACT.stEdit = (a) => {
     if (!guard()) return;

@@ -4553,6 +4553,7 @@ a.st-card.done:hover{border-color:var(--text-3)}
 .st-card.done .st-t{font-size:14px}
 .st-ok{flex:none;width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:var(--pos-bg);color:var(--pos)}
 .st-done{flex:none;display:inline-flex;align-items:center;gap:4px;color:var(--text-2)}
+.st-dwrap{display:flex;align-items:center;gap:8px}.st-dwrap>a.st-card{flex:1;min-width:0;width:auto}
 .st-card.editing{gap:10px}
 .st-form{display:flex;flex-direction:column;gap:10px}
 .st-form textarea{resize:vertical;min-height:64px}
