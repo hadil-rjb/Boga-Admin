@@ -78,7 +78,7 @@ export function installContent(ctx) {
       : `<span class="ct-occ ${done ? 'done' : ''}" title="${esc(tip)}${done ? ': planned' : ''}">${ic(done ? 'check' : 'star', 11)}<span>${esc(o.name)}</span></span>`;
   }).join('');
   const nOf = (n) => `${n} piece${n === 1 ? '' : 's'}`;
-  const calBar = (title, n, unit, rh = '') => `<div class="cal-bar"><div class="cal-gut"><button data-act="ctNav" data-n="-1" title="Previous ${unit}" aria-label="Previous ${unit}">${ic('chevL', 16)}</button><button data-act="ctNav" data-n="1" title="Next ${unit}" aria-label="Next ${unit}">${ic('chevR', 16)}</button></div><b aria-live="polite">${title}</b><span>${nOf(n)}${rh}</span></div>`;
+  const calBar = (title, n, unit, rh = '') => `<div class="cal-bar"><div class="cal-gut"><button data-act="ctNav" data-n="-1" title="Previous ${unit}" aria-label="Previous ${unit}">${ic('chevL', 16)}</button><button data-act="ctNav" data-n="1" title="Next ${unit}" aria-label="Next ${unit}">${ic('chevR', 16)}</button></div><b aria-live="polite">${title}</b>${rh ? `<span class="ct-meta" title="${nOf(n)} shown">${rh}</span>` : `<span>${nOf(n)}</span>`}</div>`; // with a rhythm, the progress takes the place of "N pieces"
 
   /* ============================================================
      Rhythm on the calendar (the brand's strategy, once it has 3+ pillars): pending proposals as dashed ghost tiles
@@ -138,8 +138,8 @@ export function installContent(ctx) {
     let { planned, target } = weekProgress({ from, to, strategy: RS, contents: list() });
     if (unit === 'month') target = Math.round((RS.rhythm.perWeek * (Number(to.slice(8)) - Number(from.slice(8)) + 1)) / 7);
     const d = pillarDeficits(RS, withPillarIds(list(), RS), iso(new Date()))[0];
-    const behind = d && d.gap > 0 ? `<i class="ct-rsep" aria-hidden="true">·</i><span class="ct-rh ct-rhp st-pc" style="--pc:${plColor(d.id)}" title="The pillar furthest behind its target share (last 60 days and ahead)"><i aria-hidden="true"></i>${esc(d.name)} ${d.actual}%<small>target ${d.target}%</small></span>` : '';
-    return `<i class="ct-rsep" aria-hidden="true">·</i><span class="ct-rh${planned >= target ? ' ok' : ''}" title="Planned this ${unit} against the posting rhythm"><b>${planned}/${target}</b> planned</span>${behind}`;
+    const behind = d && d.gap > 0 ? `<i class="ct-rsep" aria-hidden="true">·</i><span class="ct-rh ct-rhp st-pc" style="--pc:${plColor(d.id)}" title="${esc(d.name)} is furthest behind its target share: ${d.actual}% of posts, target ${d.target}% (last 60 days and ahead)"><i aria-hidden="true"></i><span class="ct-rhn">${esc(d.name)} ${d.actual}%/${d.target}%</span></span>` : '';
+    return `<span class="ct-rh${planned >= target ? ' ok' : ''}" title="Planned this ${unit} against the posting rhythm"><b>${planned}/${target}</b> planned</span>${behind}`;
   }
   const ghostLabel = (p) => { const i = pillarIndex(RS, p.pillar); return [p.format === 'carousel' ? 'Carousel' : 'Single', i >= 0 ? RS.pillars[i].name : p.pillar].filter(Boolean).join(' · '); };
   const ghostBusy = (p) => !!(STV.isBusy && STV.isBusy(p.id));
@@ -150,8 +150,8 @@ export function installContent(ctx) {
   const slotChip = (k) => C.suggesting === k
     ? `<span class="ct-slot busy" role="status"><i class="spin" aria-hidden="true"></i><span>Suggesting…</span></span>`
     : canPlan()
-      ? `<button type="button" class="ct-slot" data-act="ctSlot" data-date="${k}" aria-haspopup="menu" aria-label="Open slot on ${dlabel(k)}: pick an idea, suggest one or add content">${ic('plus', 12)}<span>Open slot</span></button>`
-      : `<span class="ct-slot ro" title="The posting rhythm has room for a post on this day">Open slot</span>`;
+      ? `<button type="button" class="ct-slot" data-act="ctSlot" data-date="${k}" aria-haspopup="menu" title="Open slot · plan a post for ${dlabel(k)}" aria-label="Open slot · plan a post for ${dlabel(k)}">${ic('plus', 12)}<span>${C.view === 'week' ? 'Open slot' : 'Slot'}</span></button>`
+      : `<span class="ct-slot ro" title="Open slot: the posting rhythm has room for a post on ${dlabel(k)}">${C.view === 'week' ? 'Open slot' : 'Slot'}</span>`;
   let GH = new Map(); // id → the pending proposals in view at the last render, filters aside (the ghost and slot menus read them)
   const keepProps = (L) => { (L || []).forEach((p) => GH.set(p.id, p)); return L; };
 
@@ -877,7 +877,14 @@ export function installContent(ctx) {
   /** Repaints the calendar under the modal (in place: no route, the scroll and the top bar stay) */
   function calPaint() { const v = document.querySelector('#view > .page'); if (v && onCal() && v.querySelector('.ct-pl7, .ct-tool')) v.innerHTML = PAGES.content.view(); }
   let calT = 0;
-  function calSync() { clearTimeout(calT); calT = setTimeout(calPaint, 60); }
+  /* An async repaint (proposals loaded, a change from strategy-ui, a save in the modal) waits while the search has focus
+     or a dropdown, menu or popover is open, and runs once that closes */
+  let calDeferred = false;
+  const calBusy = () => { const a = document.activeElement; return !!((a && a.id === 'ctQ') || menu || document.querySelector('.ct-tool .ddm:not([hidden]), .st-pop')); };
+  function calSync() { clearTimeout(calT); calT = setTimeout(() => { if (calBusy()) calDeferred = true; else { calDeferred = false; calPaint(); } }, 60); }
+  const calResume = () => { if (calDeferred) setTimeout(() => { if (calDeferred && !calBusy()) { calDeferred = false; calPaint(); } }, 0); };
+  document.addEventListener('focusout', calResume); document.addEventListener('click', calResume);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') calResume(); });
   /** Opens content in the modal from the calendar; `el` is what was clicked (focus goes back to it on close) */
   function openItem(id, el) {
     M.from = { cid: id, side: !!(el && el.closest && el.closest('[data-ctside]')) };
@@ -1154,7 +1161,10 @@ export function installContent(ctx) {
       mItem('approve', 'Approve', 'check') + mItem('reject', 'Reject…', 'x') + '<div class="ct-menu-sep" role="separator"></div>' + mItem('open', 'Open in Strategy', 'trend'),
       p.title || 'Proposed idea', (b) => {
         if (b.dataset.m === 'approve') STV.approve && STV.approve(p);
-        else if (b.dataset.m === 'reject') { if (STV.reject && tile.isConnected) STV.reject(tile, p); }
+        else if (b.dataset.m === 'reject' && STV.reject) { // the tile may have been repainted away: its new copy, else where the menu opened
+          const now = tile.isConnected ? tile : document.querySelector(`.st-ghost[data-pid="${CSS.escape(p.id)}"]`);
+          STV.reject(now || { getBoundingClientRect: () => r, contains: () => false, isConnected: false, focus() {} }, p);
+        }
         else if (STV.focus) STV.focus(p.id); else location.hash = '#/content/strategy';
       });
   };
