@@ -1,0 +1,261 @@
+import { BadGatewayException, BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { InjectModel } from "@nestjs/mongoose";
+import { Model } from "mongoose";
+import { AiService } from "../../ai/ai.service";
+import { SocialBrand, SocialBrandDocument } from "../schemas/brand.schema";
+import { SocialContent, SocialContentDocument } from "../schemas/content.schema";
+import { SocialProposal, SocialProposalDocument } from "../schemas/proposal.schema";
+import { SocialStrategyRun, SocialStrategyRunDocument } from "../schemas/strategy-run.schema";
+import { buildPlanPrompt, buildTrendsPrompt, parsePlan, parseTrends, rawTrends, type ProposalDraft, type SignalPack, type Trend } from "./prompts";
+import { gatherSignals, loadShared } from "./signals";
+
+export type StrategyActor = { id: string; role: string; name: string };
+export const SYSTEM_ACTOR: StrategyActor = { id: "system", role: "admin", name: "Weekly run" };
+export type RunKind = "weekly" | "manual";
+export type Proposal = {
+  id: string; brandId: string; date: string; format: "single" | "carousel"; pillar: string; title: string; angle: string; objective: string; why: string;
+  sources: ProposalDraft["sources"]; status: "pending" | "approved" | "rejected" | "expired"; reason?: string;
+  run: { id: string; kind: RunKind; at: string }; contentId?: string; decidedBy?: string; decidedAt?: string;
+};
+export type StrategyRun = { id: string; brandId: string; week: string; kind: RunKind; at: string; proposed: number; skipped: string[]; error?: string };
+
+const DEFAULT_TZ = "Africa/Tunis";
+const TRENDS_TTL = 6 * 3600_000;
+const DAY = 86400000;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const EDITABLE = ["date", "format", "pillar", "title", "angle"] as const;
+const shift = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * DAY).toISOString().slice(0, 10);
+const newId = (prefix: string) => prefix + Array.from({ length: 8 }, () => Math.floor(Math.random() * 36).toString(36)).join("");
+const NO_KEY = "No AI key yet — add one in Settings → AI first";
+const clean = <T extends { _id?: unknown }>(d: T | null): Omit<T, "_id"> | null => { if (!d) return null; const { _id, ...rest } = d as any; return rest; };
+
+@Injectable()
+export class StrategyService {
+  /** Tests replace these two */
+  clock: () => Date = () => new Date();
+  signals: typeof gatherSignals = gatherSignals;
+  private cache = new Map<string, { at: number; trends: Trend[] }>();
+
+  constructor(
+    @InjectModel(SocialBrand.name) private brands: Model<SocialBrandDocument>,
+    @InjectModel(SocialContent.name) private contents: Model<SocialContentDocument>,
+    @InjectModel(SocialProposal.name) private proposals: Model<SocialProposalDocument>,
+    @InjectModel(SocialStrategyRun.name) private runsModel: Model<SocialStrategyRunDocument>,
+    private ai: AiService,
+  ) {}
+
+  private today(tz = DEFAULT_TZ) {
+    try { return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(this.clock()); }
+    catch { return this.clock().toISOString().slice(0, 10); }
+  }
+
+  private async brand(brandId: string) {
+    const b = await this.brands.findOne({ _id: brandId }).lean();
+    if (!b) throw new NotFoundException("Brand not found");
+    return b as any;
+  }
+
+  private async weekKey(date: string) { return (await loadShared()).model.isoWeekKey(date) as string; }
+
+  /** Pending proposals whose day has passed become expired */
+  async expire(brandId: string, today: string) {
+    await this.proposals.updateMany({ brandId, status: "pending", date: { $lt: today } }, { $set: { status: "expired" } });
+  }
+
+  async list(brandId: string, q: { from?: string; to?: string; status?: string }): Promise<Proposal[]> {
+    await this.expire(brandId, this.today());
+    const f: Record<string, any> = { brandId };
+    if (q.status) f.status = q.status;
+    const range: Record<string, string> = {};
+    if (q.from && DATE.test(q.from)) range.$gte = q.from;
+    if (q.to && DATE.test(q.to)) range.$lte = q.to;
+    if (Object.keys(range).length) f.date = range;
+    const rows = await this.proposals.find(f).sort({ date: 1 }).lean();
+    return rows.map((r) => clean(r as any) as Proposal);
+  }
+
+  /** The signal pack for a window: the brand's contents, pending proposals and recent rejections feed the memory and the open slots */
+  private async pack(brandId: string, from: string, to: string, today: string, tz: string, opts: { exceptId?: string; extraRejected?: { title: string; reason?: string }[] } = {}): Promise<SignalPack> {
+    const brand = await this.brand(brandId);
+    const since = new Date(this.clock().getTime() - 90 * DAY).toISOString();
+    const [contents, pending, rejected] = await Promise.all([
+      this.contents.find({ brandId }).select("id title date pillar status").lean(),
+      this.proposals.find({ brandId, status: "pending" }).lean(),
+      this.proposals.find({ brandId, status: "rejected", decidedAt: { $gte: since } }).lean(),
+    ]);
+    const p = await this.signals({
+      brand, contents: contents as any[],
+      proposals: (pending as any[]).filter((x) => x.id !== opts.exceptId),
+      rejected: (rejected as any[]).map((r) => ({ title: r.title, reason: r.reason, decidedAt: r.decidedAt })),
+      from, to, today, tz,
+    });
+    if (opts.extraRejected?.length) p.rejected = [...opts.extraRejected, ...p.rejected];
+    return p;
+  }
+
+  async recordRun(brandId: string, r: { kind: RunKind; week?: string; at?: string; proposed?: number; skipped?: string[]; error?: string; id?: string }): Promise<StrategyRun> {
+    const at = r.at ?? this.clock().toISOString();
+    const doc: StrategyRun = { id: r.id ?? newId("sr"), brandId, week: r.week ?? (await this.weekKey(at.slice(0, 10))), kind: r.kind, at, proposed: r.proposed ?? 0, skipped: r.skipped ?? [] };
+    if (r.error) doc.error = r.error;
+    await this.runsModel.create(doc as any);
+    return doc;
+  }
+
+  private store(brandId: string, d: ProposalDraft, run: Proposal["run"]): Proposal {
+    return { id: newId("sp"), brandId, date: d.date, format: d.format, pillar: d.pillar, title: d.title, angle: d.angle, objective: d.objective, why: d.why, sources: d.sources, status: "pending", run };
+  }
+
+  /** Proposes posts for the window's open slots (never more than the slots plus a small buffer) and records the run */
+  async plan(brandId: string, win: { from: string; to: string }, actor: StrategyActor, kind: RunKind = "manual", tz = DEFAULT_TZ): Promise<{ proposals: Proposal[]; run: StrategyRun }> {
+    if (!DATE.test(win.from) || !DATE.test(win.to) || win.from > win.to) throw new BadRequestException("Pick a valid date range");
+    if (!(await this.ai.hasKey())) throw new BadRequestException(NO_KEY);
+    const today = this.today(tz);
+    await this.expire(brandId, today);
+    const at = this.clock().toISOString();
+    const week = await this.weekKey(today);
+    const pack = await this.pack(brandId, win.from, win.to, today, tz);
+    if (!pack.slots.length) {
+      const run = await this.recordRun(brandId, { kind, week, at, proposed: 0, skipped: [...pack.skipped, "no open slots"] });
+      return { proposals: [], run };
+    }
+    try {
+      const { system, user, maxTokens } = buildPlanPrompt(pack, 2);
+      const { text } = await this.ai.strategy("plan", system, user, maxTokens, actor);
+      const drafts = parsePlan(text, pack);
+      const ref = { id: newId("sr"), kind, at };
+      const proposals = drafts.map((d) => this.store(brandId, d, ref));
+      if (proposals.length) await this.proposals.insertMany(proposals as any[]);
+      const run = await this.recordRun(brandId, { id: ref.id, kind, week, at, proposed: proposals.length, skipped: pack.skipped, error: proposals.length ? undefined : "The AI answer had no usable ideas" });
+      return { proposals, run };
+    } catch (e: any) {
+      await this.recordRun(brandId, { kind, week, at, proposed: 0, skipped: pack.skipped, error: String(e?.message ?? e).slice(0, 300) }).catch(() => {});
+      throw e;
+    }
+  }
+
+  /** One idea for one day, from a one-slot plan */
+  private async oneFor(brandId: string, date: string, actor: StrategyActor, o: { topic?: string; exceptId?: string; avoid?: string } = {}): Promise<ProposalDraft> {
+    if (!(await this.ai.hasKey())) throw new BadRequestException(NO_KEY);
+    const tz = DEFAULT_TZ, today = this.today(tz);
+    const pack = await this.pack(brandId, date, date, today, tz, { exceptId: o.exceptId, extraRejected: o.avoid ? [{ title: o.avoid, reason: "another angle wanted" }] : [] });
+    pack.slots = [date];
+    const { system, user, maxTokens } = buildPlanPrompt(pack, 0);
+    const topic = (o.topic ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+    const { text } = await this.ai.strategy("plan", system, topic ? `${user}\n\nThe post must be about this topic: ${topic}` : user, maxTokens, actor);
+    const d = parsePlan(text, pack)[0];
+    if (!d) throw new BadGatewayException("The AI gave no usable idea, try again");
+    return d;
+  }
+
+  async suggest(brandId: string, q: { date: string; topic?: string }, actor: StrategyActor): Promise<Proposal> {
+    if (!DATE.test(q.date) || q.date < this.today()) throw new BadRequestException("Pick today or a future day");
+    const d = await this.oneFor(brandId, q.date, actor, { topic: q.topic });
+    const p = this.store(brandId, d, { id: "manual", kind: "manual", at: this.clock().toISOString() });
+    await this.proposals.create(p as any);
+    return p;
+  }
+
+  async regenerate(brandId: string, id: string, actor: StrategyActor): Promise<Proposal> {
+    const cur = clean(await this.proposals.findOne({ brandId, id }).lean() as any) as Proposal | null;
+    if (!cur) throw new NotFoundException("Proposal not found");
+    if (cur.status !== "pending") throw new ConflictException({ message: "Already decided", decidedBy: cur.decidedBy });
+    const d = await this.oneFor(brandId, cur.date, actor, { exceptId: id, avoid: cur.title });
+    const set = { format: d.format, pillar: d.pillar, title: d.title, angle: d.angle, objective: d.objective, why: d.why, sources: d.sources };
+    const next = await this.proposals.findOneAndUpdate({ brandId, id, status: "pending" }, { $set: set }, { new: true }).lean();
+    if (!next) throw new ConflictException({ message: "Already decided" });
+    return clean(next as any) as Proposal;
+  }
+
+  private cleanEdits(edits: Record<string, unknown> | undefined): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const k of EDITABLE) {
+      const v = edits?.[k];
+      if (typeof v !== "string") continue;
+      const s = v.trim();
+      if (k === "date" && !DATE.test(s)) continue;
+      if (k === "format" && s !== "single" && s !== "carousel") continue;
+      if (k === "title" && !s) continue;
+      out[k] = s.slice(0, k === "angle" ? 300 : 100);
+    }
+    return out;
+  }
+
+  private async decide(brandId: string, id: string, set: Record<string, unknown>, unset: Record<string, 1> | undefined, from: string[]) {
+    const upd: any = { $set: set };
+    if (unset) upd.$unset = unset;
+    const hit = await this.proposals.findOneAndUpdate({ brandId, id, status: { $in: from } }, upd, { new: true }).lean();
+    return hit ? (clean(hit as any) as Proposal) : null;
+  }
+
+  private async current(brandId: string, id: string): Promise<Proposal> {
+    const cur = clean(await this.proposals.findOne({ brandId, id }).lean() as any) as Proposal | null;
+    if (!cur) throw new NotFoundException("Proposal not found");
+    return cur;
+  }
+
+  /** Pending to approved with the client-created content id; the same content id again returns the same result */
+  async approve(brandId: string, id: string, body: { contentId: string; edits?: Record<string, unknown> }, actor: StrategyActor): Promise<Proposal> {
+    const contentId = String(body?.contentId ?? "").trim();
+    if (!contentId) throw new BadRequestException("contentId is required");
+    const set = { ...this.cleanEdits(body.edits), status: "approved", contentId, decidedBy: actor.name || actor.id, decidedAt: this.clock().toISOString() };
+    const hit = await this.decide(brandId, id, set, undefined, ["pending"]);
+    if (hit) return hit;
+    const cur = await this.current(brandId, id);
+    if (cur.status === "approved" && cur.contentId === contentId) return cur;
+    throw new ConflictException({ message: "Already decided", decidedBy: cur.decidedBy });
+  }
+
+  async reject(brandId: string, id: string, body: { reason?: string }, actor: StrategyActor): Promise<Proposal> {
+    const reason = String(body?.reason ?? "").trim().slice(0, 200);
+    const set: Record<string, unknown> = { status: "rejected", decidedBy: actor.name || actor.id, decidedAt: this.clock().toISOString() };
+    if (reason) set.reason = reason;
+    const hit = await this.decide(brandId, id, set, undefined, ["pending"]);
+    if (hit) return hit;
+    const cur = await this.current(brandId, id);
+    throw new ConflictException({ message: "Already decided", decidedBy: cur.decidedBy });
+  }
+
+  /** Undo of approve or reject */
+  async reopen(brandId: string, id: string, _actor: StrategyActor): Promise<Proposal> {
+    const hit = await this.decide(brandId, id, { status: "pending" }, { contentId: 1, decidedBy: 1, decidedAt: 1, reason: 1 }, ["approved", "rejected"]);
+    if (hit) return hit;
+    const cur = await this.current(brandId, id);
+    if (cur.status === "pending") return cur;
+    throw new ConflictException({ message: "Already expired", decidedBy: cur.decidedBy });
+  }
+
+  /** Trending topics for the brand: AI-ranked and cached 6 hours, or the raw headlines and events (unranked) without an AI key */
+  async trends(brandId: string, refresh: boolean, actor: StrategyActor = SYSTEM_ACTOR): Promise<{ trends: Trend[]; at: string; ranked: boolean }> {
+    const now = this.clock().getTime();
+    const hit = this.cache.get(brandId);
+    if (!refresh && hit && now - hit.at < TRENDS_TTL) return { trends: hit.trends, at: new Date(hit.at).toISOString(), ranked: true };
+    const tz = DEFAULT_TZ, today = this.today(tz);
+    const pack = await this.pack(brandId, today, shift(today, 14), today, tz);
+    const fallback = () => ({ trends: rawTrends(pack), at: new Date(now).toISOString(), ranked: false });
+    if (!(await this.ai.hasKey())) return fallback();
+    const { system, user, maxTokens } = buildTrendsPrompt(pack);
+    const { text } = await this.ai.strategy("trends", system, user, maxTokens, actor);
+    const trends = parseTrends(text, pack);
+    if (!trends.length) return fallback();
+    this.cache.set(brandId, { at: now, trends });
+    return { trends, at: new Date(now).toISOString(), ranked: true };
+  }
+
+  async runs(brandId: string, limit = 5): Promise<StrategyRun[]> {
+    const rows = await this.runsModel.find({ brandId }).sort({ at: -1 }).limit(Math.max(1, Math.min(50, limit))).lean();
+    return rows.map((r) => clean(r as any) as StrategyRun);
+  }
+
+  /** Per brand: proposals waiting and the last run, for the bell and the sidebar count. Link users see nothing. */
+  async pending(actorRole: string): Promise<{ brandId: string; name: string; pending: number; lastRun?: StrategyRun }[]> {
+    if (actorRole === "link") return [];
+    const brands = await this.brands.find().select("_id name").sort({ order: 1 }).lean();
+    const today = this.today();
+    return Promise.all((brands as any[]).map(async (b) => {
+      const id = String(b._id);
+      await this.expire(id, today);
+      const [rows, last] = await Promise.all([this.proposals.find({ brandId: id, status: "pending" }).select("id").lean(), this.runs(id, 1)]);
+      return { brandId: id, name: b.name, pending: rows.length, lastRun: last[0] };
+    }));
+  }
+}

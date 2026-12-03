@@ -13,7 +13,7 @@ async function importEsm(href: string): Promise<any> {
   }
 }
 let shared: Promise<{ model: any; occasions: any }> | null = null;
-const loadShared = () => (shared ||= Promise.all(["strategy-model.mjs", "occasions.mjs"].map((n) => importEsm(pathToFileURL(join(__dirname, "shared", n)).href)))
+export const loadShared = () => (shared ||= Promise.all(["strategy-model.mjs", "occasions.mjs"].map((n) => importEsm(pathToFileURL(join(__dirname, "shared", n)).href)))
   .then(([model, occasions]) => ({ model, occasions })));
 
 export type SignalDeps = { news: typeof news; dayEvents: typeof dayEvents };
