@@ -21,6 +21,8 @@ export class SocialProposal {
   /** The run that proposed it: { id, kind: weekly | manual, at } */
   @Prop({ type: MongooseSchema.Types.Mixed, required: true }) run!: { id: string; kind: "weekly" | "manual"; at: string };
   @Prop() contentId?: string;
+  /** The approving click's nonce: the same nonce again is a retry of that click. Never sent to clients. */
+  @Prop() approveNonce?: string;
   @Prop() decidedBy?: string;
   /** ISO timestamp */
   @Prop() decidedAt?: string;

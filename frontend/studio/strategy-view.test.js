@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groupByWeek, whyChips, reconcile, planRange, pillarIndex, withPillarIds, runLine, weekTitle, dayLabel, runDraftBatch } from './strategy-view.js';
+import { groupByWeek, whyChips, reconcile, planRange, pillarIndex, withPillarIds, runLine, weekTitle, dayLabel, runDraftBatch, approveNonce, decideApproval, undoApprovals } from './strategy-view.js';
 
 const P = (id, date, status = 'pending', extra = {}) => ({ id, date, status, title: id, format: 'single', pillar: '', sources: [], run: { id: 'r1', kind: 'manual', at: '2026-12-03T08:00:00Z' }, ...extra });
 
@@ -57,13 +57,120 @@ describe('whyChips', () => {
 });
 
 describe('reconcile', () => {
-  it('shows a pending proposal as approved while its content exists', () => {
-    const [p] = reconcile([P('a', '2026-12-15')], [{ id: 'p_a', strategy: { proposalId: 'a' } }]);
+  it('links an approved proposal to the content made from it when the server sent no content id', () => {
+    const [p] = reconcile([P('a', '2026-12-15', 'approved')], [{ id: 'p_a', strategy: { proposalId: 'a' } }]);
     expect(p).toMatchObject({ status: 'approved', contentId: 'p_a' });
   });
+  it('keeps a pending proposal pending even when a local p_<id> content exists (the server never approved it)', () => {
+    const [p] = reconcile([P('a', '2026-12-15')], [{ id: 'p_a', strategy: { proposalId: 'a' } }]);
+    expect(p).toMatchObject({ status: 'pending' });
+    expect(p.contentId).toBeUndefined();
+  });
   it('leaves other proposals alone', () => {
-    const list = [P('b', '2026-12-15'), P('c', '2026-12-16', 'rejected')];
-    expect(reconcile(list, [{ id: 'p_a', strategy: { proposalId: 'a' } }])).toEqual(list);
+    const list = [P('b', '2026-12-15'), P('c', '2026-12-16', 'rejected'), P('d', '2026-12-17', 'approved', { contentId: 'p_d' })];
+    expect(reconcile(list, [{ id: 'p_a', strategy: { proposalId: 'a' } }, { id: 'x', strategy: { proposalId: 'd' } }])).toEqual(list);
+  });
+});
+
+describe('approveNonce', () => {
+  it('is 12 base36 characters and new each time', () => {
+    const a = approveNonce(), b = approveNonce();
+    expect(a).toMatch(/^[a-z0-9]{12}$/);
+    expect(a).not.toBe(b);
+  });
+});
+
+describe('decideApproval (server first)', () => {
+  const ok = { id: 'a', status: 'approved', contentId: 'p_a' };
+  const err = (status, message = 'x') => Object.assign(new Error(message), { status });
+  const deps = (sendImpl, o = {}) => {
+    const calls = { send: 0, save: [], reopen: 0 };
+    return {
+      calls,
+      d: {
+        send: async () => { calls.send++; return sendImpl(calls.send); },
+        save: (p) => { calls.save.push(p); if (o.saveThrows) throw new Error('storage full'); },
+        reopen: async () => { calls.reopen++; if (o.reopenThrows) throw err(500); return { id: 'a', status: 'pending' }; },
+      },
+    };
+  };
+
+  it('200: saves the content with what the server sent back, once', async () => {
+    const { d, calls } = deps(() => ok);
+    const r = await decideApproval(d);
+    expect(r).toEqual({ state: 'ok', proposal: ok });
+    expect(calls.save).toEqual([ok]);
+    expect(calls.reopen).toBe(0);
+  });
+
+  it('409: no save, no reopen', async () => {
+    const { d, calls } = deps(() => { throw err(409, 'Already decided'); });
+    expect(await decideApproval(d)).toEqual({ state: 'conflict' });
+    expect(calls.save).toEqual([]);
+    expect(calls.send).toBe(1);
+    expect(calls.reopen).toBe(0);
+  });
+
+  it('a save failure after the 200 reopens the idea and reports a failure', async () => {
+    const { d, calls } = deps(() => ok, { saveThrows: true });
+    const r = await decideApproval(d);
+    expect(calls.reopen).toBe(1);
+    expect(r).toMatchObject({ state: 'fail', reopened: true, proposal: { id: 'a', status: 'pending' } });
+    expect(r.msg).toMatch(/calendar/);
+  });
+
+  it('a save failure whose reopen also fails says the idea stays approved', async () => {
+    const { d } = deps(() => ok, { saveThrows: true, reopenThrows: true });
+    const r = await decideApproval(d);
+    expect(r).toMatchObject({ state: 'fail', reopened: false });
+  });
+
+  it('a network failure or a 5xx is retried once (the same send), then saves', async () => {
+    for (const first of [err(0), err(502)]) {
+      const { d, calls } = deps((n) => { if (n === 1) throw first; return ok; });
+      expect((await decideApproval(d)).state).toBe('ok');
+      expect(calls.send).toBe(2);
+      expect(calls.save).toHaveLength(1);
+    }
+  });
+
+  it('two network failures: an error and nothing saved', async () => {
+    const { d, calls } = deps(() => { throw err(0, 'The server didn’t answer'); });
+    const r = await decideApproval(d);
+    expect(r).toMatchObject({ state: 'fail' });
+    expect(calls.send).toBe(2);
+    expect(calls.save).toEqual([]);
+    expect(calls.reopen).toBe(0);
+  });
+
+  it('a network failure then a 409 is a conflict, nothing saved', async () => {
+    const { d, calls } = deps((n) => { throw n === 1 ? err(0) : err(409); });
+    expect(await decideApproval(d)).toEqual({ state: 'conflict' });
+    expect(calls.save).toEqual([]);
+  });
+
+  it('a 4xx other than 409 is not retried', async () => {
+    const { d, calls } = deps(() => { throw err(400, 'nonce must be a string'); });
+    expect(await decideApproval(d)).toMatchObject({ state: 'fail', msg: 'nonce must be a string' });
+    expect(calls.send).toBe(1);
+  });
+});
+
+describe('undoApprovals', () => {
+  it('reopens first and deletes only the contents whose reopen worked', async () => {
+    const order = [];
+    const r = await undoApprovals([{ id: 'a', contentId: 'p_a' }, { id: 'b', contentId: 'p_b' }, { id: 'c', contentId: 'p_c' }], {
+      reopen: async (id) => { order.push('reopen ' + id); if (id === 'b') throw new Error('409'); return { id, status: 'pending' }; },
+      remove: (ids) => order.push('remove ' + ids.join(',')),
+    });
+    expect(r).toEqual({ undone: ['a', 'c'], failed: ['b'] });
+    expect(order).toEqual(['reopen a', 'reopen b', 'reopen c', 'remove p_a,p_c']);
+  });
+  it('deletes nothing when every reopen fails', async () => {
+    let removed = null;
+    const r = await undoApprovals([{ id: 'a', contentId: 'p_a' }], { reopen: async () => { throw new Error('x'); }, remove: (ids) => { removed = ids; } });
+    expect(r).toEqual({ undone: [], failed: ['a'] });
+    expect(removed).toBe(null);
   });
 });
 

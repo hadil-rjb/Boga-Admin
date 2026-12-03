@@ -1,7 +1,8 @@
 /* ============================================================
    Studio Strategy View helpers: the pure part of the Strategy inbox (#/content/strategy), with no DOM. groupByWeek()
-   lays proposals out by week, whyChips() cleans a proposal's sources for its "Why" line, reconcile() lets a content
-   created from a proposal win over a pending proposal (approve step 3), planRange() turns Plan ▾ choices into a date
+   lays proposals out by week, whyChips() cleans a proposal's sources for its "Why" line, reconcile() links an approved
+   proposal to the content made from it, decideApproval() and undoApprovals() are one approval (server first) and its
+   undo (reopen first), planRange() turns Plan ▾ choices into a date
    window, and the label helpers write the dates and the last-run line. Dates are YYYY-MM-DD. Unit-tested
    (strategy-view.test.js).
    ============================================================ */
@@ -73,11 +74,53 @@ export function whyChips(p) {
   return out;
 }
 
-/** While a content made from a proposal exists, that proposal shows as approved, even if the server still has it pending */
+/** An approved proposal the server sent without a content id links to the content made from it. A pending proposal
+ *  stays pending even when a content made from it exists: only the server's approve counts */
 export function reconcile(proposals, contents) {
   const made = new Map();
   for (const c of Array.isArray(contents) ? contents : []) { const id = c && c.strategy && c.strategy.proposalId; if (id) made.set(id, c.id); }
-  return (Array.isArray(proposals) ? proposals : []).map((p) => (p && (p.status || 'pending') === 'pending' && made.has(p.id) ? { ...p, status: 'approved', contentId: made.get(p.id) } : p));
+  return (Array.isArray(proposals) ? proposals : []).map((p) => (p && p.status === 'approved' && !p.contentId && made.has(p.id) ? { ...p, contentId: made.get(p.id) } : p));
+}
+
+/** A new nonce for one Approve click (12 base36 characters): the server takes the same nonce again as a retry */
+export function approveNonce(rand = Math.random) {
+  return Array.from({ length: 12 }, () => Math.floor(rand() * 36).toString(36)).join('');
+}
+
+const retryableError = (e) => !e || !e.status || e.status >= 500;
+/**
+ * One approval, server first. send() posts approve (same body and nonce each time); a network failure or a 5xx is
+ * retried once. Only after the server said yes is the content saved: save(proposal it sent back). If that save throws,
+ * reopen() puts the idea back to pending. Resolves { state: 'ok', proposal } | { state: 'conflict' } (409: someone
+ * else decided, nothing saved) | { state: 'fail', msg, reopened?, proposal? }.
+ */
+export async function decideApproval({ send, save, reopen, retryable = retryableError }) {
+  let proposal;
+  try { proposal = await send().catch((e) => { if (retryable(e)) return send(); throw e; }); } catch (e) {
+    if (e && e.status === 409) return { state: 'conflict' };
+    return { state: 'fail', msg: (e && e.message) || 'Couldn’t approve it' };
+  }
+  try { await save(proposal); } catch (e) {
+    let back = null;
+    try { back = await reopen(); } catch (err) { /* the idea stays approved, with no content */ }
+    return back
+      ? { state: 'fail', reopened: true, proposal: back, msg: 'Couldn’t add it to the calendar, so the idea is back in the inbox' }
+      : { state: 'fail', reopened: false, proposal, msg: 'Couldn’t add it to the calendar, and the idea stays approved: reopen it from the inbox' };
+  }
+  return { state: 'ok', proposal };
+}
+
+/**
+ * Undo of approvals ({ id, contentId } each): every idea is reopened first, then only the contents whose reopen worked
+ * are deleted (remove(ids), once). Resolves the ids { undone, failed }.
+ */
+export async function undoApprovals(items, { reopen, remove }) {
+  const list = Array.isArray(items) ? items : [];
+  const ok = await Promise.all(list.map(async (it) => { try { await reopen(it.id); return true; } catch (e) { return false; } }));
+  const undone = list.filter((_, i) => ok[i]), failed = list.filter((_, i) => !ok[i]);
+  const ids = undone.map((it) => it.contentId).filter(Boolean);
+  if (ids.length) remove(ids);
+  return { undone: undone.map((it) => it.id), failed: failed.map((it) => it.id) };
 }
 
 /** The date window of a Plan ▾ choice: next week (Monday to Sunday), the rest of this month, or all of next month */

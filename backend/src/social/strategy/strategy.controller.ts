@@ -6,6 +6,8 @@ import { StrategyActor, StrategyService } from "./strategy.service";
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_WINDOW_DAYS = 62;
 const DAY = 86400000;
+/** The per-click approve nonce, as the service checks it (kept here too so the controller loads without the schemas) */
+const validNonce = (v: unknown): v is string => typeof v === "string" && v.length >= 6 && v.length <= 64;
 const actor = (r: any): StrategyActor => ({ id: r.user.sub as string, role: r.user.role as string, name: r.user.name as string });
 
 function date(v: unknown, field: string): string {
@@ -44,11 +46,12 @@ export class StrategyController {
   }
 
   @Roles("admin", "editor") @Post(":brandId/proposals/:id/approve") @HttpCode(200)
-  approve(@Req() r: any, @Param("brandId") brandId: string, @Param("id") id: string, @Body() b: { contentId?: string; edits?: Record<string, unknown> }) {
+  approve(@Req() r: any, @Param("brandId") brandId: string, @Param("id") id: string, @Body() b: { contentId?: string; nonce?: string; edits?: Record<string, unknown> }) {
     const contentId = text(b?.contentId, "contentId", 100);
     if (!contentId) throw new BadRequestException("contentId is required");
+    if (!validNonce(b.nonce)) throw new BadRequestException("nonce must be a string of 6 to 64 characters");
     if (b.edits !== undefined && (typeof b.edits !== "object" || b.edits === null || Array.isArray(b.edits))) throw new BadRequestException("edits must be an object");
-    return this.svc.approve(brandId, id, { contentId, edits: b.edits }, actor(r));
+    return this.svc.approve(brandId, id, { contentId, nonce: b.nonce, edits: b.edits }, actor(r));
   }
 
   @Roles("admin", "editor") @Post(":brandId/proposals/:id/reject") @HttpCode(200)

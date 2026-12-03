@@ -10,7 +10,7 @@
    every change through STV.changed.
    ============================================================ */
 import { PILLAR_COLORS, COUNTRY_CODES, MAX_PILLARS, REJECT_REASONS, normalizeStrategy, cleanPillarSuggestions, addPillars, isSetUp, weekStart, weekProgress, pillarDeficits, openSlots, proposalToContent } from './strategy-model.js';
-import { groupByWeek, whyChips, reconcile, planRange, pillarIndex, withPillarIds, runLine, weekTitle, dayLabel, runDraftBatch } from './strategy-view.js';
+import { groupByWeek, whyChips, reconcile, planRange, pillarIndex, withPillarIds, runLine, weekTitle, dayLabel, runDraftBatch, approveNonce, decideApproval, undoApprovals } from './strategy-view.js';
 import { aiRequest, aiError } from './content-ai.js';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -160,8 +160,9 @@ export function installStrategy(ctx) {
    Edit / Reject / ⋯ (Another angle, Move to another day) and Approve all per week; approved ones become a link to their
    content; expired ones fold into "Expired (n)". Right column (below on phones): Trending now. Data loads from the
    strategy API after the first paint (a skeleton until then) and is cached per brand; every action reloads it.
-   Approve follows the spec's steps: the content (id p_<proposal id>) is saved first, then approve is sent; a 409 means
-   someone else decided, a network failure is retried once and then the content stays (it shows the card as approved).
+   Approve is server first: approve is sent with a nonce new per click (a network failure or 5xx is retried once with
+   the same nonce), and only after the server's yes is the content (id p_<proposal id>) saved; a 409 means someone else
+   decided and nothing is saved. Undo reopens first and deletes only the contents whose reopen worked.
    S.stPending (the active brand's waiting proposals, shown in the sidebar) is refreshed on routes to #/content* and
    after every action. Viewers (and read-only workspaces) see everything without the action buttons.
    ============================================================ */
@@ -427,62 +428,57 @@ export function installStrategyView(ctx) {
     if (n) { saveAll(); if (location.hash.startsWith('#/content') && !onView()) ctx.route(); }
   };
   /**
-   * Approve, step by step: 1. save the content (id p_<proposal id>) unless it is already there, 2. send approve with its
-   * id (retried once on a network failure). Returns { state: ok | kept | conflict | fail, created, msg }, created being
-   * the content id this call made (null when it already existed), so an undo deletes only what it added.
+   * One approval, server first (decideApproval): approve with a nonce new to this click, then, only after the server's
+   * yes, the content (id p_<proposal id>, built from the proposal the server sent back) through the normal save. A
+   * failed save reopens the idea. Returns decideApproval's { state: ok | conflict | fail, msg } plus `created`, the
+   * content id saved (only when ok).
    */
   async function approveOne(bid, p, edits) {
-    const merged = { ...p, ...(edits || {}) }, st = strategy();
-    const c = proposalToContent(merged, { by: user.name, brand: brand() });
-    const i = pillarIndex(st, merged.pillar); if (i >= 0) c.pillar = st.pillars[i].id; // the calendar's pillar filter and deficits use ids
     if (bid !== S.active) return { state: 'fail', created: null, msg: 'You switched brands, so it stopped' }; // saveContent writes to the active brand
-    const existed = contentsOf(bid).some((x) => x.id === c.id);
-    if (!existed) { try { saveContent(c); } catch (e) { return { state: 'fail', created: null, msg: 'Couldn’t add it to the calendar' }; } }
-    const created = existed ? null : c.id;
-    const body = { contentId: c.id, ...(edits && Object.keys(edits).length ? { edits } : {}) };
-    const send = () => api(`${base(bid)}/proposals/${encodeURIComponent(p.id)}/approve`, { method: 'POST', body });
-    try {
-      replace(bid, await send().catch((e) => { if (retryable(e)) return send(); throw e; }));
-      return { state: 'ok', created };
-    } catch (e) {
-      if (e && e.status === 409) return { state: 'conflict', created };
-      if (retryable(e)) return { state: 'kept', created }; // the content stays and shows the card as approved
-      removeContents(bid, [created]);
-      return { state: 'fail', created: null, msg: (e && e.message) || 'Couldn’t approve it' };
-    }
+    const url = `${base(bid)}/proposals/${encodeURIComponent(p.id)}`;
+    const body = { contentId: 'p_' + p.id, nonce: approveNonce(), ...(edits && Object.keys(edits).length ? { edits } : {}) };
+    const r = await decideApproval({
+      send: () => api(`${url}/approve`, { method: 'POST', body }),
+      save: (sent) => {
+        if (bid !== S.active) throw new Error('brand switched');
+        const src = sent && sent.id === p.id ? sent : { ...p, ...(edits || {}) }, st = strategy();
+        const c = proposalToContent(src, { by: user.name, brand: brand() });
+        const i = pillarIndex(st, src.pillar); if (i >= 0) c.pillar = st.pillars[i].id; // the calendar's pillar filter and deficits use ids
+        saveContent(c);
+      },
+      reopen: () => api(`${url}/reopen`, { method: 'POST' }),
+      retryable,
+    });
+    if (r.proposal) replace(bid, r.proposal);
+    return { ...r, created: r.state === 'ok' ? 'p_' + p.id : null };
   }
-  /** Someone else decided: reload, say who, and drop the content this tab just made unless the idea ended up approved (same id) */
-  async function conflict(bid, list) {
+  /** Someone else decided: reload the brand's proposals and say who */
+  async function conflict(bid, ids) {
     const e = entry(bid);
     try { const props = await api(`${base(bid)}/proposals?from=${shift(weekStart(todayKey()), -7)}`); if (Array.isArray(props)) { e.props = props; e.gen++; notify(bid); } } catch (err) { /* keep what we have */ }
-    const drop = [], names = new Set();
-    list.forEach(({ id, created }) => {
-      const now = (e.props || []).find((x) => x.id === id);
-      if (now && now.decidedBy) names.add(now.decidedBy);
-      if (created && !(now && now.status === 'approved' && now.contentId === created)) drop.push(created);
-    });
-    removeContents(bid, drop);
+    const names = new Set();
+    ids.forEach((id) => { const now = (e.props || []).find((x) => x.id === id); if (now && now.decidedBy) names.add(now.decidedBy); });
     toast(`Already decided by ${names.size ? [...names].join(', ') : 'someone else'}`);
   }
-  async function reopen(bid, ids) {
-    await Promise.all(ids.map((id) => api(`${base(bid)}/proposals/${encodeURIComponent(id)}/reopen`, { method: 'POST' }).then((p) => replace(bid, p)).catch(() => {})));
-  }
-  /** Undo of an approval: delete the contents it created, then reopen the proposals */
+  /** Reopens one proposal; resolves it, rejects when the server refused or didn't answer */
+  const reopenOne = async (bid, id) => { const p = await api(`${base(bid)}/proposals/${encodeURIComponent(id)}/reopen`, { method: 'POST' }); replace(bid, p); return p; };
+  /** Undo of approvals: reopen each first, then delete only the contents whose reopen worked */
   async function undoApprove(bid, done) {
-    removeContents(bid, done.map((d) => d.created));
-    await reopen(bid, done.map((d) => d.id));
-    toast(done.length > 1 ? 'Ideas back in the inbox' : 'Idea back in the inbox'); afterAction(bid);
+    const { undone, failed } = await undoApprovals(done.map((d) => ({ id: d.id, contentId: d.created })), { reopen: (id) => reopenOne(bid, id), remove: (ids) => removeContents(bid, ids) });
+    if (failed.length) toast(undone.length ? `${undone.length} back in the inbox, ${failed.length} couldn’t be undone` : (failed.length > 1 ? 'Couldn’t undo these approvals' : 'Couldn’t undo the approval'));
+    else toast(undone.length > 1 ? 'Ideas back in the inbox' : 'Idea back in the inbox');
+    afterAction(bid);
   }
   async function approveWith(p, edits) {
     const bid = brand().id;
     setBusy([p.id], true);
     const r = await approveOne(bid, p, edits);
     V.busy.delete(p.id);
-    if (r.state === 'ok' || r.state === 'kept') {
+    if (r.state === 'ok') {
       if (V.edit === p.id) V.edit = null;
       const t = (edits && edits.title) || p.title;
-      STV.undoToast(r.state === 'ok' ? `“${t}” added to the calendar` : `“${t}” added to the calendar. The server didn’t answer; it will show as approved.`, () => undoApprove(bid, [{ id: p.id, created: r.created }]));
-    } else if (r.state === 'conflict') await conflict(bid, [{ id: p.id, created: r.created }]);
+      STV.undoToast(`“${t}” added to the calendar`, () => undoApprove(bid, [{ id: p.id, created: r.created }]));
+    } else if (r.state === 'conflict') await conflict(bid, [p.id]);
     else toast(r.msg);
     paint(); afterAction(bid);
   }
@@ -495,11 +491,11 @@ export function installStrategyView(ctx) {
     const todo = g.items.filter((p) => p.status === 'pending' && !V.busy.has(p.id)); if (!todo.length) return;
     setBusy(todo.map((p) => p.id), true);
     const done = [], clash = [], failed = [];
-    for (const p of todo) { // one after another: each content is saved before its approve is sent
+    for (const p of todo) { // one after another, each the same server-first approval as a single Approve
       const r = await approveOne(bid, p, null);
       V.busy.delete(p.id); paint();
-      if (r.state === 'ok' || r.state === 'kept') done.push({ id: p.id, created: r.created });
-      else if (r.state === 'conflict') clash.push({ id: p.id, created: r.created });
+      if (r.state === 'ok') done.push({ id: p.id, created: r.created });
+      else if (r.state === 'conflict') clash.push(p.id);
       else failed.push(r.msg);
     }
     if (clash.length) await conflict(bid, clash);
@@ -555,10 +551,13 @@ export function installStrategyView(ctx) {
     try {
       replace(bid, await api(`${base(bid)}/proposals/${encodeURIComponent(p.id)}/reject`, { method: 'POST', body: reason ? { reason } : {} }));
       V.busy.delete(p.id);
-      STV.undoToast(`“${p.title}” rejected`, async () => { await reopen(bid, [p.id]); toast('Idea back in the inbox'); afterAction(bid); });
+      STV.undoToast(`“${p.title}” rejected`, async () => {
+        try { await reopenOne(bid, p.id); toast('Idea back in the inbox'); } catch (err) { toast((err && err.status === 409 && 'Couldn’t undo: the idea has expired') || 'Couldn’t undo the rejection'); }
+        afterAction(bid);
+      });
     } catch (e) {
       V.busy.delete(p.id);
-      if (e && e.status === 409) await conflict(bid, [{ id: p.id, created: null }]); else toast((e && e.message) || 'Couldn’t reject it');
+      if (e && e.status === 409) await conflict(bid, [p.id]); else toast((e && e.message) || 'Couldn’t reject it');
     }
     paint(); afterAction(bid);
   }
@@ -603,7 +602,7 @@ export function installStrategyView(ctx) {
     const bid = brand().id;
     setBusy([p.id], true);
     try { replace(bid, await api(`${base(bid)}/proposals/${encodeURIComponent(p.id)}/regenerate`, { method: 'POST' })); V.flash = p.id; toast('Here is another angle'); }
-    catch (e) { if (e && e.status === 409) await conflict(bid, [{ id: p.id, created: null }]); else toast(aiError(e)); }
+    catch (e) { if (e && e.status === 409) await conflict(bid, [p.id]); else toast(aiError(e)); }
     V.busy.delete(p.id); paint(); afterAction(bid);
   };
   /* A pending idea can only change at approval, so moving it opens the edit form on its day */

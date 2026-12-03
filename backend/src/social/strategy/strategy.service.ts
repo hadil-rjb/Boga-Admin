@@ -28,7 +28,10 @@ const EDITABLE = ["date", "format", "pillar", "title", "angle"] as const;
 const shift = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * DAY).toISOString().slice(0, 10);
 const newId = (prefix: string) => prefix + Array.from({ length: 8 }, () => Math.floor(Math.random() * 36).toString(36)).join("");
 const NO_KEY = "No AI key yet — add one in Settings → AI first";
-const clean = <T extends { _id?: unknown }>(d: T | null): Omit<T, "_id"> | null => { if (!d) return null; const { _id, ...rest } = d as any; return rest; };
+/** A stored document as the API sends it: no Mongo id and no approve nonce (only the tab that sent it may retry with it) */
+const clean = <T extends { _id?: unknown }>(d: T | null): Omit<T, "_id"> | null => { if (!d) return null; const { _id, approveNonce, ...rest } = d as any; return rest; };
+/** The per-click approve nonce: any string of 6 to 64 characters */
+const validNonce = (v: unknown): v is string => typeof v === "string" && v.length >= 6 && v.length <= 64;
 
 @Injectable()
 export class StrategyService {
@@ -128,18 +131,26 @@ export class StrategyService {
       else await this.runsModel.create(run as any);
       return run;
     };
+    // Once proposals are stored they are the answer: a failure to record the run afterwards is recorded, not thrown
+    let inserted: Proposal[] | null = null, skipped: string[] = [];
     try {
       const pack = await this.pack(brandId, win.from, win.to, today, tz);
+      skipped = pack.skipped;
       if (!pack.slots.length) return { proposals: [], run: await finish({ proposed: 0, skipped: [...pack.skipped, "no open slots"] }) };
       const { system, user, maxTokens } = buildPlanPrompt(pack, 2);
       const { text } = await this.ai.strategy("plan", system, user, maxTokens, actor);
       const drafts = parsePlan(text, pack);
       const ref = { id: runId, kind, at };
       const proposals = drafts.map((d) => this.store(brandId, d, ref));
-      if (proposals.length) await this.proposals.insertMany(proposals as any[]);
+      if (proposals.length) { await this.proposals.insertMany(proposals as any[]); inserted = proposals; }
       return { proposals, run: await finish({ proposed: proposals.length, skipped: pack.skipped, error: proposals.length ? undefined : "The AI answer had no usable ideas" }) };
     } catch (e: any) {
-      await finish({ proposed: 0, skipped: [], error: String(e?.message ?? e).slice(0, 300) }).catch(() => {});
+      const error = String(e?.message ?? e).slice(0, 300);
+      if (inserted) {
+        await finish({ proposed: inserted.length, skipped, error }).catch(() => {});
+        return { proposals: inserted, run };
+      }
+      await finish({ proposed: 0, skipped: [], error }).catch(() => {});
       throw e;
     }
   }
@@ -204,16 +215,23 @@ export class StrategyService {
     return cur;
   }
 
-  /** Pending to approved with the client-created content id; the same content id again returns the same result */
-  async approve(brandId: string, id: string, body: { contentId: string; edits?: Record<string, unknown> }, actor: StrategyActor): Promise<Proposal> {
+  /**
+   * Pending to approved, server first: the client saves the content only after this answers. `nonce` is new per click,
+   * so the same nonce again is a retry of that click (same answer) while any other approve of a decided proposal
+   * (another tab, even with the same content id) is a 409.
+   */
+  async approve(brandId: string, id: string, body: { contentId: string; nonce: string; edits?: Record<string, unknown> }, actor: StrategyActor): Promise<Proposal> {
     const contentId = String(body?.contentId ?? "").trim();
     if (!contentId) throw new BadRequestException("contentId is required");
-    const set = { ...this.cleanEdits(body.edits, this.today()), status: "approved", contentId, decidedBy: actor.name || actor.id, decidedAt: this.clock().toISOString() };
+    if (!validNonce(body?.nonce)) throw new BadRequestException("nonce must be a string of 6 to 64 characters");
+    const nonce = body.nonce;
+    const set = { ...this.cleanEdits(body.edits, this.today()), status: "approved", contentId, approveNonce: nonce, decidedBy: actor.name || actor.id, decidedAt: this.clock().toISOString() };
     const hit = await this.decide(brandId, id, set, undefined, ["pending"]);
     if (hit) return hit;
-    const cur = await this.current(brandId, id);
-    if (cur.status === "approved" && cur.contentId === contentId) return cur;
-    throw new ConflictException({ message: "Already decided", decidedBy: cur.decidedBy });
+    const raw = (await this.proposals.findOne({ brandId, id }).lean()) as any;
+    if (!raw) throw new NotFoundException("Proposal not found");
+    if (raw.status === "approved" && raw.approveNonce === nonce) return clean(raw) as Proposal;
+    throw new ConflictException({ message: "Already decided", decidedBy: raw.decidedBy });
   }
 
   async reject(brandId: string, id: string, body: { reason?: string }, actor: StrategyActor): Promise<Proposal> {
@@ -228,7 +246,7 @@ export class StrategyService {
 
   /** Undo of approve or reject */
   async reopen(brandId: string, id: string, _actor: StrategyActor): Promise<Proposal> {
-    const hit = await this.decide(brandId, id, { status: "pending" }, { contentId: 1, decidedBy: 1, decidedAt: 1, reason: 1 }, ["approved", "rejected"]);
+    const hit = await this.decide(brandId, id, { status: "pending" }, { contentId: 1, approveNonce: 1, decidedBy: 1, decidedAt: 1, reason: 1 }, ["approved", "rejected"]);
     if (hit) return hit;
     const cur = await this.current(brandId, id);
     if (cur.status === "pending") return cur;

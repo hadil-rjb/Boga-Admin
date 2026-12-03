@@ -60,20 +60,45 @@ function setup(o: { key?: boolean; text?: string; proposals?: any[] } = {}) {
 const pend = (over: any = {}) => ({ brandId: "b1", id: "sp1", date: "2026-12-10", format: "single", pillar: "Education", title: "T", angle: "", objective: "", why: "", sources: [], status: "pending", run: { id: "r", kind: "manual", at: "x" }, ...over });
 
 describe("approve / reject / reopen", () => {
-  it("approving twice with the same contentId yields one approved doc and the same answer", async () => {
+  const ap = (over: any = {}) => ({ contentId: "p_sp1", nonce: "n1abcdef", ...over });
+
+  it("approving twice with the same nonce yields one approved doc and the same answer (a retry)", async () => {
     const { svc, proposals } = setup({ proposals: [pend()] });
-    const a = await svc.approve("b1", "sp1", { contentId: "p_sp1" }, actor);
-    const b = await svc.approve("b1", "sp1", { contentId: "p_sp1" }, actor);
+    const a = await svc.approve("b1", "sp1", ap(), actor);
+    const b = await svc.approve("b1", "sp1", ap(), actor);
     expect(a.status).toBe("approved");
     expect(a.contentId).toBe("p_sp1");
     expect(a.decidedBy).toBe("Sam");
     expect(b).toEqual(a);
     expect(proposals.docs.filter((d) => d.status === "approved")).toHaveLength(1);
+    expect(proposals.docs[0].approveNonce).toBe("n1abcdef");
+  });
+
+  it("never sends the nonce back, so another tab can't replay it", async () => {
+    const { svc } = setup({ proposals: [pend()] });
+    const a = await svc.approve("b1", "sp1", ap(), actor);
+    expect(a).not.toHaveProperty("approveNonce");
+    expect((await svc.list("b1", {}))[0]).not.toHaveProperty("approveNonce");
+  });
+
+  it("a second approve with another nonce (another tab, same content id) conflicts and carries decidedBy", async () => {
+    const { svc, proposals } = setup({ proposals: [pend()] });
+    await svc.approve("b1", "sp1", ap(), actor);
+    await expect(svc.approve("b1", "sp1", ap({ nonce: "n2zzzzzz" }), { id: "u2", role: "editor", name: "Lea" })).rejects.toMatchObject({ response: { message: "Already decided", decidedBy: "Sam" } });
+    await expect(svc.approve("b1", "sp1", ap({ nonce: "n2zzzzzz" }), actor)).rejects.toBeInstanceOf(ConflictException);
+    expect(proposals.docs[0]).toMatchObject({ status: "approved", approveNonce: "n1abcdef", decidedBy: "Sam" });
+  });
+
+  it("refuses an approve without a valid nonce", async () => {
+    const { svc } = setup({ proposals: [pend()] });
+    await expect(svc.approve("b1", "sp1", ap({ nonce: undefined }), actor)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.approve("b1", "sp1", ap({ nonce: "short" }), actor)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.approve("b1", "sp1", ap({ nonce: "x".repeat(65) }), actor)).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it("applies only the allowed edits when approving", async () => {
     const { svc } = setup({ proposals: [pend()] });
-    const a = await svc.approve("b1", "sp1", { contentId: "p_sp1", edits: { title: "New", format: "carousel", status: "rejected", brandId: "zz" } as any }, actor);
+    const a = await svc.approve("b1", "sp1", ap({ edits: { title: "New", format: "carousel", status: "rejected", brandId: "zz", approveNonce: "zzzzzzzz" } as any }), actor);
     expect(a.title).toBe("New");
     expect(a.format).toBe("carousel");
     expect(a.status).toBe("approved");
@@ -82,31 +107,34 @@ describe("approve / reject / reopen", () => {
 
   it("rejects an edited date before today", async () => {
     const { svc } = setup({ proposals: [pend()] });
-    await expect(svc.approve("b1", "sp1", { contentId: "p_sp1", edits: { date: "2026-12-02" } }, actor)).rejects.toBeInstanceOf(BadRequestException);
-    const ok = await svc.approve("b1", "sp1", { contentId: "p_sp1", edits: { date: "2026-12-03" } }, actor);
+    await expect(svc.approve("b1", "sp1", ap({ edits: { date: "2026-12-02" } }), actor)).rejects.toBeInstanceOf(BadRequestException);
+    const ok = await svc.approve("b1", "sp1", ap({ edits: { date: "2026-12-03" } }), actor);
     expect(ok.date).toBe("2026-12-03");
   });
 
   it("approve after reject conflicts and carries decidedBy", async () => {
     const { svc } = setup({ proposals: [pend()] });
     await svc.reject("b1", "sp1", { reason: "Off-brand" }, { id: "u2", role: "admin", name: "Lea" });
-    await expect(svc.approve("b1", "sp1", { contentId: "p_sp1" }, actor)).rejects.toMatchObject({ response: { message: "Already decided", decidedBy: "Lea" } });
-    await expect(svc.approve("b1", "sp1", { contentId: "p_sp1" }, actor)).rejects.toBeInstanceOf(ConflictException);
+    await expect(svc.approve("b1", "sp1", ap(), actor)).rejects.toMatchObject({ response: { message: "Already decided", decidedBy: "Lea" } });
+    await expect(svc.approve("b1", "sp1", ap(), actor)).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it("approving with another contentId after an approve conflicts", async () => {
-    const { svc } = setup({ proposals: [pend()] });
-    await svc.approve("b1", "sp1", { contentId: "p_sp1" }, actor);
-    await expect(svc.approve("b1", "sp1", { contentId: "other" }, actor)).rejects.toBeInstanceOf(ConflictException);
+  it("approving an expired proposal conflicts", async () => {
+    const { svc } = setup({ proposals: [pend({ status: "expired" })] });
+    await expect(svc.approve("b1", "sp1", ap(), actor)).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it("reopen puts it back to pending and clears contentId and the decision", async () => {
-    const { svc } = setup({ proposals: [pend()] });
-    await svc.approve("b1", "sp1", { contentId: "p_sp1" }, actor);
+  it("reopen puts it back to pending and clears contentId, the nonce and the decision", async () => {
+    const { svc, proposals } = setup({ proposals: [pend()] });
+    await svc.approve("b1", "sp1", ap(), actor);
     const r = await svc.reopen("b1", "sp1", actor);
     expect(r.status).toBe("pending");
     expect(r.contentId).toBeUndefined();
     expect(r.decidedBy).toBeUndefined();
+    expect(proposals.docs[0].approveNonce).toBeUndefined();
+    // the old nonce no longer counts as a retry once someone else approved after the reopen
+    await svc.approve("b1", "sp1", ap({ nonce: "n3yyyyyy" }), actor);
+    await expect(svc.approve("b1", "sp1", ap(), actor)).rejects.toBeInstanceOf(ConflictException);
   });
 });
 
@@ -168,6 +196,31 @@ describe("plan", () => {
     await expect(svc.plan("b1", { from: "2026-12-07", to: "2026-12-13" }, actor, "weekly")).rejects.toThrow("boom");
     expect(runs.docs).toHaveLength(1);
     expect(runs.docs[0].error).toBe("boom");
+  });
+
+  it("keeps the inserted proposals when recording a manual run fails afterwards, and doesn't throw", async () => {
+    const { svc, proposals, runs } = setup();
+    const create = runs.create;
+    let calls = 0;
+    runs.create = async (d: any) => { calls++; if (calls === 1) throw new Error("db blip"); return create(d); };
+    const r = await svc.plan("b1", { from: "2026-12-07", to: "2026-12-13" }, actor);
+    expect(r.proposals).toHaveLength(3);
+    expect(proposals.docs).toHaveLength(3);
+    expect(runs.docs).toHaveLength(1);
+    expect(runs.docs[0]).toMatchObject({ proposed: 3, error: "db blip" });
+    expect(r.run).toMatchObject({ proposed: 3, error: "db blip" });
+  });
+
+  it("keeps the inserted count on the claimed weekly run when its first update fails", async () => {
+    const { svc, proposals, runs } = setup();
+    const updateOne = runs.updateOne;
+    let calls = 0;
+    runs.updateOne = async (f: any, u: any) => { calls++; if (calls === 1) throw new Error("db blip"); return updateOne(f, u); };
+    const r = await svc.plan("b1", { from: "2026-12-07", to: "2026-12-13" }, actor, "weekly");
+    expect(r.proposals).toHaveLength(3);
+    expect(proposals.docs).toHaveLength(3);
+    expect(runs.docs).toHaveLength(1);
+    expect(runs.docs[0]).toMatchObject({ kind: "weekly", proposed: 3, error: "db blip" });
   });
 
   it("throws BadRequestException without an AI key", async () => {

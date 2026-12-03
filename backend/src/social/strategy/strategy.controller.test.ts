@@ -25,7 +25,17 @@ describe("StrategyController", () => {
   });
   it("approve without contentId is a 400", () => {
     const { c } = make();
-    expect(() => c.approve(req, "b1", "p1", {})).toThrow(BadRequestException);
+    expect(() => c.approve(req, "b1", "p1", { nonce: "abcdef12" })).toThrow(BadRequestException);
+  });
+  it("approve without a nonce of 6 to 64 characters is a 400; with one it reaches the service", () => {
+    const { c, svc } = make();
+    expect(() => c.approve(req, "b1", "p1", { contentId: "p_p1" })).toThrow(BadRequestException);
+    expect(() => c.approve(req, "b1", "p1", { contentId: "p_p1", nonce: "abc" })).toThrow(BadRequestException);
+    expect(() => c.approve(req, "b1", "p1", { contentId: "p_p1", nonce: "x".repeat(65) })).toThrow(BadRequestException);
+    expect(() => c.approve(req, "b1", "p1", { contentId: "p_p1", nonce: 12345678 as any })).toThrow(BadRequestException);
+    expect(svc.approve).not.toHaveBeenCalled();
+    c.approve(req, "b1", "p1", { contentId: "p_p1", nonce: "abcdef12" });
+    expect(svc.approve).toHaveBeenCalledWith("b1", "p1", { contentId: "p_p1", nonce: "abcdef12", edits: undefined }, { id: "u1", role: "editor", name: "Ann" });
   });
   it("validates reason, topic and clamps runs limit", () => {
     const { c, svc } = make();
