@@ -4625,3 +4625,16 @@ button.ct-slot:hover,button.ct-slot:focus-visible{color:var(--accent);border-col
 .st-iacts .st-ok-btn:hover:not(:disabled){color:var(--pos);background:color-mix(in srgb,var(--pos) 12%,transparent)}
 .st-iacts .st-ib:hover:not(:disabled){color:var(--text-1)}
 .st-irow small>span:first-child{flex:none;white-space:nowrap}
+
+/* Idea modal (calendar idea tiles and Ideas rows): the project's modal, header tags, quiet sections */
+[data-stm] .st-mh{gap:8px}
+.st-mtag{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2)}.st-mtag .ic{color:var(--text-3)}.st-mtag .pdot{width:8px;height:8px;box-shadow:none}
+.st-mbody{gap:14px}
+.st-mt{margin:0;font:600 18px/1.35 var(--jak);color:var(--text-1)}
+.st-mbody .st-srcs{margin:0}
+.st-msec{display:flex;flex-direction:column;gap:4px}
+.st-msec small{font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-3)}
+.st-msec p{margin:0;font-size:14px;line-height:1.55;color:var(--text-2)}
+.st-rej{color:var(--text-2)}.st-rej:hover:not(:disabled){color:var(--accent)}
+.st-rf{flex-direction:column;align-items:stretch;gap:10px}
+.st-rrow{gap:8px;align-items:center}

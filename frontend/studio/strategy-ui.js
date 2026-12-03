@@ -370,57 +370,59 @@ export function installStrategyView(ctx) {
   /** Where an idea shows now (its tile or its Ideas row), for a popover whose first anchor was repainted away */
   const anchorOf = (from, id) => (from && from.isConnected ? from : document.querySelector(`.st-ghost[data-pid="${CSS.escape(id)}"], [data-act="stIdea"][data-id="${CSS.escape(id)}"]`)) || from;
 
-  /** The idea card under its tile or row: day, format, pillar, title, reason chips, Details, then ✓ ✎ ✕ */
-  function ideaPop(anchor, p) {
-    if (pop && pop.from === anchor && pop.idea) return closePop(true);
-    const pl = pillarOf(p), chips = reasonChips(p), d = V.busy.has(p.id) ? 'disabled' : '';
-    const more = p.angle || p.why ? `<details class="st-more"><summary>${ic('chevD', 14)}<span>Details</span></summary>${p.angle ? `<p>${esc(p.angle)}</p>` : ''}${p.why ? `<p class="st-whyt">${ic('alert', 13)}<span>${esc(p.why)}</span></p>` : ''}</details>` : '';
-    const btn = (k, icon, label, cls = 'ghost', extra = '') => `<button type="button" class="btn ${cls} icon sm st-ib" data-ia="${k}" title="${label}" aria-label="${label}" ${d} ${extra}>${ic(icon, 16)}</button>`;
-    const acts = ro() ? '' : `<div class="st-acts">${btn('approve', 'check', 'Approve', 'primary st-ok-btn')}${btn('edit', 'pencil', 'Edit')}${btn('reject', 'x', 'Reject', 'ghost', 'aria-haspopup="dialog"')}</div>`;
-    const el = openPop(anchor, 'st-pop st-ipop', `<div class="st-top">${meta(p, pl)}</div><h3 class="st-t">${esc(p.title || 'Untitled idea')}</h3>
-      ${chips.length ? `<div class="st-srcs">${chips.map(chip).join('')}</div>` : ''}${more || acts ? `<div class="st-foot">${more}<span class="grow"></span>${acts}</div>` : ''}`, `Idea: ${p.title || 'Untitled idea'}`);
-    el.style.setProperty('--pc', pl.color);
-    pop.idea = true;
-    el.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-ia]'); if (!b || b.disabled) return;
-      const k = b.dataset.ia, from = pop && pop.from;
-      if (k === 'approve') { closePop(true); STV.approve(p); }
-      else if (k === 'edit') { closePop(false); editModal(p, from); }
-      else if (k === 'reject') { closePop(false); rejectPrompt(anchorOf(from, p.id), p); }
-    });
-    (el.querySelector('[data-ia]:not([disabled])') || el).focus({ preventScroll: true });
-  }
-  /** The edit form in a modal (Day, Format, Pillar, Title, Angle); Approve approves the idea with the changes */
-  function editModal(p, from) {
-    if (!guard()) return;
-    const st = strategy(), pl = pillarOf(p), today = todayKey(), f = 'stE';
-    const names = st.pillars.map((x) => x.name).filter(Boolean);
-    if (pl.name && !names.includes(pl.name)) names.unshift(pl.name);
-    modal(`<div class="mh"><h2>Edit idea</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
-      <div class="mb"><div class="st-form" data-stform><div class="fgrid">
+  /** An idea in a modal, in the project's modal style: read it, then Approve, Edit (same modal) or Reject (reason in the footer) */
+  function ideaPop(from, p) { ideaModal(p, from); }
+  function ideaModal(p, from, startEdit = false) {
+    const pl = pillarOf(p), chips = reasonChips(p), st = strategy(), today = todayKey(), f = 'stE';
+    const names = st.pillars.map((x) => x.name).filter(Boolean); if (pl.name && !names.includes(pl.name)) names.unshift(pl.name);
+    const fmt = p.format === 'carousel' ? 'Carousel' : 'Single post';
+    const head = `<div class="mh st-mh"><span class="st-day">${esc(dayLabel(p.date))}</span><span class="st-mtag">${ic(p.format === 'carousel' ? 'layers' : 'doc', 14)}${fmt}</span>${pl.name ? `<span class="st-mtag"><i class="pdot" style="--c:${pl.color}"></i>${esc(pl.name)}</span>` : ''}<span class="grow"></span><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>`;
+    const view = `<div class="mb st-mbody"><h2 class="st-mt">${esc(p.title || 'Untitled idea')}</h2>
+      ${chips.length ? `<div class="st-srcs">${chips.map(chip).join('')}</div>` : ''}
+      ${p.angle ? `<div class="st-msec"><small>Angle</small><p>${esc(p.angle)}</p></div>` : ''}
+      ${p.why ? `<div class="st-msec"><small>Why now</small><p>${esc(p.why)}</p></div>` : ''}</div>`;
+    const form = `<div class="mb"><div class="st-form" data-stform><div class="fgrid">
         <div class="fld"><label for="${f}-d">Day</label><input type="date" class="inp" id="${f}-d" name="date" min="${today}" value="${esc(p.date)}"></div>
         <div class="fld"><label for="${f}-f">Format</label><select class="field" id="${f}-f" name="format">${[['single', 'Single'], ['carousel', 'Carousel']].map(([v, l]) => `<option value="${v}" ${p.format === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <div class="fld full"><label for="${f}-p">Pillar</label><select class="field" id="${f}-p" name="pillar">${names.map((n) => `<option value="${esc(n)}" ${n === pl.name ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
         <div class="fld full"><label for="${f}-t">Title</label><input class="inp" id="${f}-t" name="title" maxlength="100" value="${esc(p.title)}"></div>
         <div class="fld full"><label for="${f}-a">Angle</label><textarea class="inp" id="${f}-a" name="angle" maxlength="300" rows="3">${esc(p.angle || '')}</textarea></div>
-      </div></div></div>
-      <div class="mf"><span class="xs-t muted grow">Your changes are kept when you approve.</span><button class="btn secondary" data-close>Cancel</button><button class="btn primary" data-stgo>${ic('check', 16)}Approve</button></div>`, {
+      </div></div></div>`;
+    const d = V.busy.has(p.id) ? 'disabled' : '';
+    const footView = ro() ? '' : `<div class="mf"><button class="btn ghost st-rej" data-im="reject" ${d}>${ic('x', 16)}Reject</button><span class="grow"></span><button class="btn secondary" data-im="edit" ${d}>${ic('pencil', 15)}Edit</button><button class="btn primary" data-im="approve" ${d}>${ic('check', 16)}Approve</button></div>`;
+    const footEdit = `<div class="mf"><button class="btn ghost" data-im="back">Cancel</button><span class="grow"></span><button class="btn primary" data-im="save">${ic('check', 16)}Approve with changes</button></div>`;
+    const footRej = `<div class="mf st-rf"><div class="chips" role="group" aria-label="Why not?">${REJECT_REASONS.map((r) => `<button type="button" class="chip" data-rr="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+      <div class="row st-rrow"><input class="inp grow" data-rtext maxlength="200" placeholder="Or say why… (optional)" aria-label="Reason"><button class="btn ghost" data-im="back">Cancel</button><button class="btn primary" data-im="rejgo">Reject</button></div></div>`;
+    modal(`<div data-stm>${head}<div data-stmb>${startEdit ? form : view}</div><div data-stmf>${startEdit ? footEdit : footView}</div></div>`, {
       onMount: (bg, close) => {
-        const form = bg.querySelector('[data-stform]'), val = (n) => { const x = form.querySelector(`[name="${n}"]`); return x ? x.value.trim() : ''; };
-        bg.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } });
-        bg.querySelector('[data-stgo]').addEventListener('click', () => {
-          if (V.busy.has(p.id)) return;
-          const edits = {};
-          for (const k of ['date', 'format', 'pillar', 'title', 'angle']) { const v = val(k); if (v !== String(p[k] || '')) edits[k] = v; }
-          if (edits.title === '') { toast('Give it a title'); return form.querySelector('[name="title"]').focus(); }
-          if (edits.date !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(edits.date) || edits.date < todayKey())) { toast('Pick today or a later day'); return form.querySelector('[name="date"]').focus(); }
-          close(); approveWith(p, edits);
+        const body = bg.querySelector('[data-stmb]'), foot = bg.querySelector('[data-stmf]');
+        const show = (b, ft, focus) => { body.innerHTML = b; foot.innerHTML = ft; const el = bg.querySelector(focus); if (el) el.focus(); };
+        bg.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } if (e.key === 'Enter' && e.target.matches('[data-rtext]')) { e.preventDefault(); close(); rejectOne(p, e.target.value.trim()); } });
+        bg.addEventListener('click', (e) => {
+          const r = e.target.closest('[data-rr]'); if (r) { close(); return rejectOne(p, r.dataset.rr); }
+          const b = e.target.closest('[data-im]'); if (!b || b.disabled) return;
+          const k = b.dataset.im;
+          if (k === 'approve') { if (!guard()) return; close(); approveWith(p, null); }
+          else if (k === 'edit') show(form, footEdit, '[name="title"]');
+          else if (k === 'reject') show(view, footRej, '[data-rr]');
+          else if (k === 'back') show(view, footView, '[data-im="approve"]');
+          else if (k === 'rejgo') { close(); rejectOne(p, bg.querySelector('[data-rtext]').value.trim()); }
+          else if (k === 'save') {
+            if (!guard() || V.busy.has(p.id)) return;
+            const fm = bg.querySelector('[data-stform]'), val = (n) => { const x = fm.querySelector(`[name="${n}"]`); return x ? x.value.trim() : ''; };
+            const edits = {};
+            for (const n of ['date', 'format', 'pillar', 'title', 'angle']) { const v = val(n); if (v !== String(p[n] || '')) edits[n] = v; }
+            if (edits.title === '') { toast('Give it a title'); return fm.querySelector('[name="title"]').focus(); }
+            if (edits.date !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(edits.date) || edits.date < todayKey())) { toast('Pick today or a later day'); return fm.querySelector('[name="date"]').focus(); }
+            close(); approveWith(p, Object.keys(edits).length ? edits : null);
+          }
         });
-        form.querySelector('[name="title"]').focus();
+        const first = bg.querySelector(startEdit ? '[name="title"]' : '[data-im="approve"]') || bg.querySelector('[data-close]'); if (first) first.focus();
       },
       onClose: () => { const a = anchorOf(from, p.id); if (a && a.isConnected) a.focus({ preventScroll: true }); },
     });
   }
+  function editModal(p, from) { if (guard()) ideaModal(p, from, true); }
 
   /* ---------- approve, reject, reopen ---------- */
   const guard = () => { if (ro()) { toast('View only: ask an Owner or Editor'); return false; } return true; };
