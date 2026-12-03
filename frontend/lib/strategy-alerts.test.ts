@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { strategyAlerts, type PendingBrand } from "./strategy-alerts";
 
-const run = (error?: string) => ({ week: "2026-W50", error });
+const run = (error?: string, kind: "weekly" | "manual" = "weekly") => ({ week: "2026-W50", kind, error });
 const P = (o: Partial<PendingBrand> = {}): PendingBrand => ({ brandId: "b1", name: "Boğa", pending: 6, ...o });
 
 describe("strategyAlerts", () => {
@@ -28,5 +28,10 @@ describe("strategyAlerts", () => {
     expect(strategyAlerts([P({ pending: 0, lastRun: run("No open slots this week") })], {})).toEqual([]);
     expect(strategyAlerts([P({ pending: 0, lastRun: run("no OPEN slots") })], {})).toEqual([]);
     expect(strategyAlerts([P({ pending: 0, lastRun: run() })], {})).toEqual([]);
+  });
+  it("says 'Strategy run failed' for a manual run and 'Weekly strategy run failed' only for the weekly one", () => {
+    expect(strategyAlerts([P({ pending: 0, lastRun: run("boom", "manual") })], {})[0].t).toBe("Strategy run failed for Boğa: boom");
+    expect(strategyAlerts([P({ pending: 0, lastRun: run("boom", "weekly") })], {})[0].t).toBe("Weekly strategy run failed for Boğa: boom");
+    expect(strategyAlerts([P({ pending: 0, lastRun: { week: "2026-W50", error: "boom" } })], {})[0].t).toBe("Strategy run failed for Boğa: boom");
   });
 });
