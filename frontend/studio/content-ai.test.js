@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, canInsert, draftRequest, applyDraft } from './content-ai.js';
+import { aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, canInsert, draftRequest, applyDraft, agentDesignPrompt } from './content-ai.js';
 
 const c = { brief: { idea: 'i', pf: ['ig'], format: 'carousel' }, copy: { hook: 'Hook', body: 'B', cta: 'Buy', caption: 'C' },
   slides: [{ id: 'a', type: 'hook', title: '', body: '', linked: true }, { id: 'b', type: 'cta', title: '', body: 'x', linked: true }] };
@@ -80,5 +80,28 @@ describe('draft', () => {
     const r = applyDraft(typed, draft);
     expect(r.copy.hook).toBe('Mine'); expect(r.copy.caption).toBe('Cap');
     expect(r.slides).toEqual(typed.slides); expect(r.status).toBe('Writing');
+  });
+});
+
+describe('agentDesignPrompt', () => {
+  const single = { title: 'New Year', brief: { format: 'single', objective: 'Engagement', audience: 'Fintech founders', message: 'Wish a happy new year' }, copy: { hook: 'Happy New Year from UX Boğa', body: 'Thanks for a great year.', cta: 'Book a call', caption: 'long caption…' }, slides: [] };
+  it('asks for a from-scratch single post with the exact text, brand style and a self-check', () => {
+    const t = agentDesignPrompt(single, { name: 'UX Boğa' }, { ratio: '4:5' });
+    expect(t).toContain('single post');
+    expect(t).toContain('4:5');
+    expect(t).toContain('“Happy New Year from UX Boğa”');
+    expect(t).toContain('“Book a call”');
+    expect(t).toMatch(/from scratch/i);
+    expect(t).toMatch(/brand/i);
+    expect(t).toMatch(/check_design/);
+    expect(t).not.toContain('long caption'); // the caption is for the post text, not the design
+  });
+  it('lists every carousel slide in order and the style note', () => {
+    const c = { ...single, brief: { ...single.brief, format: 'carousel' }, slides: [{ type: 'hook', title: 'One', body: '' }, { type: 'point', title: 'Two', body: 'Detail' }, { type: 'cta', title: 'Three', body: '' }] };
+    const t = agentDesignPrompt(c, { name: 'B' }, { ratio: '1:1', note: 'dark and calm' });
+    expect(t).toContain('3-slide carousel');
+    expect(t.indexOf('“One”')).toBeLessThan(t.indexOf('“Two”'));
+    expect(t).toContain('“Detail”');
+    expect(t).toContain('dark and calm');
   });
 });

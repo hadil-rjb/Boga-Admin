@@ -6,7 +6,7 @@
    the Ideas tab), drawn and run by strategy-ui.js through ctx.STV (this file adds undoToast, changed, draft and
    showIdeas to it). The old #/content/strategy lands on the calendar.
    ============================================================ */
-import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, draftRequest, applyDraft } from './content-ai.js';
+import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, draftRequest, applyDraft, agentDesignPrompt } from './content-ai.js';
 import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './content-fill.js';
 import { OCCASION_GROUPS, occasionsIn, brandGroups, suggestGroups, isFintech, hasOccasion, seasonalContent } from './occasions.js';
 import { PILLAR_COLORS, normalizeStrategy, isSetUp, calendarSlots, weekProgress, pillarDeficits } from './strategy-model.js';
@@ -14,7 +14,7 @@ import { reconcile, pillarIndex, withPillarIds } from './strategy-view.js';
 import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
 
 export function installContent(ctx) {
-  const { S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, save: saveAll, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV = {} } = ctx;
+  const { agentDesign, S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, save: saveAll, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV = {} } = ctx;
   // the tracked page globals (runtime.js): destroy() removes these listeners and timers when the studio unmounts
   const { document, addEventListener, setTimeout, clearTimeout } = ctx.scope;
   /** Saves one content; with the content modal open, the calendar behind it shows the change too */
@@ -580,7 +580,47 @@ export function installContent(ctx) {
     });
   };
 
+  /**
+   * Send to Studio: the Studio Agent designs the post from scratch, from the content and the brand style (no template).
+   * A size and an optional style note; "Use a template instead" opens the template flow (templateModal).
+   */
   function sendModal(c) {
+    const b = brand(), carousel = (c.brief || {}).format === 'carousel', n = slideCount(c);
+    const sizes = Object.keys(RATIOS).filter((k) => !/x/.test(k));
+    const st = { ratio: sizes.includes(b.defaultRatio) ? b.defaultRatio : sizes.includes('4:5') ? '4:5' : sizes[0], ai: null };
+    const ad = agentDesign && agentDesign();
+    const body = () => `<div class="ct-ai-hero">${ic('wand', 20)}<p class="sm-t">The Studio Agent designs this ${carousel && n > 1 ? `${n}-slide carousel` : 'post'} from your content and ${esc(b.name || 'your brand')}’s style. You can change anything after.</p></div>
+      <div class="lab"><span>Size</span><div class="seg" role="group" aria-label="Size">${sizes.map((r) => `<button type="button" class="${r === st.ratio ? 'on' : ''}" data-ct-ratio="${esc(r)}" aria-pressed="${r === st.ratio}">${esc(r)}</button>`).join('')}</div></div>
+      <div class="lab"><span>Style note <small class="muted">(optional)</small></span><textarea class="inp" id="ctAiNote" rows="2" maxlength="300" placeholder="e.g. dark background, one bold headline, show a phone screen"></textarea></div>
+      ${st.ai === false ? `<p class="xs-t ct-ai-warn">${ic('alert', 14)}<span>Add an AI key in Settings → AI assistant to design with the agent, or use a template.</span></p>` : ''}`;
+    modal(`<div class="mh"><h2>Send to Studio</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
+      <div class="mb" id="ctAiBody">${body()}</div>
+      <div class="mf"><button class="btn ghost" id="ctUseTpl">${ic('layout', 15)}Use a template</button><span class="grow"></span><button class="btn secondary" data-close>Cancel</button><button class="btn primary" id="ctAiGo">${ic('wand', 15)}Design with AI</button></div>`, {
+      onMount: (bg, close) => {
+        const go = bg.querySelector('#ctAiGo'), redraw = () => { const note = (bg.querySelector('#ctAiNote') || {}).value || ''; bg.querySelector('#ctAiBody').innerHTML = body(); bg.querySelector('#ctAiNote').value = note; go.disabled = st.ai === false; };
+        if (ad) ad.ready().then((ok) => { st.ai = ok; redraw(); }).catch(() => { st.ai = false; redraw(); }); else { st.ai = false; redraw(); }
+        bg.addEventListener('click', (e) => {
+          const r = e.target.closest('[data-ct-ratio]'); if (r && r.dataset.ctRatio !== st.ratio) { st.ratio = r.dataset.ctRatio; redraw(); }
+        });
+        bg.querySelector('#ctUseTpl').addEventListener('click', () => { const x = find(c.id); close(); if (x) templateModal(x); });
+        go.addEventListener('click', () => {
+          if (go.disabled || !ad) return;
+          const x = find(c.id); if (!x) { close(); return toast('This content was deleted'); }
+          const r = readyToSend(x, approveOn()); if (!r.ok) { close(); return toast(r.missing); }
+          const note = (bg.querySelector('#ctAiNote') || {}).value || '';
+          const d = createDesign({ name: String(x.title || 'Untitled content').slice(0, 80), tpl: 'blank', ratio: st.ratio, slides: slideCount(x), source: 'Content', mutate: (d) => { d.contentId = x.id; } });
+          x.designId = d.id; x.status = 'In design'; saveContent(x);
+          close(); toast('Opening Studio: the agent is designing your post');
+          location.hash = '#/editor/' + d.id;
+          ad.start(d.id, agentDesignPrompt(x, brand(), { ratio: st.ratio, note }));
+        });
+        setTimeout(() => { const t = bg.querySelector('#ctAiNote'); if (t) t.focus(); }, 30);
+      },
+    });
+  }
+
+  /** The template flow (cover / middle / end templates, text mapped by role), kept behind "Use a template" */
+  function templateModal(c) {
     const b = brand(), carousel = (c.brief || {}).format === 'carousel', n = slideCount(c);
     const sizes = Object.keys(RATIOS).filter((k) => !/x/.test(k));
     const st = { ratio: sizes.includes(b.defaultRatio) ? b.defaultRatio : sizes.includes('4:5') ? '4:5' : sizes[0], picks: {} };

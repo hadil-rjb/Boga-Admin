@@ -119,6 +119,8 @@ let renderSlide = null;
 let LIVE = null;
 /** Price alert and news templates (set by the market data section): panel, attach, build */
 let FEEDS = null;
+/** Send to Studio with AI (Content): { ready(): Promise<boolean>, start(designId, prompt) } — set by the agent block */
+let AGENT_DESIGN = null;
 let IMPORT_FILE = null; // importDesign(file): an image, SVG or HTML file becomes layers of the open design (set by the live-data block), for the top bar's Import menu
 let AGAPI = null; // the Studio Agent's models and loop, for the Overview's prompt box (set by the v25 block)
 let GENERATE = null; // generate({ text, note, ratio, slides, name, layers, post }): a new design built by the Studio Agent (set by the prompt box block, used by the Creative Canvas)
@@ -9621,6 +9623,19 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
     if ((ED.agRefs || []).length) { ED.agRefs = []; agRefsDraw(); toast('Add an AI key in Settings to use inspiration pictures'); }
     return _run(text, key);
   };
+  /* Send to Studio (Content): once the new design is open, the agent panel opens and designs it from the content */
+  AGENT_DESIGN = {
+    ready: async () => { await loadModels(); return aiOn(); },
+    start: (id, text) => {
+      let n = 0;
+      const go = () => {
+        if (!ED.d || ED.d.id !== id || !$('#edPanel')) { if (++n < 80) setTimeout(go, 100); return; }
+        ED.tab = 'agent'; $('#edPanel').classList.add('open'); edRail(); edPanel();
+        setTimeout(() => { if (ED.d && ED.d.id === id) agRun(text); }, 150);
+      };
+      go();
+    },
+  };
   const _empty = agEmpty;
   agEmpty = function () {
     if (agMode() !== 'design') { // a video: its own prompts with a model, the setup line without one
@@ -13570,7 +13585,7 @@ const edApi = { all: () => edAll(), stage: () => edStage(), panel: () => edPanel
 /* the Content calendar (#/content); the content page, AI rail and Send to Studio extend this ctx */
 /* STV: the post ideas' hooks shared by both (content-ui adds undoToast, changed, draft and showIdeas; strategy-ui the cache, ✦ Plan, the Ideas tab and the idea popover) */
 const STV = {};
-installContent({ S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, save: () => save(), persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV, scope: runtime.scope });
+installContent({ agentDesign: () => AGENT_DESIGN, S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, save: () => save(), persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV, scope: runtime.scope });
 installStrategy({ ACT, BKP, ic, esc, toast, user, brand, save: () => save(), persist, api, rerender, scope: runtime.scope });
 installStrategyView({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, route, STV, paintPending,
   openSettings: () => { BK.tab = 'strategy'; if (location.hash === '#/brand') route(); else location.hash = '#/brand'; }, scope: runtime.scope });

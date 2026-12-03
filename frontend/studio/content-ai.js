@@ -104,3 +104,29 @@ export function applyDraft(content, draft) {
   if (c.status === 'Idea') c.status = 'Writing';
   return c;
 }
+
+/**
+ * What the Studio Agent is asked when content is sent to Studio with AI: design the post from scratch on a blank
+ * canvas, in the brand's style, with the content's words exactly (the caption stays out: it is the post text).
+ */
+export function agentDesignPrompt(content, brand = {}, { ratio = '4:5', note = '' } = {}) {
+  const c = content || {}, b = (c.brief || {}), cp = (c.copy || {}), q = (v) => `“${str(v).trim()}”`;
+  const carousel = b.format === 'carousel', slides = carousel ? carouselSlides(c).filter((s) => str(s.title).trim() || str(s.body).trim()) : [];
+  const what = carousel && slides.length > 1 ? `a ${slides.length}-slide carousel` : 'a single post';
+  const lines = [
+    `Design ${what} (${ratio}) for ${str(brand.name).trim() || 'our brand'} from scratch on this blank canvas: no template.`,
+    'Use our brand style: apply the brand background, our colours, fonts and logo from the design system, and a clear hierarchy with plenty of space.',
+    'Use this text exactly as written (fix nothing, add no claims):',
+  ];
+  if (slides.length > 1) slides.forEach((s, i) => lines.push(`Slide ${i + 1}${s.type ? ` (${s.type})` : ''}: ${q(s.title)}${str(s.body).trim() ? ` — ${q(s.body)}` : ''}`));
+  else {
+    if (str(cp.hook).trim()) lines.push(`Headline: ${q(cp.hook)}`);
+    if (str(cp.body).trim()) lines.push(`Body: ${q(cp.body)}`);
+    if (str(cp.cta).trim()) lines.push(`Call to action: ${q(cp.cta)}`);
+  }
+  const ctx = [b.objective && `Goal: ${str(b.objective)}`, b.audience && `Audience: ${str(b.audience).slice(0, 200)}`, b.message && `Key message: ${str(b.message).slice(0, 200)}`].filter(Boolean);
+  if (ctx.length) lines.push(ctx.join('. ') + '.');
+  if (str(note).trim()) lines.push(`Style note: ${str(note).trim().slice(0, 300)}`);
+  lines.push('When done, look at each slide (view_slide) and run check_design, then fix anything that is cut off, too small, low in contrast or off-brand.');
+  return lines.join('\n');
+}
