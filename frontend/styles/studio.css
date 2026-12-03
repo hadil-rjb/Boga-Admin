@@ -4526,15 +4526,11 @@ body.ct-mopen{overflow:hidden}
 .ct-stabs button.on em{background:var(--accent);color:#fff}
 .st-ideas{display:flex;flex-direction:column;gap:14px}
 .st-ilist{display:flex;flex-direction:column;gap:6px}
-.st-irow{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 6px 6px 8px;border:1px dashed color-mix(in srgb,var(--pc,var(--text-3)) 45%,var(--border));border-radius:10px;background:color-mix(in srgb,var(--pc,var(--text-3)) 3%,transparent);cursor:pointer}
-.st-irow:hover,.st-irow:focus-visible{background:color-mix(in srgb,var(--pc,var(--text-3)) 9%,var(--surface))}
 .st-irow:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.st-irow[data-act="ctOpen"]{border-style:solid}
 .st-irow.busy{opacity:.6;cursor:progress}
 .st-irow.st-sk{border-style:solid;cursor:default}.st-irow.st-sk .skel{width:80%;margin:0}
 .st-it{flex:1;min-width:0;font-size:13px;line-height:1.35;color:var(--text-1);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .st-idot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--pc,var(--text-3))}
-.st-irow .st-ib{width:28px;height:28px}.st-irow .st-ib.st-ok-btn{width:28px;height:28px}
 .st-irow .spin{flex:none;margin:0 6px}
 .st-isec{display:flex;flex-direction:column;gap:6px}
 .st-ish{display:flex;align-items:center;gap:8px;min-height:30px;padding-top:10px;border-top:1px solid var(--border)}
@@ -4617,3 +4613,15 @@ button.ct-slot:hover,button.ct-slot:focus-visible{color:var(--accent);border-col
 .ct-menu .ct-mpick small{flex:none;font-size:11.5px;color:var(--text-3)}
 .ct-mnote{padding:2px 10px 6px;font-size:11.5px;color:var(--text-3)}
 @media (max-width:760px){.cal-bar .ct-rhp,.cal-bar .ct-rsep:has(+.ct-rhp){display:none}}
+
+/* Ideas rows: the Unplanned card (.dcard) look */
+.st-irow{cursor:pointer;position:relative}
+.st-irow .grow{min-width:0}
+.st-irow .st-it{margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.st-irow small{display:flex;align-items:center;gap:6px;min-width:0}.st-irow .pdot{width:8px;height:8px;box-shadow:none}
+.st-ipl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-iacts{flex:none;display:inline-flex;gap:2px}
+.st-iacts .st-ib{width:30px;height:30px;color:var(--text-3)}
+.st-iacts .st-ok-btn:hover:not(:disabled){color:var(--pos);background:color-mix(in srgb,var(--pos) 12%,transparent)}
+.st-iacts .st-ib:hover:not(:disabled){color:var(--text-1)}
+.st-irow small>span:first-child{flex:none;white-space:nowrap}

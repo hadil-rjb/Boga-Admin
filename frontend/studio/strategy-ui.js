@@ -266,16 +266,21 @@ export function installStrategyView(ctx) {
   /** A pending idea in the Ideas tab: day, title, pillar dot, ✓ and ✕; a click opens the idea popover */
   function ideaRow(p) {
     const pl = pillarOf(p), busy = V.busy.has(p.id), d = busy ? 'disabled' : '', id = `data-id="${esc(p.id)}"`;
-    const acts = busy ? spin : ro() ? '' : iconBtn('stApprove', id, 'check', 'Approve', 'primary st-ok-btn', d) + iconBtn('stReject', id, 'x', 'Reject', 'ghost', d, 'aria-haspopup="dialog"');
-    return `<div class="st-irow ${busy ? 'busy' : ''}" role="button" tabindex="0" data-act="stIdea" ${id} style="--pc:${pl.color}" aria-haspopup="dialog" aria-busy="${busy}" aria-label="${esc(p.title || 'Untitled idea')}, ${esc(dayLabel(p.date, true))}${pl.name ? `, ${esc(pl.name)}` : ''}">
-      <span class="st-day">${esc(dayLabel(p.date))}</span><span class="st-it">${esc(p.title || 'Untitled idea')}</span><i class="st-idot" title="${esc(pl.name)}" aria-hidden="true"></i>${acts}</div>`;
+    const acts = busy ? spin : ro() ? '' : `<span class="st-iacts">${iconBtn('stApprove', id, 'check', 'Approve', 'ghost st-ok-btn', d)}${iconBtn('stReject', id, 'x', 'Reject', 'ghost', d, 'aria-haspopup="dialog"')}</span>`;
+    return `<div class="dcard st-irow ${busy ? 'busy' : ''}" role="button" tabindex="0" data-act="stIdea" ${id} style="--pc:${pl.color}" aria-haspopup="dialog" aria-busy="${busy}" aria-label="${esc(p.title || 'Untitled idea')}, ${esc(dayLabel(p.date, true))}${pl.name ? `, ${esc(pl.name)}` : ''}">
+      ${rowBody(p, p.title)}${acts}</div>`;
+  }
+  /** The Unplanned card's look: format icon box, title, then a quiet "Wed 9 · ● Pillar" line */
+  function rowBody(p, title) {
+    const pl = pillarOf(p), fmt = p.format === 'carousel' ? 'layers' : 'doc';
+    return `<div class="thumbbox ct-ib">${ic(fmt, 18)}</div><div class="grow"><p class="sm-t st-it">${esc(title || 'Untitled idea')}</p><small class="xs-t muted"><span>${esc(dayLabel(p.date))}</span>${pl.name ? `<span aria-hidden="true">·</span><i class="pdot" style="--c:${pl.color}"></i><span class="st-ipl">${esc(pl.name)}</span>` : ''}</small></div>`;
   }
   /** An approved idea still empty: opens its content; the wand drafts it */
   function draftRow({ p, c }) {
     const pl = pillarOf(p), on = V.dr.has(c.id);
-    return `<div class="st-irow" role="button" tabindex="0" data-act="ctOpen" data-cid="${esc(c.id)}" style="--pc:${pl.color}" aria-label="${esc(c.title || p.title)}, ${esc(dayLabel(p.date, true))}, approved idea">
-      <span class="st-day">${esc(dayLabel(p.date))}</span><span class="st-it">${esc(c.title || p.title)}</span><i class="st-idot" title="${esc(pl.name)}" aria-hidden="true"></i>
-      ${on ? spin : iconBtn('stDraft', `data-cid="${esc(c.id)}"`, 'wand', 'Draft with AI', 'ghost', draftBusy() ? 'disabled' : '')}</div>`;
+    return `<div class="dcard st-irow" role="button" tabindex="0" data-act="ctOpen" data-cid="${esc(c.id)}" style="--pc:${pl.color}" aria-label="${esc(c.title || p.title)}, ${esc(dayLabel(p.date, true))}, approved idea">
+      ${rowBody(p, c.title || p.title)}
+      ${on ? spin : `<span class="st-iacts">${iconBtn('stDraft', `data-cid="${esc(c.id)}"`, 'wand', 'Draft with AI', 'ghost', draftBusy() ? 'disabled' : '')}</span>`}</div>`;
   }
   function trends(bid) {
     const e = entry(bid), t = e.trends, loading = V.tLoading.has(bid);
