@@ -3,7 +3,7 @@
    and the brand, validates what comes back (it is untrusted text) and works out what Use / Insert / Fix would write,
    so the UI never overwrites a field without a visible, undoable step. Unit-tested (content-ai.test.js).
    ============================================================ */
-import { carouselSlides, newSlide, migrateSlideType, sourceOk, VALUE_TYPES } from './content-model.js';
+import { carouselSlides, newSlide, migrateSlideType, sourceOk, VALUE_TYPES, Q_TYPES } from './content-model.js';
 
 const str = (v) => (v == null ? '' : String(v));
 const clip = (v, n) => str(v).slice(0, n);
@@ -11,7 +11,9 @@ const NETS = ['ig', 'li', 'x', 'fb', 'tt', 'tg', 'yt'];
 
 /** Field label (rail and menu) -> content path; the server names fields hook/body/cta/caption/slides */
 export const AI_FIELDS = { hook: 'copy.hook', body: 'copy.body', cta: 'copy.cta', caption: 'copy.caption' };
-export const AI_FIELD_LABEL = { hook: 'Hook', body: 'Body', cta: 'Call to action', caption: 'Caption', slides: 'Slides' };
+export const AI_FIELD_LABEL = { hook: 'Hook', body: 'Body', cta: 'Call to action', caption: 'Caption', slides: 'Slides', coverQ: 'Cover question', closeQ: 'Closing question' };
+/** The question helper's fields (rail cards) -> content path */
+export const Q_FIELDS = { coverQ: 'formula.coverQ', closeQ: 'formula.closeQ' };
 /** Field ✦ menu: label and what it sends (`style` set means action 'improve') */
 export const FIELD_STYLES = [['suggest', 'Suggest'], ['improve', 'Improve'], ['shorter', 'Shorter'], ['punchier', 'Punchier'], ['voice', 'Match brand voice']];
 /** Only body and caption take Insert (append on a new line) */
@@ -70,6 +72,18 @@ export function gemsRequest(content, brand) {
   const body = aiRequest('gems', content, brand);
   const sources = ((content && content.sources) || []).filter(sourceOk).map((s) => clip(`${str(s.label).trim()} ${str(s.url).trim()}`.trim(), 200)).slice(0, 8);
   if (sources.length) body.sources = sources;
+  return body;
+}
+
+/**
+ * The 'questions' request for the cover or closing question (field cover|close): 3 questions of the hook type `qtype`
+ * when it is allowed for that field (else any allowed type), built on the question typed so far.
+ */
+export function questionsRequest(content, brand, field, qtype) {
+  if (!Object.hasOwn(Q_TYPES, field)) return null;
+  const f = (content && content.formula) || {}, text = str(field === 'cover' ? f.coverQ : f.closeQ).trim();
+  const body = aiRequest('questions', content, brand, { field, ...(text ? { text } : {}) });
+  if (Q_TYPES[field].some(([k]) => k === qtype)) body.qtype = qtype;
   return body;
 }
 

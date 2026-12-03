@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { canMove, readyToSend, carouselSlides, ideaId, migrateIdeas, ideasFrom, designGone, newContent,
   starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, newSlide, withBrandDefaults,
   CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, SLIDE_TYPES, SLIDE_LABELS, migrateSlideType, migrateSlides,
-  slideWords, CONTENT_TYPES, formulaPlan, applyPlan, sourceOk, VALUE_TYPES } from './content-model.js';
+  slideWords, CONTENT_TYPES, formulaPlan, applyPlan, sourceOk, VALUE_TYPES, Q_TYPES, coverRotation, captionWithQ } from './content-model.js';
 
 describe('content model', () => {
   it('only Owners approve', () => {
@@ -250,5 +250,48 @@ describe('formula slides', () => {
     expect(sourceOk({ url: 'ftp://a.b' })).toBe(false);
     expect(sourceOk({ url: 'reuters.com' })).toBe(false);
     expect(sourceOk(null)).toBe(false);
+  });
+});
+
+describe('question helper', () => {
+  const q = (slides, formula) => ({ copy: { hook: 'H', cta: 'C' }, formula, slides });
+  it('the cover question shows on an empty first Hook body and the closing question on an empty last Your take body', () => {
+    const c = q([{ type: 'hook', title: '', body: '', linked: true }, { type: 'why', body: '' }, { type: 'take', title: '', body: '', linked: true }], { coverQ: 'Guess the year?', closeQ: 'What drives gold?' });
+    expect(carouselSlides(c).map((s) => s.body)).toEqual(['Guess the year?', '', 'What drives gold?']);
+  });
+  it('never overwrites typed slide text, and a body typed then cleared stays empty', () => {
+    const c = q([{ type: 'hook', body: 'mine' }, { type: 'take', body: '', qlink: false }], { coverQ: 'Q1', closeQ: 'Q2' });
+    expect(carouselSlides(c).map((s) => s.body)).toEqual(['mine', '']);
+  });
+  it('only a Hook first and a Your take last follow the questions', () => {
+    const c = q([{ type: 'news', body: '' }, { type: 'hook', body: '' }, { type: 'why', body: '' }], { coverQ: 'Q1', closeQ: 'Q2' });
+    expect(carouselSlides(c).map((s) => s.body)).toEqual(['', '', '']);
+  });
+  it('a slide showing a question that leaves its end keeps the text and stops following', () => {
+    const c = q([{ id: 'h', type: 'hook', body: '' }, { id: 'w', type: 'why', body: '' }, { id: 't', type: 'take', body: '' }], { coverQ: 'Q1', closeQ: 'Q2' });
+    const out = editSlides(c, (a) => moveSlide(a, 0, 1));
+    expect(out[1]).toMatchObject({ id: 'h', body: 'Q1', qlink: false });
+    expect(out[2]).toBe(c.slides[2]);
+  });
+  it('hook types: cover has guess, personal, side; closer has side, personal', () => {
+    expect(Q_TYPES.cover.map(([k]) => k)).toEqual(['guess', 'personal', 'side']);
+    expect(Q_TYPES.close.map(([k]) => k)).toEqual(['side', 'personal']);
+  });
+  it('coverRotation: a note when the last 3 other covers used the same type as the current choice', () => {
+    const mk = (id, t, extra) => ({ id, formula: { coverType: t }, ...extra });
+    const cur = mk('x', 'guess');
+    const L = [mk('a', 'guess', { date: '2026-11-01' }), mk('b', 'guess', { upd: Date.UTC(2026, 10, 20) }), mk('c', 'guess', { date: '2026-11-10' }), mk('d', 'side', { date: '2026-10-01' }), cur];
+    expect(coverRotation(L, cur)).toBe('Your last 3 covers were guesses: try Personal experience or Pick a side');
+    expect(coverRotation([...L, mk('e', 'side', { date: '2026-11-30' })], cur)).toBe('');
+    expect(coverRotation(L.slice(0, 2).concat(cur), cur)).toBe('');
+    expect(coverRotation(L, mk('x', 'side'))).toBe('');
+    expect(coverRotation(L, { id: 'x' })).toBe('');
+    expect(coverRotation([mk('a', 'side'), mk('b', 'side'), mk('c', 'side')], mk('x', 'side'))).toBe('Your last 3 covers were Pick a side: try Guess A/B/C or Personal experience');
+  });
+  it('captionWithQ puts the cover question first, keeps the rest, never twice', () => {
+    expect(captionWithQ('Body text\n#tag', 'Guess?')).toBe('Guess?\nBody text\n#tag');
+    expect(captionWithQ('', 'Guess?')).toBe('Guess?');
+    expect(captionWithQ('Guess?\nBody', ' Guess? ')).toBe('Guess?\nBody');
+    expect(captionWithQ('Body', '')).toBe('Body');
   });
 });

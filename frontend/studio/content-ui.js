@@ -6,12 +6,12 @@
    the Ideas tab), drawn and run by strategy-ui.js through ctx.STV (this file adds undoToast, changed, draft and
    showIdeas to it). The old #/content/strategy lands on the calendar.
    ============================================================ */
-import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, draftRequest, applyDraft, agentDesignPrompt, GEM_PATTERNS, cleanGems, placeGem, gemsRequest } from './content-ai.js';
+import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, draftRequest, applyDraft, agentDesignPrompt, GEM_PATTERNS, cleanGems, placeGem, gemsRequest, questionsRequest, Q_FIELDS } from './content-ai.js';
 import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './content-fill.js';
 import { OCCASION_GROUPS, occasionsIn, brandGroups, suggestGroups, isFintech, hasOccasion, seasonalContent } from './occasions.js';
 import { PILLAR_COLORS, normalizeStrategy, isSetUp, calendarSlots, weekProgress, pillarDeficits } from './strategy-model.js';
 import { reconcile, pillarIndex, withPillarIds } from './strategy-view.js';
-import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, slideWords, SLIDE_LABELS, migrateSlides, CONTENT_TYPES, formulaPlan, applyPlan, sourceOk, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
+import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, slideWords, SLIDE_LABELS, migrateSlides, CONTENT_TYPES, formulaPlan, applyPlan, sourceOk, Q_TYPES, coverRotation, captionWithQ, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
 
 export function installContent(ctx) {
   const { agentDesign, S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, save: saveAll, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV = {} } = ctx;
@@ -259,7 +259,7 @@ export function installContent(ctx) {
      ============================================================ */
   const P = { id: null, t: 0, dirty: null, open: {}, mounted: [] };
   const LIMITS = ctx.CAPTION_LIMITS || {};
-  const FIELDS = new Set(['title', 'brief.idea', 'brief.audience', 'brief.message', 'copy.hook', 'copy.body', 'copy.cta', 'copy.caption']);
+  const FIELDS = new Set(['title', 'brief.idea', 'brief.audience', 'brief.message', 'copy.hook', 'copy.body', 'copy.cta', 'copy.caption', 'formula.coverQ', 'formula.closeQ']);
   const label = (s) => (!approveOn() && s === 'Approved' ? 'Ready' : s);
   const getP = (o, path) => path.split('.').reduce((x, k) => (x == null ? x : x[k]), o);
   const setP = (o, path, v) => { const ks = path.split('.'), last = ks.pop(); ks.reduce((x, k) => (x[k] = x[k] && typeof x[k] === 'object' ? x[k] : {}), o)[last] = v; };
@@ -374,12 +374,21 @@ export function installContent(ctx) {
       return `<li class="ct-src"><input class="inp" data-ct-src="label" data-i="${i}" value="${esc(x.label || '')}" placeholder="Label" aria-label="Source ${i + 1} label" maxlength="120" ${r}><input class="inp${bad ? ' bad' : ''}" type="url" data-ct-src="url" data-i="${i}" value="${esc(x.url || '')}" placeholder="https://…" aria-label="Source ${i + 1} link" aria-invalid="${bad}" maxlength="500" ${r}><button type="button" class="btn ghost icon sm" data-act="ctSrcDel" data-i="${i}" title="Remove" aria-label="Remove source ${i + 1}" ${d}>${ic('x', 14)}</button></li>`; }).join('');
     return `<div class="ct-f"><div class="ct-fl"><span class="ct-lab">Sources</span><span class="xs-t muted">For facts with numbers or dates</span></div>${rows ? `<ul class="ct-srcs">${rows}</ul>` : ''}<button type="button" class="btn ghost sm ct-srcadd" data-act="ctSrcAdd" ${d}>${ic('plus', 14)}Add source</button></div>`;
   }
+  /** Cover (slide 1) or closing (last slide) question: hook-type chips, the field, ✦ Suggest; the cover adds the rotation hint */
+  function qField(c, which) {
+    const f = c.formula || {}, cover = which === 'cover', path = cover ? 'formula.coverQ' : 'formula.closeQ', t = cover ? f.coverType : f.closeType;
+    const id = 'ctf-' + path.replace('.', '-'), lab = cover ? 'Cover question' : 'Closing question', d = dis(c);
+    const chips = `<div class="chips" role="group" aria-label="${lab} type">${Q_TYPES[which].map(([k, l]) => `<button type="button" class="chip ${t === k ? 'on' : ''}" data-act="ctQType" data-f="${which}" data-v="${k}" aria-pressed="${t === k}" ${d}>${esc(l)}</button>`).join('')}</div>`;
+    const note = cover ? coverRotation(list(), c) : '';
+    return `<div class="ct-f" data-ct-field="${path}"><div class="ct-fl"><label for="${id}">${lab}</label><span class="ct-fx"><button type="button" class="btn ghost sm" data-act="ctQSug" data-ct-qsug data-f="${which}">${ic('wand', 14)}Suggest</button></span></div>${chips}
+      <input class="inp" id="${id}" data-ctf="${path}" value="${esc(getP(c, path) || '')}" placeholder="${cover ? 'A question people answer without swiping' : 'An opinion question about the story'}" maxlength="200" ${ro(c)}>${note ? `<p class="ct-hint xs-t">${ic('alert', 14)}${esc(note)}</p>` : ''}</div>`;
+  }
   function copySec(c) {
     const k = capInfo(c);
-    return sec('copy', 'Copy', copySum(c), field(c, 'copy.hook', 'Hook', { req: 1, ph: 'The first line that stops the scroll' })
+    return sec('copy', 'Copy', copySum(c), field(c, 'copy.hook', 'Hook', { req: 1, ph: 'The first line that stops the scroll' }) + qField(c, 'cover')
       + field(c, 'copy.body', 'Body', { area: 1, rows: 4, ph: 'The post text' })
-      + field(c, 'copy.cta', 'Call to action', { ph: 'What should people do next?' })
-      + field(c, 'copy.caption', 'Caption', { area: 1, rows: 4, ph: 'The caption that goes out with the post', extra: `<span class="ct-cnt xs-t ${k.cls}" data-ct-cap aria-live="polite">${esc(k.t)}</span>` }) + sourcesField(c), true);
+      + field(c, 'copy.cta', 'Call to action', { ph: 'What should people do next?' }) + qField(c, 'close')
+      + field(c, 'copy.caption', 'Caption', { area: 1, rows: 4, ph: 'The caption that goes out with the post', extra: `<span class="ct-cnt xs-t ${k.cls}" data-ct-cap aria-live="polite">${esc(k.t)}</span><button type="button" class="btn ghost sm" data-act="ctCapQ" ${dis(c)}>${ic('plus', 14)}Start with the cover question</button>` }) + sourcesField(c), true);
   }
   function slideRow(c, s, i, shown) {
     const v = shown[i] || s, ed = canEdit(c), d = dis(c), r = ro(c), w = slideWords(v), n = i + 1;
@@ -464,6 +473,8 @@ export function installContent(ctx) {
       const row = el.querySelector(`[data-ct-slide="${CSS.escape(s.id)}"]`); if (!row) return;
       const t = row.querySelector('[data-cts="title"]');
       if (s.linked && t && t !== document.activeElement && t.value !== shown[i].title) t.value = shown[i].title;
+      const b = row.querySelector('[data-cts="body"]');
+      if (b && b !== document.activeElement && !String(s.body || '').trim() && b.value !== String(shown[i].body || '')) b.value = shown[i].body || '';
       hintOf(row, shown[i]);
     });
     const w = el.querySelector('[data-ct-send-wrap]'); if (w) w.outerHTML = sendBtn(c);
@@ -549,6 +560,17 @@ export function installContent(ctx) {
     P.open.slides = true; commit(c); paint();
     toast(added ? `${added} slide${added > 1 ? 's' : ''} added` : 'Your slides already follow this plan');
   });
+  ACT.ctQType = edit((c, a) => {
+    const w = a.dataset.f, k = w === 'cover' ? 'coverType' : 'closeType', v = a.dataset.v; if (!Object.hasOwn(Q_TYPES, w) || !Q_TYPES[w].some(([x]) => x === v)) return;
+    const f = c.formula || (c.formula = {}); f[k] = f[k] === v ? '' : v; commit(c); paint();
+  });
+  /** Start with the cover question: it becomes the caption's first line (the rest kept, never twice) */
+  ACT.ctCapQ = (a) => {
+    const c = cur(a); if (!c) return;
+    const q = String((c.formula || {}).coverQ || '').trim(); if (!q) return toast('Write the cover question first');
+    const cap = (c.copy || {}).caption || '', next = captionWithQ(cap, q); if (next === cap) return toast('The caption already starts with it');
+    if (!ctx.ct.setField('copy.caption', next, () => toast('Caption starts with the cover question'))) toast('View only');
+  };
   ACT.ctSrcAdd = edit((c) => {
     c.sources = [...(c.sources || []), { label: '', url: '' }]; commit(c); paint();
     const n = document.querySelector(`[data-ct-src="label"][data-i="${c.sources.length - 1}"]`); n && n.focus();
@@ -769,6 +791,7 @@ export function installContent(ctx) {
     const s = (c.slides || []).find((x) => x.id === row.dataset.ctSlide); if (!s) return;
     s[k] = t.value;
     if (k === 'title' && s.linked) { s.linked = false; const l = row.querySelector('[data-ct-link]'); l && l.remove(); }
+    if (k === 'body') s.qlink = false; // typed text never follows the cover / closing question again
     deps(el, c); queue(c);
   });
   document.addEventListener('change', (e) => {
@@ -902,6 +925,10 @@ export function installContent(ctx) {
     const el = pageEl(), c = el && find(el.dataset.cid); if (!el || !c) return;
     if (R.cid !== c.id) Object.assign(R, { cid: c.id, cards: [], slides: null, issues: null, gems: null, busy: new Set(), menu: null });
     const rail = el.querySelector('[data-ct-rail]'); if (rail) rail.innerHTML = railOn(c) ? railHTML(c) : '';
+    el.querySelectorAll('[data-ct-qsug]').forEach((b) => {
+      const on = R.busy.has('q:' + b.dataset.f); b.hidden = !railOn(c); b.disabled = railBusy(c);
+      b.innerHTML = on ? '<i class="spin"></i>Suggesting…' : ic('wand', 14) + 'Suggest'; b.toggleAttribute('aria-busy', on);
+    });
     el.querySelectorAll('[data-ct-fx]').forEach((x) => {
       const f = x.dataset.ctFx.replace('copy.', '');
       if (!railOn(c) || !AI_FIELDS[f]) { x.innerHTML = ''; return; }
@@ -957,6 +984,12 @@ export function installContent(ctx) {
     const id = a.dataset.cid, r = await draftContent(id);
     if (r.ok) { toast('Drafted. Check it and make it yours.'); if (onCal() && !pageEl()) rerender(); } else toast(r.error);
   };
+  /** ✦ Suggest on the cover / closing question: 3 questions of the chosen hook type as rail cards (Use fills the field) */
+  ACT.ctQSug = (a) => {
+    const c = ctx.ct.current(), w = a.dataset.f, f = (c && c.formula) || {}, body = c && questionsRequest(c, brand(), w, w === 'cover' ? f.coverType : f.closeType); if (!body) return;
+    const field = w === 'cover' ? 'coverQ' : 'closeQ';
+    ask('q:' + w, body, (r) => { const L = cleanSuggestions(r); if (!L.length) return toast('The AI returned nothing. Try again.'); R.cards = R.cards.filter((x) => x.field !== field).concat(L.map((text) => ({ id: 'k' + (++R.n), field, text }))); });
+  };
   ACT.ctAiFx = (a) => { R.menu = R.menu === a.dataset.f ? null : a.dataset.f; railRefresh(); };
   ACT.ctAiFld = (a) => {
     const c = ctx.ct.current(), field = a.dataset.f, mode = a.dataset.k, body = c && fieldRequest(field, mode, c, brand()); if (!body) return;
@@ -965,7 +998,7 @@ export function installContent(ctx) {
   };
   /** Writes a field through ctx.ct.setField (lock, autosave, approval prompt) and offers one Undo */
   function put(field, text, msg, done) {
-    const path = AI_FIELDS[field], prev = ctx.ct.get(path), cid = R.cid;
+    const path = AI_FIELDS[field] || Q_FIELDS[field], prev = ctx.ct.get(path), cid = R.cid;
     return ctx.ct.setField(path, text, () => { done && done(); aiToast(msg, () => { const c = ctx.ct.current(); if (c && c.id === cid) ctx.ct.setField(path, prev); }); });
   }
   const cardOf = (a) => R.cards.find((x) => x.id === a.dataset.i);

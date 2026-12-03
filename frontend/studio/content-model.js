@@ -67,13 +67,20 @@ export function readyToSend(c, approveRequired) {
   return { ok: true };
 }
 
-/** The slides with fresh objects; a linked first slide shows the hook and a linked last slide the CTA */
+/**
+ * The slides with fresh objects; a linked first slide shows the hook and a linked last slide the CTA. A first Hook
+ * slide with an empty body shows the cover question and a last Your take slide the closing question, until its body
+ * is typed in (qlink false); typed text is never replaced.
+ */
 export function carouselSlides(c) {
   const slides = (c.slides || []).map((s) => ({ ...s, type: migrateSlideType(s.type) }));
-  const hook = c.copy && c.copy.hook, cta = c.copy && c.copy.cta;
+  const hook = c.copy && c.copy.hook, cta = c.copy && c.copy.cta, f = c.formula || {};
   if (slides.length && slides[0].linked) slides[0].title = str(hook);
   const last = slides.length - 1;
   if (last >= 0 && slides[last].linked) slides[last].title = str(cta);
+  const q = (s, t, v) => { if (s && s.type === t && s.qlink !== false && !str(s.body).trim() && str(v).trim()) s.body = str(v).trim(); };
+  q(slides[0], 'hook', f.coverQ);
+  if (last > 0) q(slides[last], 'take', f.closeQ);
   return slides;
 }
 
@@ -136,11 +143,13 @@ export function editSlides(c, fn) {
   const first = before[0], last = before[before.length - 1];
   const next = fn(before.slice());
   return next.map((s, i) => {
-    if (!s.linked) return s;
     const keeps = (s === first && i === 0) || (s === last && i === next.length - 1);
     if (keeps) return s;
     const was = shown[before.indexOf(s)];
-    return { ...s, linked: false, title: was ? was.title : str(s.title) };
+    let o = s;
+    if (s.linked) o = { ...o, linked: false, title: was ? was.title : str(s.title) };
+    if (was && str(was.body) !== str(s.body) && !str(s.body).trim()) o = { ...o, body: was.body, qlink: false }; // a question it showed stays
+    return o;
   });
 }
 
@@ -291,6 +300,40 @@ export function applyPlan(list, plan) {
   if (rest.length && fresh.has(last) && last.type === 'take') out.splice(out.length - 1, 0, ...rest); else out.push(...rest);
   out.forEach((s, j) => { if (fresh.has(s) && ((s.type === 'hook' && j === 0) || (s.type === 'take' && j === out.length - 1))) s.linked = true; });
   return { slides: out, added: fresh.size };
+}
+
+/* ---------- The question helper: cover and closing questions, hook-type rotation, caption first line ---------- */
+
+/** Hook types of the cover question (formula.coverType) and the closing question (formula.closeType) */
+export const Q_TYPES = {
+  cover: [['guess', 'Guess A/B/C'], ['personal', 'Personal experience'], ['side', 'Pick a side']],
+  close: [['side', 'Pick a side'], ['personal', 'Personal experience']],
+};
+const Q_PLURAL = { guess: 'guesses', personal: 'Personal experience', side: 'Pick a side' };
+const dayMs = (d) => { const [y, m, x] = d.split('-').map(Number); return Date.UTC(y, m - 1, x); };
+/** When a content was (or will be) out: its planned date, else its last edit */
+const when = (c) => (validDate(c.date) ? dayMs(c.date) : Number(c.upd) || 0);
+
+/**
+ * A note when the brand's last 3 other covers (by planned date, else last edit) all used the hook type the current
+ * content uses, so covers rotate; '' otherwise.
+ */
+export function coverRotation(contents, current) {
+  const t = current && current.formula && current.formula.coverType;
+  if (!Q_PLURAL[t]) return '';
+  const last = (contents || []).filter((c) => c && c.id !== current.id && c.formula && Q_PLURAL[c.formula.coverType])
+    .sort((a, b) => when(b) - when(a)).slice(0, 3);
+  if (last.length < 3 || last.some((c) => c.formula.coverType !== t)) return '';
+  const others = Q_TYPES.cover.filter(([k]) => k !== t).map(([, l]) => l).join(' or ');
+  return `Your last 3 covers were ${Q_PLURAL[t]}: try ${others}`;
+}
+
+/** The caption with the cover question as its first line (the rest kept; unchanged when it is already first) */
+export function captionWithQ(caption, q) {
+  const cap = str(caption), t = str(q).trim();
+  if (!t) return cap;
+  if (cap.split('\n')[0].trim().toLowerCase() === t.toLowerCase()) return cap;
+  return cap.trim() ? t + '\n' + cap : t;
 }
 
 /** True for a source whose url is an http(s) link */

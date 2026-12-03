@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, canInsert, draftRequest, applyDraft, agentDesignPrompt, GEM_PATTERNS, cleanGems, placeGem, gemsRequest } from './content-ai.js';
+import { aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, canInsert, draftRequest, applyDraft, agentDesignPrompt, GEM_PATTERNS, cleanGems, placeGem, gemsRequest, questionsRequest, Q_FIELDS } from './content-ai.js';
 
 const c = { brief: { idea: 'i', pf: ['ig'], format: 'carousel' }, copy: { hook: 'Hook', body: 'B', cta: 'Buy', caption: 'C' },
   slides: [{ id: 'a', type: 'hook', title: '', body: '', linked: true }, { id: 'b', type: 'take', title: '', body: 'x', linked: true }] };
@@ -140,5 +140,18 @@ describe('gems', () => {
     expect(r.brief.type).toBe('news');
     expect(r.sources).toEqual(['Reuters https://r.com/a']);
     expect(aiRequest('slides', { ...c, formula: { type: 'recap' } }, brand).brief.type).toBe('recap');
+  });
+});
+
+describe('question helper ai', () => {
+  it('asks for questions of a field and an allowed type, with the current question and slides', () => {
+    const x = { ...c, formula: { coverQ: 'Guess?', coverType: 'guess' } };
+    const r = questionsRequest(x, brand, 'cover', 'guess');
+    expect(r).toMatchObject({ action: 'questions', field: 'cover', qtype: 'guess', text: 'Guess?' });
+    expect(r.slides[0].body).toBe('Guess?');
+    expect(questionsRequest(x, brand, 'close', 'guess').qtype).toBeUndefined();
+    expect(questionsRequest(x, brand, 'close', 'side')).toMatchObject({ field: 'close', qtype: 'side' });
+    expect(questionsRequest(x, brand, 'nope', 'side')).toBeNull();
+    expect(Q_FIELDS).toEqual({ coverQ: 'formula.coverQ', closeQ: 'formula.closeQ' });
   });
 });

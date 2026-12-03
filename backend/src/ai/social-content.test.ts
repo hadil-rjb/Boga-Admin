@@ -115,3 +115,26 @@ describe("formula slides and gems", () => {
     expect(parseContentAnswer("gems", JSON.stringify([{ pattern: "why", text: "w" }]))).toEqual({ gems: [{ pattern: "why", text: "w" }] });
   });
 });
+
+describe("questions", () => {
+  const q = (field: "cover" | "close", qtype?: string) => buildContentPrompt({ ...base, action: "questions", field, qtype: qtype as any, slides: [{ type: "hook", title: "Gold" }, { type: "timeline", title: "1980", body: "$850" }] });
+  it("a guess cover asks for one right answer and the slide that reveals it, with the slides given", () => {
+    const p = q("cover", "guess");
+    expect(p.system).toMatch(/exactly one right answer/);
+    expect(p.system).toMatch(/slide/);
+    expect(p.system).toMatch(/3/);
+    expect(p.user).toContain("2. [timeline] 1980 - $850");
+    for (const k of ["trading", "price", "bait", "sensitive"]) expect(p.system.toLowerCase()).toContain(k);
+  });
+  it("uses only the allowed types: a closer never gets a guess", () => {
+    expect(q("close", "guess").system).not.toMatch(/exactly one right answer/);
+    expect(q("close", "side").system).toMatch(/pick a side/i);
+    expect(q("cover", "personal").system).toMatch(/personal experience/i);
+    expect(q("close").system).toMatch(/pick a side/i);
+  });
+  it("parses 3 questions, drops trading, price-prediction and bait questions", () => {
+    const r: any = parseContentAnswer("questions", JSON.stringify(["Guess the year gold hit $850: 1971, 1980 or 2011? Answer on slide 6", "Would you buy gold now?", "Will gold hit a new record this month?", "Comment YES if you agree", "Have you noticed prices rising?", "What drives gold most today?", "Extra?"]));
+    expect(r.suggestions).toEqual(["Guess the year gold hit $850: 1971, 1980 or 2011? Answer on slide 6", "Have you noticed prices rising?", "What drives gold most today?"]);
+    expect(() => parseContentAnswer("questions", JSON.stringify(["Would you buy gold now?"]))).toThrow(ERR);
+  });
+});

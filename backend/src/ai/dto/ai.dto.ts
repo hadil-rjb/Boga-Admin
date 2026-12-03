@@ -77,7 +77,7 @@ export class SocialCaptionDto {
   @IsOptional() @IsString() @Matches(/^data:image\/(png|jpeg|webp);base64,/) @MaxLength(4_000_000) image?: string;
 }
 export class SocialContentDto {
-  @IsIn(["hooks", "body", "cta", "caption", "slides", "improve", "check", "draft", "pillars", "gems"]) action: "hooks" | "body" | "cta" | "caption" | "slides" | "improve" | "check" | "draft" | "pillars" | "gems";
+  @IsIn(["hooks", "body", "cta", "caption", "slides", "improve", "check", "draft", "pillars", "gems", "questions"]) action: "hooks" | "body" | "cta" | "caption" | "slides" | "improve" | "check" | "draft" | "pillars" | "gems" | "questions";
   @IsString() @MinLength(1) @MaxLength(120) brand: string;
   @IsOptional() @IsString() @MaxLength(2000) voice?: string;
   @IsOptional() @IsString() @MaxLength(1000) dos?: string;
@@ -96,7 +96,10 @@ export class SocialContentDto {
   @IsOptional() @IsString() @MaxLength(400) angle?: string;
   @IsOptional() @IsString() @MaxLength(400) why?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(8) @IsString({ each: true }) @MaxLength(200, { each: true }) sources?: string[];
-  @IsOptional() @IsIn(["hook", "body", "cta", "caption"]) field?: "hook" | "body" | "cta" | "caption";
+  /** improve: the copy field; questions: cover | close */
+  @IsOptional() @IsIn(["hook", "body", "cta", "caption", "cover", "close"]) field?: "hook" | "body" | "cta" | "caption" | "cover" | "close";
+  /** questions: the hook type (guess | personal | side) */
+  @IsOptional() @IsIn(["guess", "personal", "side"]) qtype?: "guess" | "personal" | "side";
   @IsOptional() @IsString() @MaxLength(2200) text?: string;
   @IsOptional() @IsIn(["improve", "shorter", "punchier", "voice"]) style?: "improve" | "shorter" | "punchier" | "voice";
 }

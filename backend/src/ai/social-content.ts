@@ -1,8 +1,11 @@
 import { BadGatewayException } from "@nestjs/common";
 
 /** Pure prompt + parser for POST /ai/social-content: suggestions for a post's copy and carousel slides */
-export type ContentAction = "hooks" | "body" | "cta" | "caption" | "slides" | "improve" | "check" | "draft" | "pillars" | "gems";
+export type ContentAction = "hooks" | "body" | "cta" | "caption" | "slides" | "improve" | "check" | "draft" | "pillars" | "gems" | "questions";
 export type ContentField = "hook" | "body" | "cta" | "caption";
+/** The question helper: the cover (slide 1) or closing (last slide) question and its hook type */
+export type QuestionField = "cover" | "close";
+export type QuestionType = "guess" | "personal" | "side";
 /** The Content Formula's slides (old point/stat/quote/cta are still read and mapped) */
 export type SlideType = "hook" | "news" | "why" | "story" | "timeline" | "didyouknow" | "comparison" | "next" | "take";
 export type Slide = { type: SlideType; title: string; body: string };
@@ -14,7 +17,7 @@ export type ContentInput = {
   slides?: { type?: string; title?: string; body?: string }[];
   /** Strategy draft: why this post, the angle, and the sources behind it */
   angle?: string; why?: string; sources?: string[];
-  field?: ContentField; text?: string; style?: "improve" | "shorter" | "punchier" | "voice";
+  field?: ContentField | QuestionField; qtype?: QuestionType; text?: string; style?: "improve" | "shorter" | "punchier" | "voice";
 };
 export type Draft = { brief: { audience: string; message: string }; copy: { hook: string; body: string; cta: string; caption: string }; slides: Slide[] };
 export type PillarDraft = { name: string; desc: string; share: number };
@@ -37,6 +40,15 @@ const FIELDS = ["hook", "body", "cta", "caption", "slides"];
 const LIMIT: Record<ContentField, number> = { hook: 150, body: 400, cta: 150, caption: 2200 };
 const STYLE: Record<string, string> = { improve: "Improve it: clearer and stronger, same meaning.", shorter: "Make it shorter without losing the point.", punchier: "Make it punchier and more direct.", voice: "Rewrite it so it matches the brand voice exactly." };
 const ERR = "The AI answer could not be read — try again";
+/** Hook types allowed per question (Content Formula question bank) */
+const QTYPES: Record<QuestionField, QuestionType[]> = { cover: ["guess", "personal", "side"], close: ["side", "personal"] };
+const QTYPE: Record<QuestionType, string> = {
+  guess: `"guess before you swipe": a question with exactly one right answer (a year, a number, A/B/C options) that a later slide reveals; name that slide, e.g. "Answer on slide 6". Only use a slide that really holds the answer; if none does, give options and say the answer is in the post`,
+  personal: `"personal experience": an everyday question anyone can answer without knowing the topic (e.g. "Have you noticed prices rising on laptops or phones?")`,
+  side: `"pick a side on the story": an informed opinion about the story with 2 or 3 options (e.g. "What drives gold most today: inflation, conflict or central banks?")`,
+};
+/** Questions that are never allowed: trading intent, price prediction, engagement bait */
+const BANNED_Q = [/\b(would|will|should|did) you (buy|sell|invest|trade|short|go long)\b/i, /\b(buying|selling|trading) (now|today|this)\b/i, /(^|[.:!?]\s*)will\b.{0,60}\b(hit|reach|break|cross|fall|drop|rise)\b/i, /\b(price|target) (prediction|target)\b/i, /\b(comment|type|reply|drop) ["“']?(yes|no|a|1|an emoji|🔥)\b/i, /\btag (a|your) friend\b/i];
 
 /** The brand-voice block shared by every content prompt (also used by the strategy prompts) */
 export function brandCommon(b: { brand: string; lang?: string; nets?: string; voice?: string; dos?: string; donts?: string; facts?: string }): string {
@@ -82,9 +94,17 @@ Current copy:
       const shape = `{"brief":{"audience":"...","message":"..."},"copy":{"hook":"...","body":"...","cta":"...","caption":"..."}${carousel ? ',"slides":[{"type":"hook","title":"...","body":"..."}]' : ""}}`;
       return { system: `${common}\nWrite the whole post from the idea: the audience and the key message (one sentence each), then the copy: hook (150 characters max), body (400 characters max), call to action (150 characters max) and caption (2200 characters max, with 3 to 5 hashtags).${carousel ? ` Also write the carousel as 4 to 8 slides, title 120 characters max, body 400 characters max.\n${FORMULA}` : ""} ${json(shape)}`, user: ctx + (why ? `\n${why}` : ""), maxTokens: 4500 };
     }
+    case "questions": {
+      const f: QuestionField = d.field === "close" ? "close" : "cover";
+      const types = d.qtype && QTYPES[f].includes(d.qtype) ? [d.qtype] : QTYPES[f];
+      const where = f === "cover" ? "the cover question (slide 1), for the quick reader who only sees the cover: answerable at once, without swiping" : "the closing question (last slide), for the full reader who swiped everything: an informed opinion on the story";
+      const sl = (Array.isArray(d.slides) ? d.slides : []).filter((s) => s && typeof s === "object").slice(0, 12).map((s, i) => `${i + 1}. [${clip(s.type, 10)}] ${clip(s.title, 120)} - ${clip(s.body, 400)}`).join("\n") || "(none)";
+      return { system: `${common}\nWrite 3 different options for ${where}. ${types.length > 1 ? "Use only these question types" : "Question type"}: ${types.map((t) => QTYPE[t]).join("; ")}.
+Ask about the story, never the reader's trades. Never: trading intent ("Would you buy gold now?"), price prediction ("Will gold hit a record?"), engagement bait ("Comment YES"). For sensitive news (war, sanctions, elections) ask about a date, a number or a historical parallel, never take a side. One question each, 200 characters max, ending with "?" (a guess may add where the answer is). ${json('["question 1", "question 2", "question 3"]')}`, user: `${ctx}\nSlides:\n${sl}`, maxTokens: 1000 };
+    }
     case "pillars": return { system: `${common}\nPropose 3 to 6 content pillars for this brand: the recurring themes its posts will rotate through. Each has a short name (40 characters max), a one-sentence description (200 characters max) and a share: the percentage of posts it gets (whole numbers, adding up to 100). ${json('{"pillars":[{"name":"...","desc":"...","share":40}]}')}`, user: `Industry and brand notes: ${clip(b.idea, 400) || "(none)"}\nAudience: ${aud || "(none)"}`, maxTokens: 1500 };
     case "improve": {
-      const f = d.field && d.field in LIMIT ? d.field : "hook";
+      const f = (d.field && d.field in LIMIT ? d.field : "hook") as ContentField;
       return { system: `${common}\nRewrite the ${f} of the post. ${STYLE[d.style ?? "improve"] ?? STYLE.improve} ${LIMIT[f]} characters max each. Give 3 different versions. ${json('["version 1", "version 2", "version 3"]')}`, user: `${ctx}\n\nText to rewrite (${f}): "${clip(d.text, 2200)}"`, maxTokens: 1500 };
     }
     default: {
@@ -163,6 +183,11 @@ export function parseContentAnswer(action: ContentAction, text: string, format?:
   }
   const arr = Array.isArray(j) ? j : j?.suggestions;
   if (!Array.isArray(arr)) throw new BadGatewayException(ERR);
+  if (action === "questions") {
+    const out = arr.filter((x: any) => typeof x === "string" && x.trim() && !BANNED_Q.some((r) => r.test(x))).map((x: string) => clip(x, 200)).slice(0, 3);
+    if (!out.length) throw new BadGatewayException(ERR);
+    return { suggestions: out };
+  }
   const max = action === "caption" || action === "improve" ? 2200 : action === "body" ? 400 : 150;
   const n = action === "hooks" ? 5 : 3;
   const out = arr.filter((x: any) => typeof x === "string" && x.trim()).map((x: string) => (action === "caption" || action === "improve" ? String(x).trim().slice(0, max) : clip(x, max))).slice(0, action === "improve" ? 3 : n);
