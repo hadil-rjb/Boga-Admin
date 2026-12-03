@@ -1,1 +1,1 @@
-{"collection":"@nestjs/schematics","sourceRoot":"src","compilerOptions":{"assets":[{"include":"footage/shared/*.mjs","outDir":"dist/src"}]}}
+{"collection":"@nestjs/schematics","sourceRoot":"src","compilerOptions":{"assets":[{"include":"footage/shared/*.mjs","outDir":"dist/src"},{"include":"social/strategy/shared/*.mjs","outDir":"dist/src"}]}}
