@@ -162,6 +162,15 @@ describe('content calendar helpers', () => {
     expect(matches(c, { statuses: new Set() })).toBe(true); // none picked = all
     expect(matches({}, { q: 'x' })).toBe(false);
   });
+  it('matches filters pillars (empty or missing = all; content with no pillar is hidden by a pillar filter)', () => {
+    const c = { title: 'Rates', status: 'Idea', pillar: 'edu' };
+    expect(matches(c, { pillars: new Set(['edu']) })).toBe(true);
+    expect(matches(c, { pillars: new Set(['mkt']) })).toBe(false);
+    expect(matches(c, { pillars: new Set(['mkt', 'edu']), statuses: new Set(['Idea']), q: 'rat' })).toBe(true);
+    expect(matches(c, { pillars: new Set() })).toBe(true);
+    expect(matches(c, { pillars: null })).toBe(true);
+    expect(matches({ title: 'No pillar' }, { pillars: new Set(['edu']) })).toBe(false);
+  });
   it('planDate sets or clears the date on a copy', () => {
     const c = { id: 'a', status: 'Writing', date: '2026-11-21' };
     const moved = planDate(c, '2026-12-01');

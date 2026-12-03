@@ -18,6 +18,7 @@ import { BOGA_LOGO } from './assets/bogaLogo';
 import { createRuntime } from './runtime';
 import { migrateIdeas, ideasFrom } from './content-model.js';
 import { installContent } from './content-ui.js';
+import { installStrategy, installStrategyView } from './strategy-ui.js';
 import { buildPages as buildTplPages, pageTemplates } from './content-fill.js';
 import * as PATH from './paths';
 import * as MO from './motion';
@@ -688,7 +689,7 @@ function renderSide() {
       <button class="it on" data-act="ws"><span class="ico">${ic('globe', 16)}</span><span class="grow"><b>Social Media Admin</b><small>Social &amp; Publishing</small></span>${ic('check', 14, 'faint')}</button>
     </div>
   </div>
-  <nav class="nav" id="nav">${NAV.map(([k, l, i]) => `<a href="#/${k}" data-k="${k}">${ic(i)}${l}</a>`).join('')}</nav>
+  <nav class="nav" id="nav">${NAV.map(([k, l, i]) => `<a href="#/${k}" data-k="${k}">${ic(i)}${l}${k === 'content' ? pendingBadge() : ''}</a>`).join('')}</nav>
   ${ugAllowed() ? `<a class="sb-ug" id="sideUsage" href="#/usage" data-act="goUsage" title="Open AI usage">${sbUsage()}</a>` : ''}
   <div class="me">
     <div class="menu" id="meMenu" hidden>
@@ -702,6 +703,9 @@ function renderSide() {
     <button data-act="me">${userAv()}<span class="grow"><b style="font-size:14px;font-weight:500;display:block">${esc(user.name)}</b><small class="muted xs-t">${esc(user.email)}</small></span>${ic('chevD', 16, 'muted')}</button>
   </div>`;
 }
+/** The Content item's count of post ideas waiting for the active brand (S.stPending, kept by strategy-ui.js) */
+const pendingBadge = () => { const n = S.stPending | 0; return n > 0 ? `<em class="nav-n" title="${n} post idea${n === 1 ? '' : 's'} waiting"><span aria-hidden="true">${n > 99 ? '99+' : n}</span><span class="nav-sr">, ${n} post idea${n === 1 ? '' : 's'} waiting</span></em>` : ''; };
+function paintPending() { const a = $('#nav a[data-k="content"]'); if (!a) return; const o = a.querySelector('.nav-n'); if (o) o.remove(); a.insertAdjacentHTML('beforeend', pendingBadge()); }
 const userAv = () => user.avatar
   ? `<span class="av img" style="background-image:url(${esc(user.avatar)})"></span>`
   : `<span class="av">${esc((user.name || '?').charAt(0).toUpperCase())}</span>`;
@@ -1291,7 +1295,7 @@ document.addEventListener('input', (e) => { if (e.target.id === 'stq') { ST.q = 
 
 /* ---------- Brand kit (one per brand workspace) ---------- */
 const BK = { tab: 'info' };
-const BKTABS = [['info', 'Info & guidelines', 'doc'], ['logos', 'Logos & assets', 'image'], ['colors', 'Colors', 'palette'], ['type', 'Typography', 'type'], ['tpl', 'Templates', 'layout'], ['ds', 'Design system', 'wand'], ['set', 'Settings', 'settings']];
+const BKTABS = [['info', 'Info & guidelines', 'doc'], ['logos', 'Logos & assets', 'image'], ['colors', 'Colors', 'palette'], ['type', 'Typography', 'type'], ['tpl', 'Templates', 'layout'], ['ds', 'Design system', 'wand'], ['strategy', 'Strategy', 'trend'], ['set', 'Settings', 'settings']];
 function setupItems() {
   const b = brand();
   return [
@@ -2494,7 +2498,7 @@ const showTab = () => { const b = $('.splitnav button.on'); b && b.scrollIntoVie
 /* ---------- Profile (same sections and API as Blog Admin → Profile) ---------- */
 const PR = { sec: 'info', u: null, f: null, pw: { c: '', a: '', b: '' }, show: {}, loading: null };
 const PR_ROLE = { admin: 'Owner', editor: 'Editor', viewer: 'Viewer' };
-const PR_NOTIFS = [['editorial', 'Editorial reminders', 'Upcoming publications, new posts and publishing gaps.'], ['seo', 'SEO alerts', 'Missing meta descriptions, alt text and long titles.'], ['gsc', 'Search Console', 'Connection status and indexing alerts.']];
+const PR_NOTIFS = [['editorial', 'Editorial reminders', 'Upcoming publications, new posts and publishing gaps.'], ['seo', 'SEO alerts', 'Missing meta descriptions, alt text and long titles.'], ['gsc', 'Search Console', 'Connection status and indexing alerts.'], ['strategy', 'Content strategy', 'Post ideas waiting for approval in the Social Media workspace.']];
 const PR_SECS = [['info', 'Profile settings', 'user'], ['notif', 'Notifications', 'bell'], ['sec', 'Password & security', 'lock'], ['sess', 'Session', 'logout']];
 const prForm = (u) => ({ name: u.name || '', email: u.email || '', job: u.job || '', bio: u.bio || '' });
 function prLoad() {
@@ -2506,7 +2510,7 @@ function prLoad() {
 async function prPatch(extra) {
   const u = PR.u, n = u.notifications || {};
   try {
-    const r = await api('/auth/me', { method: 'PATCH', body: { name: u.name, email: u.email, job: u.job || '', bio: u.bio || '', avatar: u.avatar || '', notifications: { seo: n.seo !== false, editorial: n.editorial !== false, gsc: n.gsc !== false }, ...extra } });
+    const r = await api('/auth/me', { method: 'PATCH', body: { name: u.name, email: u.email, job: u.job || '', bio: u.bio || '', avatar: u.avatar || '', notifications: { seo: n.seo !== false, editorial: n.editorial !== false, gsc: n.gsc !== false, strategy: n.strategy !== false }, ...extra } });
     PR.u = { ...u, ...r }; Object.assign(user, { name: PR.u.name, email: PR.u.email, avatar: PR.u.avatar }); renderSide(); return true;
   } catch (e) { toast(e.message || 'Could not save your profile'); return false; }
 }
@@ -2656,7 +2660,7 @@ Object.assign(ACT, {
   prNotif: async (a) => {
     const k = a.dataset.k, n = { ...(PR.u.notifications || {}) }; n[k] = n[k] === false;
     a.classList.toggle('on', n[k]); a.setAttribute('aria-pressed', n[k]);
-    if (await prPatch({ notifications: { seo: n.seo !== false, editorial: n.editorial !== false, gsc: n.gsc !== false } })) PR.u.notifications = n; else rerender();
+    if (await prPatch({ notifications: { seo: n.seo !== false, editorial: n.editorial !== false, gsc: n.gsc !== false, strategy: n.strategy !== false } })) PR.u.notifications = n; else rerender();
   },
   prShow: (a) => { PR.show[a.dataset.k] = !PR.show[a.dataset.k]; rerender(); },
   prPwReset: () => { PR.pw = { c: '', a: '', b: '' }; rerender(); },
@@ -8464,7 +8468,7 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
   /* ---------- news topics: per brand and language (brand.newsTopics), suggested from what the brand does ---------- */
   const TOPIC_SETS = [
     [/crypto|bitcoin|blockchain|web3|token/i, { en: ['bitcoin', 'ethereum', 'crypto', 'stablecoin', 'crypto etf'], ar: ['بيتكوين', 'إيثريوم', 'العملات المشفرة'] }],
-    [/trad|forex|\bfx\b|broker|cfd|invest|financ|bank|wealth|market|bourse|capital|asset|fund|stock/i, { en: ['gold', 'silver', 'oil', 'forex', 'dollar', 'fed', 'inflation', 'stocks', 'bitcoin'], ar: ['الذهب', 'الفضة', 'النفط', 'الدولار', 'الفيدرالي', 'التضخم', 'الأسهم', 'بيتكوين'] }],
+    [/fintech|trad|forex|\bfx\b|broker|cfd|invest|financ|bank|wealth|market|bourse|capital|asset|fund|stock/i, { en: ['gold', 'silver', 'oil', 'forex', 'dollar', 'fed', 'inflation', 'stocks', 'bitcoin'], ar: ['الذهب', 'الفضة', 'النفط', 'الدولار', 'الفيدرالي', 'التضخم', 'الأسهم', 'بيتكوين'] }],
     [/real estate|property|propert|immobil|housing/i, { en: ['real estate', 'housing', 'mortgage', 'interest rates'], ar: ['العقارات', 'الرهن العقاري', 'أسعار الفائدة'] }],
     [/tech|software|saas|\bai\b|digital|design|agency|startup/i, { en: ['ai', 'software', 'startups', 'apple', 'google'], ar: ['الذكاء الاصطناعي', 'التكنولوجيا', 'الشركات الناشئة'] }],
   ];
@@ -13563,7 +13567,12 @@ const wrapEd = (w) => {
 const edApi = { all: () => edAll(), stage: () => edStage(), panel: () => edPanel(), props: () => edProps(), pages: () => edPages(), rail: () => edRail() };
 /* the shell (video-studio.js) takes videos over: rail, transport, timeline and inspector; the footage editor is its `video` source */
 /* the Content calendar (#/content); the content page, AI rail and Send to Studio extend this ctx */
-installContent({ S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, save: () => save(), persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, scope: runtime.scope });
+/* STV: the post ideas' hooks shared by both (content-ui adds undoToast, changed, draft and showIdeas; strategy-ui the cache, ✦ Plan, the Ideas tab and the idea popover) */
+const STV = {};
+installContent({ S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, save: () => save(), persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV, scope: runtime.scope });
+installStrategy({ ACT, BKP, ic, esc, toast, user, brand, save: () => save(), persist, api, rerender, scope: runtime.scope });
+installStrategyView({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, route, STV, paintPending,
+  openSettings: () => { BK.tab = 'strategy'; if (location.hash === '#/brand') route(); else location.hash = '#/brand'; }, scope: runtime.scope });
 /* a design sent from Content opens with its fill notice: text that found no layer (Copy) and text longer than its box
    (Select). It is a panel over the canvas, not a modal, so Select can show the layer while every row stays; only OK or
    the close button dismisses it, which deletes d.fillNotice (synced like any edit). Left open, it shows again next time. */

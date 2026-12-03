@@ -40,6 +40,11 @@ import { VersionsService } from "./versions.service";
 import { SocialDesignComment, SocialDesignCommentSchema } from "./schemas/comment.schema";
 import { CommentsController } from "./comments.controller";
 import { CommentsService } from "./comments.service";
+import { SocialProposal, SocialProposalSchema } from "./schemas/proposal.schema";
+import { SocialStrategyRun, SocialStrategyRunSchema } from "./schemas/strategy-run.schema";
+import { StrategyController } from "./strategy/strategy.controller";
+import { StrategyScheduler } from "./strategy/strategy.scheduler";
+import { StrategyService } from "./strategy/strategy.service";
 
 /** Social Media workspace: brands, designs, posts, settings, connected accounts, publishing and Figma import (collections prefixed social_). */
 @Module({
@@ -61,9 +66,11 @@ import { CommentsService } from "./comments.service";
       { name: SocialNotionPage.name, schema: SocialNotionPageSchema },
       { name: SocialDesignVersion.name, schema: SocialDesignVersionSchema },
       { name: SocialDesignComment.name, schema: SocialDesignCommentSchema },
+      { name: SocialProposal.name, schema: SocialProposalSchema },
+      { name: SocialStrategyRun.name, schema: SocialStrategyRunSchema },
     ]),
   ],
-  controllers: [SocialWorkspaceController, SocialBrandsController, VersionsController, CommentsController, PublishingController, FigmaController, CalendarController, MarketsController, AutomationsController, NotionController, BrandGuideController, DesignSystemController],
-  providers: [WorkspaceService, BrandsService, VersionsService, CommentsService, ConnectionsService, PublisherService, PostVideoStore, PublishScheduler, LiveRenderService, FigmaService, CalendarService, MarketsService, AutomationsService, NotionService],
+  controllers: [SocialWorkspaceController, SocialBrandsController, VersionsController, CommentsController, PublishingController, FigmaController, CalendarController, MarketsController, AutomationsController, NotionController, BrandGuideController, DesignSystemController, StrategyController],
+  providers: [WorkspaceService, BrandsService, VersionsService, CommentsService, ConnectionsService, PublisherService, PostVideoStore, PublishScheduler, LiveRenderService, FigmaService, CalendarService, MarketsService, AutomationsService, NotionService, StrategyService, StrategyScheduler],
 })
 export class SocialModule {}

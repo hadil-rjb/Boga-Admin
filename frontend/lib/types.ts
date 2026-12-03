@@ -6,7 +6,7 @@ export type Article = {
 export type UpcomingArticle = Article & { scheduledAt: string };
 export type User = {
   name: string; email: string; job: string; bio: string; role: "admin" | "editor" | "viewer" | "link"; avatar: string;
-  notifications: { seo?: boolean; editorial?: boolean; gsc?: boolean };
+  notifications: { seo?: boolean; editorial?: boolean; gsc?: boolean; strategy?: boolean };
 };
 export type GscStatus = { configured: boolean; connected: boolean; site: string; domain: string; connectedAt: string | null };
 export type GscRow = { key: string; clicks: number; impressions: number; ctr: number; position: number };

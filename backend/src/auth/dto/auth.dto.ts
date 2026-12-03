@@ -16,6 +16,7 @@ class NotificationsDto {
   @IsOptional() @IsBoolean() seo?: boolean;
   @IsOptional() @IsBoolean() editorial?: boolean;
   @IsOptional() @IsBoolean() gsc?: boolean;
+  @IsOptional() @IsBoolean() strategy?: boolean;
 }
 export class UpdateProfileDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(80) name?: string;

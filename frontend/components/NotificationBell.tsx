@@ -6,8 +6,9 @@ import { IconBtn, btn } from "./ui";
 import { useData } from "@/lib/data";
 import { ago, checks, today } from "@/lib/seo";
 import { api } from "@/lib/api";
+import { strategyAlerts, type PendingBrand } from "@/lib/strategy-alerts";
 
-type N = { id: string; k: "seo" | "editorial" | "gsc" | "gscUp" | "gscDown"; t: string; d: string; href: string };
+type N = { id: string; k: "seo" | "editorial" | "gsc" | "gscUp" | "gscDown" | "strategy"; t: string; d: string; href: string };
 type Monitor = { week: { start: string; end: string } | null; alerts: { id: string; tone: "pos" | "neg"; text: string; href: string }[] };
 const KIND: Record<N["k"], { icon: IconKey; cls: string }> = {
   seo: { icon: "alert", cls: "bg-negative-bg text-negative" },
@@ -15,6 +16,7 @@ const KIND: Record<N["k"], { icon: IconKey; cls: string }> = {
   gsc: { icon: "search", cls: "bg-pill text-text-2" },
   gscUp: { icon: "trendUp", cls: "bg-positive-bg text-positive" },
   gscDown: { icon: "trendDown", cls: "bg-negative-bg text-negative" },
+  strategy: { icon: "cal", cls: "bg-accent/[.08] text-accent" },
 };
 const KEY = "uxb.r";
 const readIds = (): string[] => { try { return JSON.parse(localStorage.getItem(KEY) || "[]"); } catch { return []; } };
@@ -32,6 +34,10 @@ export default function NotificationBell() {
   const [mon, setMon] = useState<Monitor | null>(null);
   const gscOn = gsc.connected && user.notifications?.gsc !== false && user.role !== "link";
   useEffect(() => { if (!gscOn) { setMon(null); return; } api<Monitor>("/gsc/monitor").then(setMon).catch(() => setMon(null)); }, [gscOn]);
+  // AI content strategy: post ideas waiting for approval, per brand (Owners and Editors)
+  const [strat, setStrat] = useState<PendingBrand[]>([]);
+  const stratOn = user.notifications?.strategy !== false && user.role !== "viewer" && user.role !== "link";
+  useEffect(() => { if (!stratOn) { setStrat([]); return; } api<PendingBrand[]>("/social/strategy/pending").then((r) => setStrat(Array.isArray(r) ? r : [])).catch(() => setStrat([])); }, [stratOn]);
   useEffect(() => {
     if (!open) return;
     const d = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
@@ -61,8 +67,9 @@ export default function NotificationBell() {
       mon.alerts.forEach((a) => L.push({ id: "w" + a.id, k: a.tone === "pos" ? "gscUp" : "gscDown", t: a.text, d: wk, href: a.href }));
     }
     if (on("gsc") && !gsc.connected) L.push({ id: "gsc", k: "gsc", t: "Search Console is not connected — no performance data yet", d: "Search Console", href: "/settings?s=gsc" });
+    L.push(...strategyAlerts(strat, { strategy: pr.strategy, role: user.role }));
     return L;
-  }, [A, gsc.connected, user.notifications, mon]);
+  }, [A, gsc.connected, user.notifications, user.role, mon, strat]);
 
   const unread = list.filter((n) => !rd.includes(n.id));
   const view = tab === "unread" ? unread : list;

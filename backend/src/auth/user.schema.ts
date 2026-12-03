@@ -6,6 +6,7 @@ class Notifications {
   @Prop({ default: true }) seo: boolean;
   @Prop({ default: true }) editorial: boolean;
   @Prop({ default: true }) gsc: boolean;
+  @Prop({ default: true }) strategy: boolean;
 }
 
 @Schema({ timestamps: true })

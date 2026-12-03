@@ -64,3 +64,26 @@ describe("parseContentAnswer", () => {
     expect(() => parseContentAnswer("body", "[]")).toThrow(ERR);
   });
 });
+
+describe("parseContentAnswer draft and pillars", () => {
+  const draft = { brief: { audience: "a", message: "m" }, copy: { hook: "h".repeat(300), body: "b", cta: "c", caption: "cap" }, slides: [{ type: "hook", title: "1", body: "" }, { type: "point", title: "2", body: "" }, { type: "point", title: "3", body: "" }, { type: "cta", title: "4", body: "" }] };
+  it("clips the hook and gives no slides for a single post", () => {
+    const r: any = parseContentAnswer("draft", JSON.stringify(draft));
+    expect(r.draft.copy.hook.length).toBe(150);
+    expect(r.draft.slides).toEqual([]);
+  });
+  it("keeps 4-8 slides for a carousel", () => {
+    const r: any = parseContentAnswer("draft", JSON.stringify(draft), "carousel");
+    expect(r.draft.slides).toHaveLength(4);
+  });
+  it("returns at most 6 pillars", () => {
+    const p = Array.from({ length: 9 }, (_, i) => ({ name: "P" + i, desc: "d", share: 10 }));
+    const r: any = parseContentAnswer("pillars", JSON.stringify({ pillars: p }));
+    expect(r.pillars).toHaveLength(6);
+  });
+  it("builds draft and pillars prompts with angle and why", () => {
+    const d = buildContentPrompt({ ...base, action: "draft", angle: "ANGLE-X", why: "WHY-Y", sources: ["S-Z"] });
+    expect(d.user).toMatch(/ANGLE-X[\s\S]*WHY-Y[\s\S]*S-Z/);
+    expect(buildContentPrompt({ ...base, action: "pillars" }).system).toContain("3 to 6");
+  });
+});

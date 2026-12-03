@@ -238,6 +238,18 @@ export class AiService {
     return { text: String(j.choices?.[0]?.message?.content ?? ""), model };
   }
 
+  /** The content strategist's AI call (plan or trends): throttled per user and logged in AI usage under "Content strategy" / "Content trends" */
+  async strategy(kind: "plan" | "trends", system: string, user: string, maxTokens: number, actor: Actor) {
+    this.throttle(actor.id ?? "anon");
+    return this.complete(system, user, { maxTokens, feature: kind === "plan" ? "Content strategy" : "Content trends" });
+  }
+
+  /** Whether the workspace default provider has a key, so AI features can fall back instead of failing */
+  async hasKey() {
+    const s = await this.load();
+    return !!this.key(s, s.provider);
+  }
+
   /** Caption for a social post, in the brand's voice, with the provider chosen in Settings → AI */
   async socialCaption(d: SocialCaptionDto, actor: Actor) {
     this.throttle(actor.id ?? "anon");
@@ -259,7 +271,7 @@ Only state facts that appear on the slides; never invent figures, dates or promi
     this.throttle(actor.id ?? "anon");
     const { system, user, maxTokens } = buildContentPrompt(d);
     const { text, model } = await this.complete(system, user, { maxTokens, feature: "Post content" });
-    return { ...parseContentAnswer(d.action, text), model };
+    return { ...parseContentAnswer(d.action, text, d.brief?.format), model };
   }
 
   /**
