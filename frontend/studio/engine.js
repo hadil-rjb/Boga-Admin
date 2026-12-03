@@ -18,6 +18,7 @@ import { BOGA_LOGO } from './assets/bogaLogo';
 import { createRuntime } from './runtime';
 import { migrateIdeas, ideasFrom } from './content-model.js';
 import { installContent } from './content-ui.js';
+import { installStrategy } from './strategy-ui.js';
 import { buildPages as buildTplPages, pageTemplates } from './content-fill.js';
 import * as PATH from './paths';
 import * as MO from './motion';
@@ -1292,7 +1293,7 @@ document.addEventListener('input', (e) => { if (e.target.id === 'stq') { ST.q = 
 
 /* ---------- Brand kit (one per brand workspace) ---------- */
 const BK = { tab: 'info' };
-const BKTABS = [['info', 'Info & guidelines', 'doc'], ['logos', 'Logos & assets', 'image'], ['colors', 'Colors', 'palette'], ['type', 'Typography', 'type'], ['tpl', 'Templates', 'layout'], ['ds', 'Design system', 'wand'], ['set', 'Settings', 'settings']];
+const BKTABS = [['info', 'Info & guidelines', 'doc'], ['logos', 'Logos & assets', 'image'], ['colors', 'Colors', 'palette'], ['type', 'Typography', 'type'], ['tpl', 'Templates', 'layout'], ['ds', 'Design system', 'wand'], ['strategy', 'Strategy', 'trend'], ['set', 'Settings', 'settings']];
 function setupItems() {
   const b = brand();
   return [
@@ -13565,6 +13566,7 @@ const edApi = { all: () => edAll(), stage: () => edStage(), panel: () => edPanel
 /* the shell (video-studio.js) takes videos over: rail, transport, timeline and inspector; the footage editor is its `video` source */
 /* the Content calendar (#/content); the content page, AI rail and Send to Studio extend this ctx */
 installContent({ S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, save: () => save(), persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, scope: runtime.scope });
+installStrategy({ ACT, BKP, ic, esc, toast, user, brand, save: () => save(), persist, api, rerender, scope: runtime.scope });
 /* a design sent from Content opens with its fill notice: text that found no layer (Copy) and text longer than its box
    (Select). It is a panel over the canvas, not a modal, so Select can show the layer while every row stays; only OK or
    the close button dismisses it, which deletes d.fillNotice (synced like any edit). Left open, it shows again next time. */

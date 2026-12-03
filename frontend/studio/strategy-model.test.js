@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   PILLAR_COLORS, REJECT_REASONS, normalizeStrategy, isSetUp, weekStart, followingWeek, isoWeekKey,
-  openSlots, pillarDeficits, weekProgress, proposalToContent,
+  openSlots, pillarDeficits, weekProgress, proposalToContent, cleanPillarSuggestions, addPillars, COUNTRY_CODES,
 } from './strategy-model.js';
 
 const strat = { rhythm: { perWeek: 3, days: [1, 3, 5] } };
@@ -152,5 +152,32 @@ describe('proposalToContent', () => {
       copy: { hook: '', body: '', cta: 'Go', caption: '' },
       strategy: { proposalId: 'x1', why: 'W', sources: ['s'] },
     });
+  });
+});
+
+describe('pillar suggestions', () => {
+  it('cleans an untrusted response: names required, no duplicates, clipped, at most 6', () => {
+    const r = { pillars: [{ name: ' Education ', desc: 'd', share: '30' }, { name: 'education' }, { name: '' }, null, { name: 'B', share: -4 }, ...Array.from({ length: 9 }, (_, i) => ({ name: 'P' + i }))] };
+    const out = cleanPillarSuggestions(r);
+    expect(out).toHaveLength(6);
+    expect(out[0]).toEqual({ name: 'Education', desc: 'd', share: 30 });
+    expect(out[1]).toEqual({ name: 'B', desc: '', share: 0 });
+    expect(cleanPillarSuggestions(null)).toEqual([]);
+    expect(cleanPillarSuggestions({ pillars: 'x' })).toEqual([]);
+  });
+  it('adds without overwriting: skips existing names, stops at 6, fresh ids, shares balance after normalize', () => {
+    const have = [{ id: 'pl1', name: 'Product', share: 100, desc: '' }];
+    const next = addPillars(have, [{ name: 'product' }, { name: 'Trust', desc: 'x', share: 50 }, { name: 'Culture' }]);
+    expect(next.map((p) => p.name)).toEqual(['Product', 'Trust', 'Culture']);
+    expect(new Set(next.map((p) => p.id)).size).toBe(3);
+    expect(have).toHaveLength(1);
+    const st = normalizeStrategy({ pillars: next });
+    expect(st.pillars.reduce((a, p) => a + p.share, 0)).toBe(100);
+    const full = addPillars(Array.from({ length: 5 }, (_, i) => ({ id: 'pl' + (i + 1), name: 'N' + i, share: 20 })), [{ name: 'a' }, { name: 'b' }]);
+    expect(full).toHaveLength(6);
+  });
+  it('exports the supported markets without Tunisia', () => {
+    expect(COUNTRY_CODES).toContain('FR');
+    expect(COUNTRY_CODES).not.toContain('TN');
   });
 });

@@ -11,8 +11,8 @@ export const PILLAR_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6
 export const REJECT_REASONS = ['Off-brand', 'Not timely', 'Already covered', 'Too generic'];
 
 /* Mirrors COUNTRY_CODES in backend/src/social/calendar/feeds.ts (that file is TypeScript, so it is repeated here) */
-const COUNTRY_CODES = ['US', 'EU', 'GB', 'JP', 'CN', 'CA', 'AU', 'NZ', 'CH', 'DE', 'FR', 'IT', 'ES'];
-const MAX_PILLARS = 6;
+export const COUNTRY_CODES = ['US', 'EU', 'GB', 'JP', 'CN', 'CA', 'AU', 'NZ', 'CH', 'DE', 'FR', 'IT', 'ES'];
+export const MAX_PILLARS = 6;
 const RECENT_DAYS = 60;
 
 const str = (v) => (typeof v === 'string' ? v : '');
@@ -68,6 +68,38 @@ export function normalizeStrategy(s, brand) {
   }
 
   return { pillars, rhythm: { perWeek, days, formats: { single, carousel } }, auto: src.auto === true, countries };
+}
+
+/** Pillar suggestions from the AI response (untrusted): named, clipped, shares as numbers, no duplicate names, at most 6 */
+export function cleanPillarSuggestions(r) {
+  const seen = new Set(), out = [];
+  for (const p of (r && Array.isArray(r.pillars) ? r.pillars : [])) {
+    if (!p || typeof p !== 'object') continue;
+    const name = str(p.name).trim().slice(0, 60), key = name.toLowerCase();
+    if (!name || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ name, desc: str(p.desc).trim().slice(0, 200), share: Math.max(0, num(p.share, 0)) });
+    if (out.length >= MAX_PILLARS) break;
+  }
+  return out;
+}
+
+/** The pillar list after adding suggestions: ones whose name is already there are skipped, the list stops at 6, and new ids never clash. Shares are left for normalizeStrategy to balance (a suggestion without a share gets an equal one) */
+export function addPillars(pillars, adds) {
+  const list = (Array.isArray(pillars) ? pillars : []).map((p) => ({ ...p }));
+  const names = new Set(list.map((p) => str(p.name).trim().toLowerCase()));
+  const ids = new Set(list.map((p) => p.id));
+  for (const a of Array.isArray(adds) ? adds : []) {
+    if (list.length >= MAX_PILLARS) break;
+    const name = str(a && a.name).trim();
+    if (!name || names.has(name.toLowerCase())) continue;
+    names.add(name.toLowerCase());
+    let n = list.length + 1; while (ids.has('pl' + n)) n++;
+    ids.add('pl' + n);
+    const share = num(a.share, 0) > 0 ? num(a.share, 0) : Math.round(100 / (list.length + 1));
+    list.push({ id: 'pl' + n, name, desc: str(a.desc), share });
+  }
+  return list;
 }
 
 /** Whether the strategy has enough pillars (3) to plan from */
