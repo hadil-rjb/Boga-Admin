@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { canMove, readyToSend, carouselSlides, ideaId, migrateIdeas, ideasFrom, designGone, newContent,
   starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, newSlide, withBrandDefaults,
-  CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate } from './content-model.js';
+  CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, SLIDE_TYPES, SLIDE_LABELS, migrateSlideType, migrateSlides,
+  slideWords, CONTENT_TYPES, formulaPlan, applyPlan, sourceOk, VALUE_TYPES } from './content-model.js';
 
 describe('content model', () => {
   it('only Owners approve', () => {
@@ -39,7 +40,7 @@ describe('content model', () => {
       .toEqual([{ t: 'X', cat: 'Edu', p: 50, tpl: 'quote', cid: 'a' }]);
   });
   it('linked first and last slides follow hook and CTA until edited', () => {
-    const c = { copy: { hook: 'H', cta: 'C' }, slides: [{ type: 'hook', title: '', linked: true }, { type: 'point', title: 'P' }, { type: 'cta', title: '', linked: true }] };
+    const c = { copy: { hook: 'H', cta: 'C' }, slides: [{ type: 'hook', title: '', linked: true }, { type: 'why', title: 'P' }, { type: 'take', title: '', linked: true }] };
     expect(carouselSlides(c).map((s) => s.title)).toEqual(['H', 'P', 'C']);
     expect(c.slides[0].title).toBe('');
     const edited = { ...c, slides: [{ type: 'hook', title: 'mine', linked: false }, ...c.slides.slice(1)] };
@@ -58,9 +59,9 @@ describe('content model', () => {
 });
 
 describe('content page helpers', () => {
-  it('a carousel starts with a linked hook, two points and a linked CTA', () => {
+  it('a carousel starts with a linked hook, news, why and a linked take', () => {
     const s = starterSlides();
-    expect(s.map((x) => x.type)).toEqual(['hook', 'point', 'point', 'cta']);
+    expect(s.map((x) => x.type)).toEqual(['hook', 'news', 'why', 'take']);
     expect(s.map((x) => !!x.linked)).toEqual([true, false, false, true]);
     expect(new Set(s.map((x) => x.id)).size).toBe(4);
   });
@@ -86,10 +87,16 @@ describe('content page helpers', () => {
     expect(captionRoom('x'.repeat(300), ['x'], L).left).toBe(-20);
     expect(captionRoom('hi', [], L)).toBeNull();
   });
-  it('slide hint is soft and only past the limits', () => {
-    expect(slideHint({ title: 'x'.repeat(60), body: 'y'.repeat(220) })).toBe('');
-    expect(slideHint({ title: 'x'.repeat(61) })).toMatch(/title 61\/60/);
-    expect(slideHint({ body: 'y'.repeat(221) })).toMatch(/body 221\/220/);
+  it('slide words: 15-25 is the aim, amber past 25, red past 40', () => {
+    const w = (n) => ({ title: 'Big title', body: Array.from({ length: n - 2 }, () => 'word').join(' ') });
+    expect(slideWords(w(25))).toEqual({ n: 25, level: '' });
+    expect(slideWords(w(26))).toEqual({ n: 26, level: 'warn' });
+    expect(slideWords(w(40)).level).toBe('warn');
+    expect(slideWords(w(41)).level).toBe('over');
+    expect(slideWords({ title: '  ', body: '' })).toEqual({ n: 0, level: '' });
+    expect(slideHint(w(20))).toBe('');
+    expect(slideHint(w(30))).toMatch(/30 words/);
+    expect(slideHint(w(45))).toMatch(/40 max/);
   });
   it('status moves follow canMove', () => {
     const c = { status: 'In review', copy: { hook: 'h' }, brief: { message: 'm' } };
@@ -185,5 +192,63 @@ describe('content calendar helpers', () => {
     expect(() => planDate({}, '2026-02-30')).toThrow();
     expect(() => planDate({}, '21/11/2026')).toThrow();
     expect(() => planDate({}, 20261121)).toThrow();
+  });
+});
+
+describe('formula slides', () => {
+  it('has the formula slide types with labels', () => {
+    expect(SLIDE_TYPES).toEqual(['hook', 'news', 'why', 'story', 'timeline', 'didyouknow', 'comparison', 'next', 'take']);
+    expect(SLIDE_TYPES.map((t) => SLIDE_LABELS[t])).toEqual(['Hook', 'News', 'Why it matters', 'Story', 'Timeline', 'Did you know', 'Comparison', "What's next", 'Your take']);
+    expect(VALUE_TYPES).toEqual(['why', 'story', 'timeline', 'didyouknow', 'comparison']);
+  });
+  it('maps old slide types on load', () => {
+    expect(['point', 'stat', 'quote', 'cta', 'hook', 'timeline', 'weird', undefined].map(migrateSlideType))
+      .toEqual(['why', 'didyouknow', 'story', 'take', 'hook', 'timeline', 'why', 'why']);
+    const old = [{ id: 'a', type: 'point', title: 'x' }, { id: 'b', type: 'take' }];
+    const out = migrateSlides(old);
+    expect(out.map((s) => s.type)).toEqual(['why', 'take']);
+    expect(out[1]).toBe(old[1]); expect(old[0].type).toBe('point');
+    expect(migrateSlides(out)).toBe(out); // nothing to change: same list
+    expect(carouselSlides({ copy: {}, slides: [{ type: 'cta', title: 'T' }] })[0].type).toBe('take');
+  });
+  it('content types and plans follow the playbook', () => {
+    expect(CONTENT_TYPES.map(([k]) => k)).toEqual(['news', 'education', 'recap', 'greeting', 'calendar']);
+    const big = formulaPlan('news');
+    expect(big.format).toBe('carousel');
+    expect(big.slides).toEqual(['hook', 'news', 'why', 'story', 'story', 'timeline', 'next', 'take']);
+    expect(big.reason).toMatch(/8 slides/);
+    expect(formulaPlan('news', { size: 'small' }).slides).toEqual(['hook', 'news', 'why', 'next', 'take']);
+    const edu = formulaPlan('education').slides; expect(edu.length).toBeGreaterThanOrEqual(6); expect(edu.length).toBeLessThanOrEqual(8);
+    const rec = formulaPlan('recap').slides; expect(rec.length).toBeGreaterThanOrEqual(6); expect(rec.length).toBeLessThanOrEqual(10);
+    for (const t of ['news', 'education', 'recap']) { const s = formulaPlan(t).slides; expect([s[0], s[1], s[s.length - 1]]).toEqual(['hook', 'news', 'take']); }
+    expect(formulaPlan('greeting')).toMatchObject({ format: 'single', slides: [] });
+    expect(formulaPlan('calendar')).toMatchObject({ format: 'single', slides: [] });
+    expect(formulaPlan('calendar', { why: true })).toMatchObject({ format: 'carousel', slides: ['hook', 'why'] });
+    expect(formulaPlan('nope')).toBeNull();
+  });
+  it('use this plan adds the missing empty slides in order and keeps every typed slide', () => {
+    const h = { id: 'h', type: 'hook', title: '', linked: true }, w = { id: 'w', type: 'why', title: 'Mine', body: 'typed' }, t = { id: 't', type: 'take', title: '', linked: true };
+    const { slides, added } = applyPlan([h, w, t], formulaPlan('news', { size: 'small' }));
+    expect(slides.map((s) => s.type)).toEqual(['hook', 'news', 'why', 'next', 'take']);
+    expect(added).toBe(2);
+    expect(slides[0]).toBe(h); expect(slides[2]).toBe(w); expect(slides[4]).toBe(t);
+    expect(slides[1]).toMatchObject({ title: '', body: '' });
+  });
+  it('a plan on an empty list links the new hook and take; extra slides are kept before the closing take', () => {
+    const { slides } = applyPlan([], formulaPlan('news', { size: 'small' }));
+    expect(slides.map((s) => !!s.linked)).toEqual([true, false, false, false, true]);
+    const extra = { id: 'x', type: 'comparison', title: 'A vs B' };
+    const r = applyPlan([extra], formulaPlan('news', { size: 'small' }));
+    expect(r.slides.map((s) => s.type)).toEqual(['hook', 'news', 'why', 'next', 'comparison', 'take']);
+    expect(r.slides).toContain(extra);
+    expect(applyPlan([extra], formulaPlan('greeting')).slides).toEqual([extra]);
+  });
+  it('a source url must be http(s)', () => {
+    expect(sourceOk({ label: 'Reuters', url: 'https://reuters.com/x' })).toBe(true);
+    expect(sourceOk({ url: 'http://a.b' })).toBe(true);
+    expect(sourceOk({ url: 'javascript:alert(1)' })).toBe(false);
+    expect(sourceOk({ url: 'ftp://a.b' })).toBe(false);
+    expect(sourceOk({ url: 'reuters.com' })).toBe(false);
+    expect(sourceOk(null)).toBe(false);
   });
 });

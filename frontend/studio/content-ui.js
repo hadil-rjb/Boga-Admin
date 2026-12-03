@@ -6,12 +6,12 @@
    the Ideas tab), drawn and run by strategy-ui.js through ctx.STV (this file adds undoToast, changed, draft and
    showIdeas to it). The old #/content/strategy lands on the calendar.
    ============================================================ */
-import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, draftRequest, applyDraft, agentDesignPrompt } from './content-ai.js';
+import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, draftRequest, applyDraft, agentDesignPrompt, GEM_PATTERNS, cleanGems, placeGem, gemsRequest } from './content-ai.js';
 import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './content-fill.js';
 import { OCCASION_GROUPS, occasionsIn, brandGroups, suggestGroups, isFintech, hasOccasion, seasonalContent } from './occasions.js';
 import { PILLAR_COLORS, normalizeStrategy, isSetUp, calendarSlots, weekProgress, pillarDeficits } from './strategy-model.js';
 import { reconcile, pillarIndex, withPillarIds } from './strategy-view.js';
-import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
+import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, slideWords, SLIDE_LABELS, migrateSlides, CONTENT_TYPES, formulaPlan, applyPlan, sourceOk, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
 
 export function installContent(ctx) {
   const { agentDesign, S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, save: saveAll, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV = {} } = ctx;
@@ -263,7 +263,6 @@ export function installContent(ctx) {
   const label = (s) => (!approveOn() && s === 'Approved' ? 'Ready' : s);
   const getP = (o, path) => path.split('.').reduce((x, k) => (x == null ? x : x[k]), o);
   const setP = (o, path, v) => { const ks = path.split('.'), last = ks.pop(); ks.reduce((x, k) => (x[k] = x[k] && typeof x[k] === 'object' ? x[k] : {}), o)[last] = v; };
-  const capWord = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const when = (t) => (t ? new Date(t).toLocaleString('en', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
   const pageEl = () => document.querySelector('.ct-page[data-cid]');
   const cur = (a) => { const el = a && a.closest && a.closest('.ct-page[data-cid]'); return el ? find(el.dataset.cid) : null; };
@@ -325,7 +324,8 @@ export function installContent(ctx) {
     const n = PLATFORMS[r.net] ? PLATFORMS[r.net].n : r.net;
     return r.left >= 0 ? { t: `${r.left.toLocaleString('en')} left (${n})`, cls: r.left < r.limit * 0.1 ? 'near' : '' } : { t: `${(-r.left).toLocaleString('en')} over (${n})`, cls: 'over' };
   }
-  const briefSum = (c) => { const b = c.brief || {}; return [b.objective, b.format === 'carousel' ? 'Carousel' : 'Single', (b.pf || []).filter((k) => PLATFORMS[k]).map((k) => PLATFORMS[k].n).join(', '), b.message].filter(Boolean).join(' · '); };
+  const typeLabel = (c) => { const t = CONTENT_TYPES.find(([k]) => k === (c.formula || {}).type); return t ? t[1] : ''; };
+  const briefSum = (c) => { const b = c.brief || {}; return [typeLabel(c), b.objective, b.format === 'carousel' ? 'Carousel' : 'Single', (b.pf || []).filter((k) => PLATFORMS[k]).map((k) => PLATFORMS[k].n).join(', '), b.message].filter(Boolean).join(' · '); };
   const copySum = (c) => String((c.copy || {}).hook || '').trim() || 'No hook yet';
   const netList = (pf) => { const L = Object.keys(PLATFORMS).filter((k) => (S.platforms || {})[k] || pf.includes(k)); return L.length ? L : Object.keys(PLATFORMS); };
 
@@ -346,31 +346,54 @@ export function installContent(ctx) {
     const fmt = `<div class="ct-f"><div class="ct-fl"><span class="ct-lab" id="ctFmtL">Format</span></div><div class="seg ct-fmt" role="group" aria-labelledby="ctFmtL">${[['single', 'Single'], ['carousel', 'Carousel']].map(([v, l]) => `<button type="button" class="${(v === 'carousel') === carousel ? 'on' : ''}" data-act="ctFmt" data-v="${v}" aria-pressed="${(v === 'carousel') === carousel}" ${d}>${l}</button>`).join('')}</div></div>`;
     const nets = `<div class="ct-f"><div class="ct-fl"><span class="ct-lab" id="ctPfL">Networks</span><span class="xs-t muted">Sets the caption limit</span></div><div class="chips" role="group" aria-labelledby="ctPfL">${netList(pf).map((k) => `<button type="button" class="chip ${pf.includes(k) ? 'on' : ''}" data-act="ctNetPick" data-k="${k}" aria-pressed="${pf.includes(k)}" ${d}>${esc(PLATFORMS[k].n)}</button>`).join('')}</div></div>`;
     const filled = !!(String(b.message || '').trim() && b.objective && pf.length);
-    return sec('brief', 'Brief', briefSum(c), field(c, 'brief.idea', 'Idea', { ph: 'One line: what is this post about?' }) + obj
+    return sec('brief', 'Brief', briefSum(c), field(c, 'brief.idea', 'Idea', { ph: 'One line: what is this post about?' }) + typeField(c) + obj
       + field(c, 'brief.audience', 'Audience', { area: 1, rows: 2, ph: 'Who it is for' })
       + field(c, 'brief.message', 'Key message', { req: 1, ph: 'The one sentence people should remember' })
       + `<div class="ct-two">${fmt}${nets}</div>`, !filled);
+  }
+  /** Content type chips and, once picked, the formula's format and slide plan with Use this plan */
+  function typeField(c) {
+    const f = c.formula || {}, d = dis(c);
+    const chips = `<div class="chips" role="group" aria-labelledby="ctTypeL">${CONTENT_TYPES.map(([k, l]) => `<button type="button" class="chip ${f.type === k ? 'on' : ''}" data-act="ctType" data-v="${k}" aria-pressed="${f.type === k}" ${d}>${esc(l)}</button>`).join('')}</div>`;
+    const plan = formulaPlan(f.type, f);
+    let box = '';
+    if (plan) {
+      const runs = []; plan.slides.forEach((t) => { const r = runs[runs.length - 1]; if (r && r.t === t) r.n++; else runs.push({ t, n: 1 }); });
+      const list = runs.map((r) => SLIDE_LABELS[r.t] + (r.n > 1 ? ' ×' + r.n : '')).join(' · ');
+      const opt = f.type === 'news'
+        ? `<div class="seg ct-pseg" role="group" aria-label="Story size">${[['big', 'Big story'], ['small', 'Update']].map(([v, l]) => { const on = (f.size === 'small' ? 'small' : 'big') === v; return `<button type="button" class="${on ? 'on' : ''}" data-act="ctPlanOpt" data-k="size" data-v="${v}" aria-pressed="${on}" ${d}>${l}</button>`; }).join('')}</div>`
+        : f.type === 'calendar' ? `<button type="button" class="chip ${f.why ? 'on' : ''}" data-act="ctPlanOpt" data-k="why" aria-pressed="${!!f.why}" ${d}>+ Why it matters</button>` : '';
+      box = `<div class="ct-plan">${ic(plan.format === 'carousel' ? 'layers' : 'doc', 16)}<div class="grow"><p class="sm-t">${esc(plan.reason)}</p>${list ? `<p class="xs-t muted">${esc(list)}</p>` : ''}</div>${opt}<button type="button" class="btn secondary sm" data-act="ctPlan" ${d}>Use this plan</button></div>`;
+    }
+    return `<div class="ct-f"><div class="ct-fl"><span class="ct-lab" id="ctTypeL">Content type</span></div>${chips}${box}</div>`;
+  }
+  /** Sources behind the facts (label + http(s) link), edited as rows */
+  function sourcesField(c) {
+    const L = c.sources || [], d = dis(c), r = ro(c);
+    const rows = L.map((x, i) => { const bad = !!String(x.url || '').trim() && !sourceOk(x);
+      return `<li class="ct-src"><input class="inp" data-ct-src="label" data-i="${i}" value="${esc(x.label || '')}" placeholder="Label" aria-label="Source ${i + 1} label" maxlength="120" ${r}><input class="inp${bad ? ' bad' : ''}" type="url" data-ct-src="url" data-i="${i}" value="${esc(x.url || '')}" placeholder="https://…" aria-label="Source ${i + 1} link" aria-invalid="${bad}" maxlength="500" ${r}><button type="button" class="btn ghost icon sm" data-act="ctSrcDel" data-i="${i}" title="Remove" aria-label="Remove source ${i + 1}" ${d}>${ic('x', 14)}</button></li>`; }).join('');
+    return `<div class="ct-f"><div class="ct-fl"><span class="ct-lab">Sources</span><span class="xs-t muted">For facts with numbers or dates</span></div>${rows ? `<ul class="ct-srcs">${rows}</ul>` : ''}<button type="button" class="btn ghost sm ct-srcadd" data-act="ctSrcAdd" ${d}>${ic('plus', 14)}Add source</button></div>`;
   }
   function copySec(c) {
     const k = capInfo(c);
     return sec('copy', 'Copy', copySum(c), field(c, 'copy.hook', 'Hook', { req: 1, ph: 'The first line that stops the scroll' })
       + field(c, 'copy.body', 'Body', { area: 1, rows: 4, ph: 'The post text' })
       + field(c, 'copy.cta', 'Call to action', { ph: 'What should people do next?' })
-      + field(c, 'copy.caption', 'Caption', { area: 1, rows: 4, ph: 'The caption that goes out with the post', extra: `<span class="ct-cnt xs-t ${k.cls}" data-ct-cap aria-live="polite">${esc(k.t)}</span>` }), true);
+      + field(c, 'copy.caption', 'Caption', { area: 1, rows: 4, ph: 'The caption that goes out with the post', extra: `<span class="ct-cnt xs-t ${k.cls}" data-ct-cap aria-live="polite">${esc(k.t)}</span>` }) + sourcesField(c), true);
   }
   function slideRow(c, s, i, shown) {
-    const v = shown[i] || s, ed = canEdit(c), d = dis(c), r = ro(c), hint = slideHint(v), n = i + 1;
+    const v = shown[i] || s, ed = canEdit(c), d = dis(c), r = ro(c), w = slideWords(v), n = i + 1;
     return `<li class="ct-slide" data-ct-slide="${esc(s.id)}">
       <button type="button" class="ct-grip" ${ed ? 'draggable="true"' : 'disabled'} data-ct-grip="${esc(s.id)}" aria-label="Move slide ${n}: drag, or press the up and down arrows" title="Drag to reorder">${ic('menu', 16)}</button>
       <span class="ct-sn" aria-hidden="true">${n}</span>
       <div class="ct-sf">
-        <div class="ct-srow"><select class="field ct-stype" data-cts="type" aria-label="Slide ${n} type" ${d}>${SLIDE_TYPES.map((t) => `<option value="${t}" ${s.type === t ? 'selected' : ''}>${capWord(t)}</option>`).join('')}</select>
+        <div class="ct-srow"><select class="field ct-stype" data-cts="type" aria-label="Slide ${n} type" ${d}>${SLIDE_TYPES.map((t) => `<option value="${t}" ${s.type === t ? 'selected' : ''}>${esc(SLIDE_LABELS[t])}</option>`).join('')}</select>
+          <span class="ct-wc xs-t ${w.level}" data-ct-wc title="${esc(slideHint(v) || '15–25 words per slide')}">${w.n} word${w.n === 1 ? '' : 's'}</span>
           ${s.linked ? `<span class="chip ct-link" data-ct-link>Follows the ${i === 0 ? 'hook' : 'CTA'}</span>` : ''}<span class="grow"></span>
           <button type="button" class="btn ghost icon sm" data-act="ctSlideDup" data-sid="${esc(s.id)}" title="Duplicate" aria-label="Duplicate slide ${n}" ${d}>${ic('copy', 16)}</button>
           <button type="button" class="btn ghost icon sm" data-act="ctSlideDel" data-sid="${esc(s.id)}" title="Delete" aria-label="Delete slide ${n}" ${d}>${ic('trash', 16)}</button></div>
         <input class="inp" data-cts="title" value="${esc(v.title)}" placeholder="Title" aria-label="Slide ${n} title" ${r}>
         <textarea class="inp ta ct-sbody" data-cts="body" rows="2" placeholder="Body (optional)" aria-label="Slide ${n} body" ${r}>${esc(v.body)}</textarea>
-        <p class="ct-hint xs-t" data-ct-hint ${hint ? '' : 'hidden'}>${ic('alert', 14)}<span>${esc(hint)}</span></p>
       </div></li>`;
   }
   function slidesSec(c) {
@@ -405,6 +428,7 @@ export function installContent(ctx) {
     if (!c) return `<div class="ct-page">${M.id ? `<div class="ct-head"><span class="grow"></span><span class="ct-mx"><button type="button" class="btn ghost icon sm" data-ct-close title="Close (Esc)" aria-label="Close">${ic('x', 18)}</button></span></div>` : `<a class="btn ghost sm" href="#/content">${ic('chevL', 16)}Content</a>`}<div class="empty">${ic('doc', 28)}<p>This content isn’t in ${esc((brand() || {}).name || 'this brand')}. It was deleted, or it belongs to another brand.</p></div></div>`;
     if (P.id !== id) {
       flush(); P.id = id; P.open = {};
+      c.slides = migrateSlides(c.slides || []); // old point/stat/quote/cta map to the formula types (saved with the next edit)
       if (c.status === 'Writing' && role() !== 'viewer' && fillDefaults(c)) saveContent(c); // brand audience and CTA in empty fields
     }
     const carousel = (c.brief || {}).format === 'carousel';
@@ -447,8 +471,8 @@ export function installContent(ctx) {
     const cs = el.querySelector('[data-ct-sum="copy"]'); if (cs) cs.textContent = copySum(c);
   }
   function hintOf(row, s) {
-    const h = row.querySelector('[data-ct-hint]'), t = slideHint(s); if (!h) return;
-    h.hidden = !t; const sp = h.querySelector('span'); if (sp) sp.textContent = t;
+    const h = row.querySelector('[data-ct-wc]'), w = slideWords(s); if (!h) return;
+    h.textContent = `${w.n} word${w.n === 1 ? '' : 's'}`; h.className = 'ct-wc xs-t ' + w.level; h.title = slideHint(s) || '15–25 words per slide';
   }
   /** Approved content (approval on): confirm, move it back to Writing, then run `then` */
   function unlock(c, then) {
@@ -506,9 +530,33 @@ export function installContent(ctx) {
     const pf = new Set(b.pf || []); pf.has(k) ? pf.delete(k) : pf.add(k);
     b.pf = Object.keys(PLATFORMS).filter((x) => pf.has(x)); commit(c); paint();
   });
+  ACT.ctType = edit((c, a) => {
+    const f = c.formula || (c.formula = {}), v = a.dataset.v; if (!CONTENT_TYPES.some(([k]) => k === v)) return;
+    f.type = f.type === v ? '' : v; commit(c); paint();
+  });
+  ACT.ctPlanOpt = edit((c, a) => {
+    const f = c.formula || (c.formula = {});
+    if (a.dataset.k === 'size') f.size = a.dataset.v === 'small' ? 'small' : 'big'; else if (a.dataset.k === 'why') f.why = !f.why; else return;
+    commit(c); paint();
+  });
+  /** Use this plan: sets the format and adds the plan's missing slides, empty, in order (typed slides stay) */
+  ACT.ctPlan = edit((c) => {
+    const f = c.formula || {}, plan = formulaPlan(f.type, f); if (!plan) return;
+    const b = c.brief || (c.brief = {}); b.format = plan.format;
+    if (plan.format !== 'carousel') { commit(c); paint(); return toast('Single post'); }
+    let added = 0;
+    c.slides = editSlides(c, (arr) => { const r = applyPlan(arr, plan); added = r.added; return r.slides; });
+    P.open.slides = true; commit(c); paint();
+    toast(added ? `${added} slide${added > 1 ? 's' : ''} added` : 'Your slides already follow this plan');
+  });
+  ACT.ctSrcAdd = edit((c) => {
+    c.sources = [...(c.sources || []), { label: '', url: '' }]; commit(c); paint();
+    const n = document.querySelector(`[data-ct-src="label"][data-i="${c.sources.length - 1}"]`); n && n.focus();
+  });
+  ACT.ctSrcDel = edit((c, a) => { const i = +a.dataset.i; c.sources = (c.sources || []).filter((_, j) => j !== i); commit(c); paint(); });
   ACT.ctSlideAdd = edit((c) => {
-    const s = newSlide('point');
-    c.slides = editSlides(c, (arr) => { const at = arr.length && arr[arr.length - 1].type === 'cta' ? arr.length - 1 : arr.length; arr.splice(at, 0, s); return arr; });
+    const s = newSlide('why');
+    c.slides = editSlides(c, (arr) => { const at = arr.length && arr[arr.length - 1].type === 'take' ? arr.length - 1 : arr.length; arr.splice(at, 0, s); return arr; });
     commit(c); paint(); focusSlide(s.id);
   });
   ACT.ctSlideDup = edit((c, a) => {
@@ -710,6 +758,12 @@ export function installContent(ctx) {
     const t = e.target, el = t.closest && t.closest('.ct-page[data-cid]'); if (!el) return;
     const c = find(el.dataset.cid); if (!c || !canEdit(c) || locked(c)) return;
     if (t.dataset.ctf) { if (!FIELDS.has(t.dataset.ctf)) return; setP(c, t.dataset.ctf, t.value); deps(el, c); return queue(c); }
+    if (t.dataset.ctSrc) {
+      const k = t.dataset.ctSrc, x = (c.sources || [])[+t.dataset.i]; if (!x || (k !== 'label' && k !== 'url')) return;
+      x[k] = t.value.slice(0, k === 'url' ? 500 : 120);
+      if (k === 'url') { const bad = !!t.value.trim() && !sourceOk(x); t.classList.toggle('bad', bad); t.setAttribute('aria-invalid', String(bad)); }
+      return queue(c);
+    }
     const row = t.closest('[data-ct-slide]'), k = t.dataset.cts;
     if (!row || (k !== 'title' && k !== 'body')) return;
     const s = (c.slides || []).find((x) => x.id === row.dataset.ctSlide); if (!s) return;
@@ -744,9 +798,9 @@ export function installContent(ctx) {
   document.addEventListener('pointerdown', (e) => { const t = e.target; if (t && t.readOnly && askEdit(t)) e.preventDefault(); });
   /** On approved content, a field the user tries to edit opens the "needs approval again" confirm; true when it did */
   function askEdit(t) {
-    const ds = (t && t.dataset) || {}; if (!(ds.ctf || ds.cts === 'title' || ds.cts === 'body')) return false;
+    const ds = (t && t.dataset) || {}; if (!(ds.ctf || ds.ctSrc || ds.cts === 'title' || ds.cts === 'body')) return false;
     const el = t.closest('.ct-page[data-ct-locked]'); if (!el) return false;
-    const row = t.closest('[data-ct-slide]'), sel = ds.ctf ? `[data-ctf="${ds.ctf}"]` : `[data-ct-slide="${CSS.escape(row.dataset.ctSlide)}"] [data-cts="${ds.cts}"]`;
+    const row = t.closest('[data-ct-slide]'), sel = ds.ctf ? `[data-ctf="${ds.ctf}"]` : ds.ctSrc ? `[data-ct-src="${ds.ctSrc}"][data-i="${ds.i}"]` : `[data-ct-slide="${CSS.escape(row.dataset.ctSlide)}"] [data-cts="${ds.cts}"]`;
     unlock(find(el.dataset.cid), () => { const n = document.querySelector(sel); n && n.focus(); });
     return true;
   }
@@ -817,8 +871,8 @@ export function installContent(ctx) {
      value for one Undo in the toast. Slides come as a preview (Use all / Add); Check lists issues with a Fix button.
      All writes go through ctx.ct.setField / setSlides, so the approved lock, autosave and "needs approval again" apply.
      ============================================================ */
-  const R = { cid: null, cards: [], slides: null, issues: null, busy: new Set(), n: 0, menu: null };
-  const RAIL = [['hooks', 'Suggest 5 hooks', 'Suggesting…'], ['body', 'Draft the body', 'Drafting…'], ['slides', 'Plan the slides', 'Planning…'], ['caption', 'Write the caption', 'Writing…'], ['check', 'Check against brand voice', 'Checking…']];
+  const R = { cid: null, cards: [], slides: null, issues: null, gems: null, busy: new Set(), n: 0, menu: null };
+  const RAIL = [['hooks', 'Suggest 5 hooks', 'Suggesting…'], ['body', 'Draft the body', 'Drafting…'], ['slides', 'Plan the slides', 'Planning…'], ['gems', 'Find gems', 'Finding…'], ['caption', 'Write the caption', 'Writing…'], ['check', 'Check against brand voice', 'Checking…']];
   const railOn = (c) => !!c && canEdit(c);
   const railBusy = (c) => R.busy.size > 0 || (!!c && D.has(c.id));
   const aiToast = (msg, undo) => {
@@ -829,7 +883,7 @@ export function installContent(ctx) {
   const cardsOf = (field) => R.cards.filter((k) => k.field === field);
   function railHTML(c) {
     const carousel = (c.brief || {}).format === 'carousel';
-    const btns = RAIL.filter(([k]) => k !== 'slides' || carousel).map(([k, l, w]) => {
+    const btns = RAIL.filter(([k]) => (k !== 'slides' && k !== 'gems') || carousel).map(([k, l, w]) => {
       const on = R.busy.has(k);
       return `<button type="button" class="btn secondary sm ct-aib" data-act="ctAi" data-k="${k}" ${railBusy(c) ? 'disabled' : ''} ${on ? 'aria-busy="true"' : ''}>${on ? `<i class="spin"></i>${w}` : `${ic('wand', 14)}${l}`}</button>`;
     }).join('');
@@ -839,12 +893,14 @@ export function installContent(ctx) {
       <div class="ct-sugb"><button type="button" class="btn secondary sm" data-act="ctAiAll">Use all</button><button type="button" class="btn ghost sm" data-act="ctAiSlDis">Dismiss</button></div></div>` : '';
     const is = R.issues ? `<div class="ct-sug" data-ct-iss><span class="xs-t muted ct-sugf">Brand voice check</span>${R.issues.length ? R.issues.map((x, i) => `<div class="ct-iss"><b>${esc(AI_FIELD_LABEL[x.field] || x.field)}</b><p>${esc(x.problem)}</p>${x.fixable ? `<p class="xs-t muted">${esc(x.fix)}</p><button type="button" class="btn secondary sm" data-act="ctAiFix" data-i="${i}">Fix</button>` : ''}</div>`).join('') : '<p>Nothing to fix. This reads in your brand voice.</p>'}
       <div class="ct-sugb"><button type="button" class="btn ghost sm" data-act="ctAiIsDis">Dismiss</button></div></div>` : '';
-    return `<div class="card ct-ai"><b class="ct-aih">${ic('wand', 16)}AI suggestions</b><p class="xs-t muted">Nothing changes until you press Use.</p>${D.has(c.id) ? '<p class="xs-t" role="status"><i class="spin" aria-hidden="true"></i> Drafting the brief, copy and slides…</p>' : ''}<div class="ct-aibs">${btns}</div>${cards}${sl}${is}</div>`;
+    const gm = (R.gems || []).map((g, i) => `<div class="ct-sug" data-ct-gem="${i}"><span class="xs-t muted ct-sugf">${esc(GEM_PATTERNS[g.pattern] || 'Gem')}</span><p class="ct-pre">${esc(g.text)}</p>
+      <div class="ct-sugb"><button type="button" class="btn secondary sm" data-act="ctGemUse" data-i="${i}">Use</button><button type="button" class="btn ghost sm" data-act="ctGemDis" data-i="${i}">Dismiss</button></div></div>`).join('');
+    return `<div class="card ct-ai"><b class="ct-aih">${ic('wand', 16)}AI suggestions</b><p class="xs-t muted">Nothing changes until you press Use.</p>${D.has(c.id) ? '<p class="xs-t" role="status"><i class="spin" aria-hidden="true"></i> Drafting the brief, copy and slides…</p>' : ''}<div class="ct-aibs">${btns}</div>${cards}${gm}${sl}${is}</div>`;
   }
   /** Fills the rail and the fields' ✦ slots; runs after every render of the page */
   function railPaint() {
     const el = pageEl(), c = el && find(el.dataset.cid); if (!el || !c) return;
-    if (R.cid !== c.id) Object.assign(R, { cid: c.id, cards: [], slides: null, issues: null, busy: new Set(), menu: null });
+    if (R.cid !== c.id) Object.assign(R, { cid: c.id, cards: [], slides: null, issues: null, gems: null, busy: new Set(), menu: null });
     const rail = el.querySelector('[data-ct-rail]'); if (rail) rail.innerHTML = railOn(c) ? railHTML(c) : '';
     el.querySelectorAll('[data-ct-fx]').forEach((x) => {
       const f = x.dataset.ctFx.replace('copy.', '');
@@ -872,6 +928,7 @@ export function installContent(ctx) {
     const c = ctx.ct.current(), k = a.dataset.k; if (!c) return;
     if (k === 'slides') return ask('slides', aiRequest('slides', c, brand()), (r) => { const L = cleanSlides(r); R.slides = L; if (!L.length) toast('The AI returned no slides. Try again.'); });
     if (k === 'check') return ask('check', aiRequest('check', c, brand()), (r) => { R.issues = cleanIssues(r); });
+    if (k === 'gems') return ask('gems', gemsRequest(c, brand()), (r) => { const L = cleanGems(r); R.gems = L.length ? L : null; if (!L.length) toast('The AI found no gems. Add more to the brief and try again.'); });
     const field = k === 'hooks' ? 'hook' : k;
     ask(k, aiRequest(k, c, brand()), (r) => { const L = cleanSuggestions(r); if (!L.length) return toast('The AI returned nothing. Try again.'); R.cards = R.cards.filter((x) => x.field !== field).concat(L.map((text) => ({ id: 'k' + (++R.n), field, text }))); });
   };
@@ -934,10 +991,17 @@ export function installContent(ctx) {
   };
   ACT.ctAiAdd = (a) => {
     const s = R.slides && R.slides[+a.dataset.i]; if (!s) return;
-    const cur = slidesNow().map((x) => ({ ...x })), last = cur[cur.length - 1], at = last && last.type === 'cta' && last.linked ? cur.length - 1 : cur.length;
+    const cur = slidesNow().map((x) => ({ ...x })), last = cur[cur.length - 1], at = last && last.type === 'take' && last.linked ? cur.length - 1 : cur.length;
     cur.splice(at, 0, { ...s, linked: false });
     const i = +a.dataset.i; useSlides(cur, 'Slide added', () => { R.slides = R.slides && R.slides.filter((_, j) => j !== i); railRefresh(); });
   };
+  /** Use on a gem: into the first empty value slide, else a new Did you know slide before Your take (one Undo) */
+  ACT.ctGemUse = (a) => {
+    const i = +a.dataset.i, g = R.gems && R.gems[i]; if (!g) return;
+    const { slides, index } = placeGem(slidesNow().map((x) => ({ ...x })), g.text);
+    useSlides(slides, `Gem added to slide ${index + 1}`, () => { R.gems = R.gems && R.gems.filter((_, j) => j !== i); if (R.gems && !R.gems.length) R.gems = null; railRefresh(); });
+  };
+  ACT.ctGemDis = (a) => { const i = +a.dataset.i; R.gems = R.gems && R.gems.filter((_, j) => j !== i); if (R.gems && !R.gems.length) R.gems = null; railRefresh(); };
   ACT.ctAiFix = (a) => {
     const x = R.issues && R.issues[+a.dataset.i]; if (!x || !x.fixable) return;
     put(x.field, x.fix, `${AI_FIELD_LABEL[x.field]} fixed`, () => { R.issues = R.issues && R.issues.filter((y) => y !== x); railRefresh(); });

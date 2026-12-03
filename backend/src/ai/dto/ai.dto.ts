@@ -77,7 +77,7 @@ export class SocialCaptionDto {
   @IsOptional() @IsString() @Matches(/^data:image\/(png|jpeg|webp);base64,/) @MaxLength(4_000_000) image?: string;
 }
 export class SocialContentDto {
-  @IsIn(["hooks", "body", "cta", "caption", "slides", "improve", "check", "draft", "pillars"]) action: "hooks" | "body" | "cta" | "caption" | "slides" | "improve" | "check" | "draft" | "pillars";
+  @IsIn(["hooks", "body", "cta", "caption", "slides", "improve", "check", "draft", "pillars", "gems"]) action: "hooks" | "body" | "cta" | "caption" | "slides" | "improve" | "check" | "draft" | "pillars" | "gems";
   @IsString() @MinLength(1) @MaxLength(120) brand: string;
   @IsOptional() @IsString() @MaxLength(2000) voice?: string;
   @IsOptional() @IsString() @MaxLength(1000) dos?: string;
@@ -88,7 +88,7 @@ export class SocialContentDto {
   @IsOptional() @IsString() @MaxLength(400) hashtags?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(7) @IsIn(["ig", "li", "x", "fb", "tt", "tg", "yt"], { each: true }) networks?: string[];
   /** The post's brief: idea, objective, audience, message, format (single | carousel) */
-  @IsOptional() @IsObject() brief?: { idea?: string; objective?: string; audience?: string; message?: string; format?: string };
+  @IsOptional() @IsObject() brief?: { idea?: string; objective?: string; audience?: string; message?: string; format?: string; type?: string };
   /** The copy written so far */
   @IsOptional() @IsObject() copy?: { hook?: string; body?: string; cta?: string; caption?: string };
   @IsOptional() @IsArray() @ArrayMaxSize(30) slides?: { type?: string; title?: string; body?: string }[];

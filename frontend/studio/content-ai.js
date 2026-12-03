@@ -3,7 +3,7 @@
    and the brand, validates what comes back (it is untrusted text) and works out what Use / Insert / Fix would write,
    so the UI never overwrites a field without a visible, undoable step. Unit-tested (content-ai.test.js).
    ============================================================ */
-import { carouselSlides, newSlide, SLIDE_TYPES } from './content-model.js';
+import { carouselSlides, newSlide, migrateSlideType, sourceOk, VALUE_TYPES } from './content-model.js';
 
 const str = (v) => (v == null ? '' : String(v));
 const clip = (v, n) => str(v).slice(0, n);
@@ -26,7 +26,7 @@ export function aiRequest(action, content, brand = {}, extra = {}) {
     brand: clip(b.name, 120).trim() || 'Brand', voice: clip(b.voice, 2000), dos: clip(b.dos, 1000), donts: clip(b.donts, 1000),
     lang: clip(b.lang, 40) || 'English', audience: clip(b.audience, 300), cta: clip(b.cta, 200), hashtags: clip(b.hashtags, 400),
     networks: ((c.brief || {}).pf || []).filter((k) => NETS.includes(k)).slice(0, 7),
-    brief: Object.fromEntries(['idea', 'objective', 'audience', 'message', 'format'].map((k) => [k, clip((c.brief || {})[k], 2000)])),
+    brief: { ...Object.fromEntries(['idea', 'objective', 'audience', 'message', 'format'].map((k) => [k, clip((c.brief || {})[k], 2000)])), type: clip((c.formula || {}).type, 20) },
     copy: Object.fromEntries(['hook', 'body', 'cta', 'caption'].map((k) => [k, clip((c.copy || {})[k], 2200)])),
     slides: carouselSlides(c).slice(0, 30).map((s) => ({ type: str(s.type), title: clip(s.title, 300), body: clip(s.body, 1000) })),
   };
@@ -49,11 +49,43 @@ export function cleanSuggestions(r) {
   return ((r && r.suggestions) || []).map((s) => str(s).trim()).filter(Boolean);
 }
 
-/** Slides from a response: known types only (else 'point'), never linked (AI text is not mirrored from hook/CTA) */
+/** Slides from a response: formula types (old ones mapped, unknown → why), never linked (AI text is not mirrored from hook/CTA) */
 export function cleanSlides(r) {
   return ((r && r.slides) || []).filter((s) => s && typeof s === 'object').map((s) => ({
-    type: SLIDE_TYPES.includes(s.type) ? s.type : 'point', title: str(s.title).trim(), body: str(s.body).trim(), linked: false,
+    type: migrateSlideType(s.type), title: str(s.title).trim(), body: str(s.body).trim(), linked: false,
   })).filter((s) => s.title || s.body);
+}
+
+/** The six gem patterns of the Content Formula (each value slide carries one) */
+export const GEM_PATTERNS = { last: 'The last time it happened', number: 'The number made real', daily: 'The link to daily life', why: 'The simple why', turn: 'The turning point', who: 'Who is behind it' };
+
+/** Gems from a response: known pattern and some text, at most 5 */
+export function cleanGems(r) {
+  return ((r && r.gems) || []).filter((g) => g && typeof g === 'object' && Object.hasOwn(GEM_PATTERNS, g.pattern) && str(g.text).trim())
+    .map((g) => ({ pattern: g.pattern, text: str(g.text).trim() })).slice(0, 5);
+}
+
+/** The 'gems' request: the normal body plus the content's sources (label and link) as facts to build on */
+export function gemsRequest(content, brand) {
+  const body = aiRequest('gems', content, brand);
+  const sources = ((content && content.sources) || []).filter(sourceOk).map((s) => clip(`${str(s.label).trim()} ${str(s.url).trim()}`.trim(), 200)).slice(0, 8);
+  if (sources.length) body.sources = sources;
+  return body;
+}
+
+/**
+ * The slide list with a gem placed: { slides, index }. It goes into the body of the first empty value slide
+ * (why/story/timeline/didyouknow/comparison), else a new Did you know slide before a closing take (or at the end).
+ * Other slides stay the same objects.
+ */
+export function placeGem(list, text) {
+  const L = (list || []).slice(), t = str(text).trim();
+  const empty = (s) => !str(s.title).trim() && !str(s.body).trim();
+  const i = L.findIndex((s) => s && VALUE_TYPES.includes(migrateSlideType(s.type)) && empty(s));
+  if (i >= 0) { L[i] = { ...L[i], body: t }; return { slides: L, index: i }; }
+  const last = L[L.length - 1], at = last && migrateSlideType(last.type) === 'take' ? L.length - 1 : L.length;
+  L.splice(at, 0, newSlide('didyouknow', { body: t }));
+  return { slides: L, index: at };
 }
 
 /** Issues from a response; `fixable` when the field is a text field and a fix is given (slides: shown without Fix) */

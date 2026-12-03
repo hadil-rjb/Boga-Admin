@@ -4446,6 +4446,15 @@ button.ct-occ{cursor:pointer}button.ct-occ:hover{background:color-mix(in srgb,#f
 .ct-stype{width:auto;padding:5px 10px;font-size:13px}
 .ct-link{font-size:11.5px;padding:2px 8px}
 .ct-hint{display:flex;align-items:center;gap:6px;color:var(--warn)}.ct-hint[hidden]{display:none}
+.ct-wc{color:var(--text-3);white-space:nowrap;cursor:default}.ct-wc.warn{color:var(--warn)}.ct-wc.over{color:var(--neg);font-weight:600}
+/* Content Formula: content type plan (brief) and sources (copy) */
+.ct-plan{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px dashed var(--border);border-radius:10px;background:var(--pill)}
+.ct-plan > svg{flex:none;color:var(--text-2)}.ct-plan p{margin:0}.ct-plan .grow{min-width:180px}
+.ct-pseg{width:auto}.ct-pseg button{padding:0 10px}
+.ct-srcs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.ct-src{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto;gap:6px;align-items:center}
+.ct-src .inp.bad{border-color:var(--neg)}
+.ct-srcadd{align-self:flex-start}
 .ct-racts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .ct-cms{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
 .ct-cm{display:flex;gap:10px;align-items:flex-start}.ct-cm .ct-by{flex:none;margin-top:2px}
