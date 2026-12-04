@@ -1,23 +1,19 @@
 /* ============================================================
-   Studio Content AI: pure helpers for the AI rail (no DOM). Builds the POST /ai/social-content body from the content
-   and the brand, validates what comes back (it is untrusted text) and works out what Use / Insert / Fix would write,
-   so the UI never overwrites a field without a visible, undoable step. Unit-tested (content-ai.test.js).
+   Studio Content AI: pure helpers for the content modal's AI (no DOM). Builds the POST /ai/social-content body from the
+   content and the brand, validates what comes back (it is untrusted text) and works out what Generate / Regenerate and
+   a formula check's Fix write, so every AI change is one visible, undoable step. Unit-tested (content-ai.test.js).
    ============================================================ */
-import { carouselSlides, newSlide, migrateSlideType, sourceOk, VALUE_TYPES, Q_TYPES } from './content-model.js';
+import { carouselSlides, newSlide, migrateSlideType, Q_TYPES } from './content-model.js';
 
 const str = (v) => (v == null ? '' : String(v));
 const clip = (v, n) => str(v).slice(0, n);
 const NETS = ['ig', 'li', 'x', 'fb', 'tt', 'tg', 'yt'];
 
-/** Field label (rail and menu) -> content path; the server names fields hook/body/cta/caption/slides */
+/** Copy field -> content path; the server names fields hook/body/cta/caption/slides */
 export const AI_FIELDS = { hook: 'copy.hook', body: 'copy.body', cta: 'copy.cta', caption: 'copy.caption' };
 export const AI_FIELD_LABEL = { hook: 'Hook', body: 'Body', cta: 'Call to action', caption: 'Caption', slides: 'Slides', coverQ: 'Cover question', closeQ: 'Closing question' };
-/** The question helper's fields (rail cards) -> content path */
+/** The cover / closing question fields -> content path */
 export const Q_FIELDS = { coverQ: 'formula.coverQ', closeQ: 'formula.closeQ' };
-/** Field ✦ menu: label and what it sends (`style` set means action 'improve') */
-export const FIELD_STYLES = [['suggest', 'Suggest'], ['improve', 'Improve'], ['shorter', 'Shorter'], ['punchier', 'Punchier'], ['voice', 'Match brand voice']];
-/** Only body and caption take Insert (append on a new line) */
-export const canInsert = (field) => field === 'body' || field === 'caption';
 
 /** The request body. `field`/`text`/`style` are only for 'improve'; slides are the ones the page shows (links resolved) */
 export function aiRequest(action, content, brand = {}, extra = {}) {
@@ -36,14 +32,6 @@ export function aiRequest(action, content, brand = {}, extra = {}) {
   if (extra.text != null) body.text = clip(extra.text, 2200);
   if (extra.style) body.style = extra.style;
   return body;
-}
-
-/** The field menu choice as a request: Suggest asks for options for that field, the rest improve the typed text */
-export function fieldRequest(field, mode, content, brand) {
-  const path = Object.hasOwn(AI_FIELDS, field) ? AI_FIELDS[field] : null; if (!path) return null;
-  const text = path.split('.').reduce((x, k) => (x == null ? x : x[k]), content) || '';
-  if (mode === 'suggest') return aiRequest(field === 'hook' ? 'hooks' : field, content, brand);
-  return aiRequest('improve', content, brand, { field, text, style: mode });
 }
 
 /**
@@ -76,23 +64,6 @@ export function cleanSlides(r) {
   })).filter((s) => s.title || s.body);
 }
 
-/** The six gem patterns of the Content Formula (each value slide carries one) */
-export const GEM_PATTERNS = { last: 'The last time it happened', number: 'The number made real', daily: 'The link to daily life', why: 'The simple why', turn: 'The turning point', who: 'Who is behind it' };
-
-/** Gems from a response: known pattern and some text, at most 5 */
-export function cleanGems(r) {
-  return ((r && r.gems) || []).filter((g) => g && typeof g === 'object' && Object.hasOwn(GEM_PATTERNS, g.pattern) && str(g.text).trim())
-    .map((g) => ({ pattern: g.pattern, text: str(g.text).trim() })).slice(0, 5);
-}
-
-/** The 'gems' request: the normal body plus the content's sources (label and link) as facts to build on */
-export function gemsRequest(content, brand) {
-  const body = aiRequest('gems', content, brand);
-  const sources = ((content && content.sources) || []).filter(sourceOk).map((s) => clip(`${str(s.label).trim()} ${str(s.url).trim()}`.trim(), 200)).slice(0, 8);
-  if (sources.length) body.sources = sources;
-  return body;
-}
-
 /**
  * The 'questions' request for the cover or closing question (field cover|close): 3 questions of the hook type `qtype`
  * when it is allowed for that field (else any allowed type), built on the question typed so far.
@@ -105,40 +76,10 @@ export function questionsRequest(content, brand, field, qtype) {
   return body;
 }
 
-/**
- * The slide list with a gem placed: { slides, index }. It goes into the body of the first empty value slide
- * (why/story/timeline/didyouknow/comparison), else a new Did you know slide before a closing take (or at the end).
- * Other slides stay the same objects.
- */
-export function placeGem(list, text) {
-  const L = (list || []).slice(), t = str(text).trim();
-  const empty = (s) => !str(s.title).trim() && !str(s.body).trim();
-  const i = L.findIndex((s) => s && VALUE_TYPES.includes(migrateSlideType(s.type)) && empty(s));
-  if (i >= 0) { L[i] = { ...L[i], body: t }; return { slides: L, index: i }; }
-  const last = L[L.length - 1], at = last && migrateSlideType(last.type) === 'take' ? L.length - 1 : L.length;
-  L.splice(at, 0, newSlide('didyouknow', { body: t }));
-  return { slides: L, index: at };
-}
-
-/** Issues from a response; `fixable` when the field is a text field and a fix is given (slides: shown without Fix) */
-export function cleanIssues(r) {
-  return ((r && r.issues) || []).filter((i) => i && typeof i === 'object' && str(i.problem).trim()).map((i) => {
-    const field = str(i.field), fix = str(i.fix).trim();
-    return { field, problem: str(i.problem).trim(), fix, fixable: Object.hasOwn(AI_FIELDS, field) && !!fix };
-  });
-}
-
-/** The text a field gets from Use (replace) or Insert (append on a new line); `prev` stays for Undo */
-export function applyText(current, text, mode) {
-  const cur = str(current), t = str(text);
-  if (mode === 'insert') return cur.trim() ? cur.replace(/\s+$/, '') + '\n' + t : t;
-  return t;
-}
-
 /** A user-facing message for a failed call; a missing key points to Settings → AI */
 export function aiError(e) {
   const m = (e && e.message) || 'The AI could not answer';
-  return /api key|settings → ai/i.test(m) ? 'No AI key yet. Add a key in Settings → AI assistant to use suggestions.' : m;
+  return /api key|settings → ai/i.test(m) ? 'No AI key yet. Add a key in Settings → AI assistant to use the AI.' : m;
 }
 
 /** One source of a proposal as a short line: a string stays, a { kind, label } becomes its label */
@@ -166,6 +107,45 @@ export function applyDraft(content, draft) {
     if (slides.length) c.slides = slides;
   }
   if (c.status === 'Idea') c.status = 'Writing';
+  return c;
+}
+
+const COPY_KEYS = ['hook', 'body', 'cta', 'caption'];
+/** Hook, body, CTA and caption all empty (a CTA that is only the brand's default counts as empty): Generate, else Regenerate */
+export function copyEmpty(content, brandCta = '') {
+  const cp = (content && content.copy) || {}, def = str(brandCta).trim();
+  return COPY_KEYS.every((k) => { const t = str(cp[k]).trim(); return !t || (k === 'cta' && !!def && t === def); });
+}
+
+/**
+ * Generate / Regenerate: a copy of the content with the 'draft' answer in it. Hook, body, CTA and caption are replaced
+ * (a field the AI left empty keeps its text), a carousel's slides are replaced by the new ones (when it sent some), an
+ * empty key message / audience is filled; Idea becomes Writing. null when the answer has no copy at all.
+ */
+export function applyGenerated(content, draft) {
+  const d = draft && typeof draft === 'object' ? draft : {}, dc = d.copy && typeof d.copy === 'object' ? d.copy : {};
+  const next = Object.fromEntries(COPY_KEYS.map((k) => [k, str(dc[k]).trim()]));
+  if (!COPY_KEYS.some((k) => next[k])) return null;
+  const c = { ...content, brief: { ...(content.brief || {}) }, copy: { ...(content.copy || {}) } };
+  for (const k of COPY_KEYS) if (next[k]) c.copy[k] = next[k];
+  for (const k of ['audience', 'message']) { const t = str((d.brief || {})[k]).trim(); if (t && !str(c.brief[k]).trim()) c.brief[k] = t; }
+  if (c.brief.format === 'carousel') {
+    const slides = cleanSlides(d).map((s) => newSlide(s.type, { title: s.title, body: s.body, linked: false }));
+    if (slides.length) c.slides = slides;
+  }
+  if (c.status === 'Idea') c.status = 'Writing';
+  return c;
+}
+
+/** What Undo after Generate / Regenerate puts back: the copy, the slides, the brief's audience / key message, the status */
+export function copySnapshot(content) {
+  const c = content || {}, b = c.brief || {};
+  return { copy: { ...(c.copy || {}) }, slides: (c.slides || []).map((s) => ({ ...s })), audience: b.audience, message: b.message, status: c.status };
+}
+/** A copy of the content with a snapshot put back (Writing goes back to Idea only when the snapshot was an Idea) */
+export function restoreCopy(content, snap) {
+  const c = { ...content, brief: { ...(content.brief || {}), audience: snap.audience, message: snap.message }, copy: { ...snap.copy }, slides: snap.slides.map((s) => ({ ...s })) };
+  if (snap.status === 'Idea' && c.status === 'Writing') c.status = 'Idea';
   return c;
 }
 

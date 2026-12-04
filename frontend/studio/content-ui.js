@@ -1,5 +1,5 @@
 /* ============================================================
-   Studio Content UI: the Content calendar (#/content), the content page (#/content/:id), the AI rail and Send to Studio.
+   Studio Content UI: the Content calendar (#/content), the content page (#/content/:id), its AI (Generate / Regenerate, Fix) and Send to Studio.
    installContent(ctx) registers PAGES.content and the ACT.ct* actions. The calendar looks and works like the Planner
    (Month / Week / List, search, status filter, a side panel with Unplanned | Ideas); dragging a card only changes its
    planned date. The Content section is calendar only: post ideas live on it (dashed tiles, ✦ Plan ▾ in the toolbar,
@@ -7,7 +7,7 @@
    showIdeas to it). The events radar (radar-ui.js, STV.radar) adds event chips, day dots, a heat tint, List rows, the
    Events filter group and Radar ▾; STV.openContent opens the post it makes. The old #/content/strategy lands on the calendar.
    ============================================================ */
-import { AI_FIELDS, AI_FIELD_LABEL, FIELD_STYLES, canInsert, aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, draftRequest, applyDraft, agentDesignPrompt, GEM_PATTERNS, cleanGems, placeGem, gemsRequest, questionsRequest, Q_FIELDS, fixRequest } from './content-ai.js';
+import { AI_FIELDS, AI_FIELD_LABEL, cleanSuggestions, aiError, draftRequest, applyDraft, agentDesignPrompt, questionsRequest, Q_FIELDS, fixRequest, copyEmpty, applyGenerated, copySnapshot, restoreCopy } from './content-ai.js';
 import { checkContent, scoreLevel, failCount } from './formula-check.js';
 import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './content-fill.js';
 import { OCCASION_GROUPS, occasionsIn, brandGroups, suggestGroups, isFintech, hasOccasion, seasonalContent } from './occasions.js';
@@ -264,10 +264,11 @@ export function installContent(ctx) {
 
   /* ============================================================
      The content page (#/content/:id): header (title, status, Saved, Send to Studio), the Brief card (key message and a
-     meta line; Edit brief opens the fields), Copy (hook, body, CTA, caption; the cover / closing questions behind + Add),
-     Slides (carousel) and a bottom row that opens Sources and Comments, with an empty AI rail (data-ct-rail) beside it. Typing changes the content at once and saves
+     meta line; Edit brief opens the fields), Copy (hook, body, CTA, caption; the cover / closing questions behind + Add; ✦ Generate / ↻ Regenerate in its header),
+     Slides (carousel) and a bottom row that opens Sources and Comments: one centered column, with the Checks panel
+     (data-ct-rail) beside it while open. Typing changes the content at once and saves
      600 ms after the last keystroke, without re-rendering (focus and caret stay); only the dependent bits update.
-     Clicks (chips, format, slides, status) save at once and repaint the page in place (the rail node is kept).
+     Clicks (chips, format, slides, status) save at once and repaint the page in place (the Checks node is kept).
      ============================================================ */
   const P = { id: null, t: 0, dirty: null, open: {}, mounted: [] };
   const LIMITS = ctx.CAPTION_LIMITS || {};
@@ -283,10 +284,16 @@ export function installContent(ctx) {
   const canEdit = (c) => !!c && role() !== 'viewer' && !(approveOn() && c.status === 'In review' && role() !== 'admin');
   /** approved or in design with approval on: fields stay read-only until the user confirms it goes back to Writing */
   const locked = (c) => !!c && approveOn() && (c.status === 'Approved' || c.status === 'In design') && canEdit(c);
-  const ro = (c) => (!canEdit(c) || locked(c) ? 'readonly' : '');
+  const ro = (c) => (!canEdit(c) || locked(c) || genning(c) ? 'readonly' : '');
   const dis = (c) => (canEdit(c) ? '' : 'disabled');
 
-  const D = new Set(); // ids being drafted
+  const D = new Set(); // ids being drafted (Draft it / Draft all from the calendar)
+  const AIG = new Map(); // content id → what the AI is doing on it in the modal ('gen', 'f:hook', 'q:cover', …)
+  /** may the AI change this content? (whoever may edit it, never in a read-only workspace) */
+  const aiOn = (c) => !!c && canEdit(c) && !persist.readOnly;
+  const aiBusy = (c) => !!c && (AIG.has(c.id) || D.has(c.id));
+  /** Generate / Draft running: the fields stay read-only until the answer is in */
+  const genning = (c) => !!c && (AIG.get(c.id) === 'gen' || D.has(c.id));
 
   /* ---------- saving ---------- */
   const setSaved = (t) => { const el = document.querySelector('[data-ct-saved]'); if (el) el.textContent = t; };
@@ -319,12 +326,20 @@ export function installContent(ctx) {
     let n; try { n = planDate(c, v || null); } catch (err) { paint(); return toast('Pick a valid date'); }
     saveContent(n); setSaved('Saved'); paint();
   }
-  /** ✦ Draft it: only on an Idea someone may edit, never in a read-only workspace */
+  /** Draft it (calendar card menu, Draft all in the Ideas panel): only on an Idea someone may edit, never in a read-only workspace */
   const canDraft = (c) => !!c && c.status === 'Idea' && canEdit(c) && canPlan() && !persist.readOnly;
-  function draftBtn(c) {
-    if (!canDraft(c)) return '';
-    const on = D.has(c.id);
-    return `<button type="button" class="btn secondary sm" data-act="ctDraft" data-cid="${esc(c.id)}" ${on ? 'disabled aria-busy="true"' : ''}>${on ? '<i class="spin" aria-hidden="true"></i>Drafting…' : `${ic('wand', 14)}Draft it`}</button>`;
+  /**
+   * The Copy header's one AI button: ✦ Generate while hook, body, CTA and caption are empty, else ↻ Regenerate.
+   * Needs the key message (disabled with a tooltip without it); hidden for viewers. data-act sits on the wrapper so a
+   * click on the disabled button still answers, and never folds the section.
+   */
+  function genBtn(c) {
+    if (!aiOn(c)) return '';
+    const on = genning(c), noMsg = !String((c.brief || {}).message || '').trim(), empty = copyEmpty(c, (brand() || {}).cta);
+    const carousel = (c.brief || {}).format === 'carousel', what = `the hook, body, call to action and caption${carousel ? ' and the slides' : ''}`;
+    const tip = on ? '' : noMsg ? 'Write the key message first' : empty ? `Write ${what} with AI` : `Write ${what} again with AI (you can undo it)`;
+    const off = on || noMsg || aiBusy(c);
+    return `<span class="ct-gen" data-act="ctGen" data-ct-gen title="${esc(tip)}"><button type="button" class="btn secondary sm" data-ct-key="gen" ${off ? 'disabled' : ''} ${on ? 'aria-busy="true"' : ''}>${on ? '<i class="spin" aria-hidden="true"></i>Generating…' : empty ? `${ic('wand', 14)}Generate` : `${ic('refresh', 14)}Regenerate`}</button></span>`;
   }
   function sendBtn(c) {
     const r = readyToSend(c, approveOn()), why = role() === 'viewer' ? 'View only' : r.ok ? '' : r.missing;
@@ -347,14 +362,20 @@ export function installContent(ctx) {
   const copySum = (c) => String((c.copy || {}).hook || '').trim() || 'No hook yet';
   const netList = (pf) => { const L = Object.keys(PLATFORMS).filter((k) => (S.platforms || {})[k] || pf.includes(k)); return L.length ? L : Object.keys(PLATFORMS); };
 
-  function sec(key, title, sum, body, openDef) {
+  /** Redraws the Generate button in place (focus kept on it) */
+  function swapGen(el, c) {
+    const g = el.querySelector('[data-ct-gen]'); if (!g) return;
+    const had = g.contains(document.activeElement); g.outerHTML = genBtn(c);
+    if (had) { const n = el.querySelector('[data-ct-gen] button'); n && n.focus(); }
+  }
+  function sec(key, title, sum, body, openDef, act = '') {
     const open = key in P.open ? P.open[key] : openDef;
-    return `<details class="ct-sec card" data-ct-sec="${key}" ${open ? 'open' : ''}><summary><b>${title}</b><span class="ct-sum xs-t muted" data-ct-sum="${key}">${esc(sum)}</span>${ic('chevD', 16, 'ct-chev')}</summary><div class="ct-sb">${body}</div></details>`;
+    return `<details class="ct-sec card" data-ct-sec="${key}" ${open ? 'open' : ''}><summary><b>${title}</b><span class="ct-sum xs-t muted" data-ct-sum="${key}">${esc(sum)}</span>${act}${ic('chevD', 16, 'ct-chev')}</summary><div class="ct-sb">${body}</div></details>`;
   }
   function field(c, path, lab, { area, req, ph, rows = 3, extra = '' } = {}) {
     const id = 'ctf-' + path.replace('.', '-'), v = getP(c, path) || '';
     const a = `id="${id}" data-ctf="${path}" placeholder="${esc(ph || '')}" ${ro(c)}${req ? ' aria-required="true"' : ''}`;
-    return `<div class="ct-f" data-ct-field="${path}"><div class="ct-fl"><label for="${id}">${lab}${req ? '<i class="ct-req" aria-hidden="true">*</i>' : ''}</label><span class="ct-fx" data-ct-fx="${path}"></span>${extra}</div>
+    return `<div class="ct-f" data-ct-field="${path}"><div class="ct-fl"><label for="${id}">${lab}${req ? '<i class="ct-req" aria-hidden="true">*</i>' : ''}</label>${extra}</div>
       ${area ? `<textarea class="inp ta" rows="${rows}" ${a}>${esc(v)}</textarea>` : `<input class="inp" ${a} value="${esc(v)}">`}</div>`;
   }
 
@@ -424,7 +445,7 @@ export function installContent(ctx) {
     return sec('copy', 'Copy', copySum(c), field(c, 'copy.hook', 'Hook', { req: 1, ph: 'The first line that stops the scroll' }) + qSlot(c, 'cover')
       + field(c, 'copy.body', 'Body', { area: 1, rows: 4, ph: 'The post text' })
       + field(c, 'copy.cta', 'Call to action', { ph: 'What should people do next?' }) + qSlot(c, 'close')
-      + field(c, 'copy.caption', 'Caption', { area: 1, rows: 4, ph: 'The caption that goes out with the post', extra: `<span class="ct-cnt xs-t ${k.cls}" data-ct-cap aria-live="polite">${esc(k.t)}</span><button type="button" class="btn ghost sm" data-act="ctCapQ" ${dis(c)}>${ic('plus', 14)}Start with the cover question</button>` }), true);
+      + field(c, 'copy.caption', 'Caption', { area: 1, rows: 4, ph: 'The caption that goes out with the post', extra: `<span class="ct-cnt xs-t ${k.cls}" data-ct-cap aria-live="polite">${esc(k.t)}</span><button type="button" class="btn ghost sm" data-act="ctCapQ" ${dis(c)}>${ic('plus', 14)}Start with the cover question</button>` }), true, genBtn(c));
   }
   function slideRow(c, s, i, shown) {
     const v = shown[i] || s, ed = canEdit(c), d = dis(c), r = ro(c), w = slideWords(v), n = i + 1;
@@ -487,13 +508,13 @@ export function installContent(ctx) {
       <header class="ct-head">${M.id ? '' : `<a class="btn ghost sm" href="#/content">${ic('chevL', 16)}Content</a>`}
         <input class="ct-title" data-ctf="title" value="${esc(c.title)}" placeholder="Untitled content" aria-label="Title" maxlength="140" ${ro(c)}>
         ${M.id ? `<span class="ct-mx">${canPlan() && canEdit(c) ? `<button type="button" class="btn ghost icon sm" data-act="ctDelete" data-cid="${esc(c.id)}" title="Delete" aria-label="Delete this content">${ic('trash', 16)}</button>` : ''}<button type="button" class="btn ghost icon sm" data-ct-close title="Close (Esc)" aria-label="Close">${ic('x', 18)}</button></span>` : ''}
-        <div class="ct-hact">${scoreBtn(c)}${dateField(c)}${statusMenu(c)}${draftBtn(c)}<span class="ct-saved xs-t muted" data-ct-saved aria-live="polite">${P.dirty ? 'Saving…' : 'Saved'}</span>${sendBtn(c)}</div></header>
+        <div class="ct-hact">${scoreBtn(c)}${dateField(c)}${statusMenu(c)}<span class="ct-saved xs-t muted" data-ct-saved aria-live="polite">${P.dirty ? 'Saving…' : 'Saved'}</span>${sendBtn(c)}</div></header>
       ${banners(c)}
-      <div class="ct-wrap"><div class="ct-main">${briefSec(c)}${copySec(c)}${carousel ? slidesSec(c) : ''}${extras(c)}</div>
-        <aside class="ct-rail" data-ct-rail data-cid="${esc(c.id)}" aria-label="AI suggestions"></aside></div></div>`;
+      <div class="ct-wrap${K.open && K.cid === c.id ? '' : ' one'}"><div class="ct-main">${briefSec(c)}${copySec(c)}${carousel ? slidesSec(c) : ''}${extras(c)}</div>
+        <aside class="ct-rail" data-ct-rail data-cid="${esc(c.id)}" aria-label="Formula checks"></aside></div></div>`;
   }
   function mounted(el) { const c = el && el.dataset.cid ? find(el.dataset.cid) : null; if (c) P.mounted.forEach((f) => { try { f(el, c); } catch (e) { console.error(e); } }); }
-  /** Repaints the page in place after a click (scroll kept; the rail node, a draft comment and the focused field kept) */
+  /** Repaints the page in place after a click (scroll kept; the Checks node, a draft comment and the focused field kept) */
   function paint() {
     const el = pageEl(); if (!el) return;
     const rail = el.querySelector('[data-ct-rail]'), cm = el.querySelector('#ctComment'), draft = cm ? cm.value : '';
@@ -525,6 +546,7 @@ export function installContent(ctx) {
     const bm = el.querySelector('[data-ct-bmeta]'); if (bm) bm.outerHTML = briefMeta(c);
     el.querySelectorAll('[data-ct-qrm]').forEach((x) => { x.hidden = !!String((c.formula || {})[Q_KEY[x.dataset.ctQrm]] || '').trim(); });
     const cs = el.querySelector('[data-ct-sum="copy"]'); if (cs) cs.textContent = copySum(c);
+    swapGen(el, c); // Generate ↔ Regenerate, and the key message gate
   }
   function hintOf(row, s) {
     const h = row.querySelector('[data-ct-wc]'), w = slideWords(s); if (!h) return;
@@ -851,7 +873,7 @@ export function installContent(ctx) {
   /* typing: change the content now, save 600 ms after the last key, update only what depends on it */
   document.addEventListener('input', (e) => {
     const t = e.target, el = t.closest && t.closest('.ct-page[data-cid]'); if (!el) return;
-    const c = find(el.dataset.cid); if (!c || !canEdit(c) || locked(c)) return;
+    const c = find(el.dataset.cid); if (!c || !canEdit(c) || locked(c) || genning(c)) return;
     if (t.dataset.ctf) { if (!FIELDS.has(t.dataset.ctf)) return; setP(c, t.dataset.ctf, t.value); deps(el, c); return queue(c); }
     if (t.dataset.ctSrc) {
       const k = t.dataset.ctSrc, x = (c.sources || [])[+t.dataset.i]; if (!x || (k !== 'label' && k !== 'url')) return;
@@ -929,12 +951,12 @@ export function installContent(ctx) {
   });
   document.addEventListener('dragend', clearIns);
 
-  /** For the AI rail (Task 8) and Send to Studio (Task 9) */
+  /** The open content and its field writes, for the AI below (Fix, Suggest) */
   ctx.ct = {
     /** The content open on the page, or null */
     current: () => { const el = pageEl(); return el ? find(el.dataset.cid) : null; },
     canEdit, locked, paint, flush, find,
-    /** Runs fn(pageEl, content) after every render of the page (the rail node survives repaints, not route changes) */
+    /** Runs fn(pageEl, content) after every render of the page (the Checks node survives repaints, not route changes) */
     onMount: (fn) => { P.mounted.push(fn); },
     /** Reads a field by path ('copy.hook', 'brief.message', …) */
     get: (path) => { const c = ctx.ct.current(); return c && FIELDS.has(path) ? getP(c, path) || '' : ''; },
@@ -954,61 +976,27 @@ export function installContent(ctx) {
       if (locked(c)) { unlock(c, () => { const x = find(c.id); x && apply(x); }); return true; }
       apply(c); return true;
     },
-    /** Replaces the slide list (switching to carousel), saves and repaints; same rules as setField */
-    setSlides(list, then) {
-      const c = ctx.ct.current(); if (!c || !canEdit(c)) return false;
-      const apply = (x) => { x.slides = (list || []).map((s) => ({ ...newSlide(), ...s, id: s.id || newSlide().id })); (x.brief || (x.brief = {})).format = 'carousel'; P.open.slides = true; commit(x); paint(); then && then(); };
-      if (locked(c)) { unlock(c, () => { const x = find(c.id); x && apply(x); }); return true; }
-      apply(c); return true;
-    },
   };
 
 
   /* ============================================================
-     AI rail: suggestions, never overwrites. Every result is a card with Use / Insert / Dismiss; Use keeps the previous
-     value for one Undo in the toast. Slides come as a preview (Use all / Add); Check lists issues with a Fix button.
-     All writes go through ctx.ct.setField / setSlides, so the approved lock, autosave and "needs approval again" apply.
+     The content modal's AI: one ✦ Generate / ↻ Regenerate in the Copy header (one 'draft' call writes the hook, body,
+     CTA, caption and a carousel's slides, with Undo), and a formula check's Fix or a question's Suggest, which writes the
+     first suggestion into its field (with Undo). Approved content asks to go back to Writing first, like typing does.
      ============================================================ */
-  const R = { cid: null, cards: [], slides: null, issues: null, gems: null, busy: new Set(), n: 0, menu: null };
-  const RAIL = [['hooks', 'Suggest 5 hooks', 'Suggesting…'], ['body', 'Draft the body', 'Drafting…'], ['slides', 'Plan the slides', 'Planning…'], ['gems', 'Find gems', 'Finding…'], ['caption', 'Write the caption', 'Writing…'], ['check', 'Check against brand voice', 'Checking…']];
-  const railOn = (c) => !!c && canEdit(c);
-  const railBusy = (c) => R.busy.size > 0 || (!!c && D.has(c.id));
-  const aiToast = (msg, undo) => {
-    document.querySelectorAll('.toast.tu').forEach((x) => x.remove());
-    const t = document.createElement('div'); t.className = 'toast tu'; t.innerHTML = ic('check', 16) + '<span>' + esc(msg) + '</span>' + (undo ? '<button type="button">Undo</button>' : ''); document.body.append(t);
-    const x = setTimeout(() => t.remove(), 6000); undo && t.querySelector('button').addEventListener('click', () => { clearTimeout(x); t.remove(); undo(); });
-  };
-  const cardsOf = (field) => R.cards.filter((k) => k.field === field);
-  function railHTML(c) {
-    const carousel = (c.brief || {}).format === 'carousel';
-    const btns = RAIL.filter(([k]) => (k !== 'slides' && k !== 'gems') || carousel).map(([k, l, w]) => {
-      const on = R.busy.has(k);
-      return `<button type="button" class="btn secondary sm ct-aib" data-act="ctAi" data-k="${k}" ${railBusy(c) ? 'disabled' : ''} ${on ? 'aria-busy="true"' : ''}>${on ? `<i class="spin"></i>${w}` : `${ic('wand', 14)}${l}`}</button>`;
-    }).join('');
-    const cards = R.cards.map((k) => `<div class="ct-sug" data-ct-sug="${k.id}"><span class="xs-t muted ct-sugf">${esc(AI_FIELD_LABEL[k.field] || k.field)}</span><p class="ct-pre">${esc(k.text)}</p>
-      <div class="ct-sugb"><button type="button" class="btn secondary sm" data-act="ctAiUse" data-i="${k.id}">Use</button>${canInsert(k.field) ? `<button type="button" class="btn ghost sm" data-act="ctAiIns" data-i="${k.id}">Insert</button>` : ''}<button type="button" class="btn ghost sm" data-act="ctAiDis" data-i="${k.id}">Dismiss</button></div></div>`).join('');
-    const sl = R.slides ? `<div class="ct-sug" data-ct-sugs><span class="xs-t muted ct-sugf">Slides</span><ol class="ct-sugl">${R.slides.map((s, i) => `<li><b>${esc(s.title || '(no title)')}</b>${s.body ? `<span class="xs-t muted">${esc(s.body)}</span>` : ''}<button type="button" class="btn ghost sm" data-act="ctAiAdd" data-i="${i}">Add</button></li>`).join('')}</ol>
-      <div class="ct-sugb"><button type="button" class="btn secondary sm" data-act="ctAiAll">Use all</button><button type="button" class="btn ghost sm" data-act="ctAiSlDis">Dismiss</button></div></div>` : '';
-    const is = R.issues ? `<div class="ct-sug" data-ct-iss><span class="xs-t muted ct-sugf">Brand voice check</span>${R.issues.length ? R.issues.map((x, i) => `<div class="ct-iss"><b>${esc(AI_FIELD_LABEL[x.field] || x.field)}</b><p>${esc(x.problem)}</p>${x.fixable ? `<p class="xs-t muted">${esc(x.fix)}</p><button type="button" class="btn secondary sm" data-act="ctAiFix" data-i="${i}">Fix</button>` : ''}</div>`).join('') : '<p>Nothing to fix. This reads in your brand voice.</p>'}
-      <div class="ct-sugb"><button type="button" class="btn ghost sm" data-act="ctAiIsDis">Dismiss</button></div></div>` : '';
-    const gm = (R.gems || []).map((g, i) => `<div class="ct-sug" data-ct-gem="${i}"><span class="xs-t muted ct-sugf">${esc(GEM_PATTERNS[g.pattern] || 'Gem')}</span><p class="ct-pre">${esc(g.text)}</p>
-      <div class="ct-sugb"><button type="button" class="btn secondary sm" data-act="ctGemUse" data-i="${i}">Use</button><button type="button" class="btn ghost sm" data-act="ctGemDis" data-i="${i}">Dismiss</button></div></div>`).join('');
-    return `<div class="card ct-ai"><b class="ct-aih">${ic('wand', 16)}AI suggestions</b><p class="xs-t muted">Nothing changes until you press Use.</p>${D.has(c.id) ? '<p class="xs-t" role="status"><i class="spin" aria-hidden="true"></i> Drafting the brief, copy and slides…</p>' : ''}<div class="ct-aibs">${btns}</div>${cards}${gm}${sl}${is}</div>`;
-  }
   /**
-   * The Checks panel (top of the rail column): one row per Content Formula check with its icon, label and one-line
-   * reason; failing or warning rows the AI can rewrite get Fix with AI (suggestion cards below, never a silent
-   * overwrite). n/a rows stay behind Show all.
+   * The Checks panel (the right column while open): one row per Content Formula check with its icon, label and one-line
+   * reason; failing or warning rows the AI can rewrite get Fix (writes the field, one Undo). n/a rows stay folded.
    */
   /** Status icons: the project's SVG icons in a tinted circle (no emoji) */
   const CHK_IC = { pass: ['check', 'Pass'], warn: ['alert', 'Warning'], fail: ['x', 'Fails'], na: ['minus', 'Not applicable'] };
   const chkIcon = (st) => `<span class="ct-chki ${st}" role="img" aria-label="${CHK_IC[st][1]}">${ic(CHK_IC[st][0], 12)}</span>`;
   function checksHTML(c, r = checksOf(c)) {
-    const fixOn = railOn(c), busy = railBusy(c);
+    const fixOn = aiOn(c), busy = aiBusy(c);
     const issues = r.checks.filter((x) => x.status === 'fail' || x.status === 'warn').sort((x, y) => (x.status === y.status ? 0 : x.status === 'fail' ? -1 : 1));
     const passed = r.checks.filter((x) => x.status === 'pass'), na = r.checks.filter((x) => x.status === 'na');
     const pct = r.total ? Math.round((r.score / r.total) * 100) : 0, lvl = scoreLevel(r.score, r.total);
-    const fix = (x) => (fixOn && x.fix ? `<button type="button" class="ct-chkfix" data-act="ctChkFix" data-k="${esc(x.id)}" ${busy ? 'disabled' : ''}>${R.busy.has('f:' + x.fix) ? '<i class="spin"></i>Fixing…' : `${ic('wand', 13)}Fix`}</button>` : '');
+    const fix = (x) => (fixOn && x.fix ? `<button type="button" class="ct-chkfix" data-act="ctChkFix" data-k="${esc(x.id)}" ${busy ? 'disabled' : ''}>${AIG.get(c.id) === 'f:' + x.fix ? '<i class="spin"></i>Fixing…' : `${ic('wand', 13)}Fix`}</button>` : '');
     const issue = (x) => `<li class="ct-chkr ${x.status}">${chkIcon(x.status)}<div class="grow"><div class="ct-chkt"><b>${esc(x.label)}</b>${x.where ? `<span class="ct-chkw">${esc(x.where)}</span>` : ''}<span class="grow"></span>${fix(x)}</div><p>${esc(x.why)}</p></div></li>`;
     const quiet = (x) => `<li class="ct-chkq" title="${esc(x.why)}">${chkIcon(x.status)}<span>${esc(x.label)}</span></li>`;
     const body = issues.length
@@ -1026,34 +1014,17 @@ export function installContent(ctx) {
   ACT.ctChkAll = () => { K.all = !K.all; railRefresh(); };
   // the panel repaints as you type: remember which folded groups are open
   document.addEventListener('toggle', (e) => { const d = e.target; if (d && d.dataset && d.dataset.chkd) { if (d.dataset.chkd === 'pass') K.pass = d.open; else K.all = d.open; } }, true);
-  /** Fix with AI: the improve / questions request on the check's field with the failing reason as the note; results are rail cards */
-  ACT.ctChkFix = (a) => {
-    const c = ctx.ct.current(); if (!c) return;
-    const x = checksOf(c).checks.find((y) => y.id === a.dataset.k), q = x && fixRequest(x, c, brand()); if (!q) return;
-    if (q.field === 'coverQ' || q.field === 'closeQ') openQ(q.field === 'coverQ' ? 'cover' : 'close', false); // its field shows before the cards come
-    ask('f:' + q.field, q.body, (r) => {
-      const L = cleanSuggestions(r); if (!L.length) return toast('The AI returned nothing. Try again.');
-      const cards = L.map((text) => ({ id: 'k' + (++R.n), field: q.field, text }));
-      R.cards = R.cards.filter((y) => y.field !== q.field).concat(cards);
-      setTimeout(() => { const n = document.querySelector(`[data-ct-sug="${cards[0].id}"]`); n && n.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 0);
-    });
-  };
-  /** Fills the rail and the fields' ✦ slots; runs after every render of the page */
+  /** Fills the Checks column (one centered column while it is closed) and the AI buttons' state; runs after every render */
   function railPaint() {
     const el = pageEl(), c = el && find(el.dataset.cid); if (!el || !c) return;
-    if (R.cid !== c.id) { Object.assign(R, { cid: c.id, cards: [], slides: null, issues: null, gems: null, busy: new Set(), menu: null }); Object.assign(K, { open: false, all: false }); const sc = el.querySelector('[data-ct-score]'); if (sc) sc.outerHTML = scoreBtn(c); }
-    const rail = el.querySelector('[data-ct-rail]'); if (rail) rail.innerHTML = (K.open ? checksHTML(c) : '') + (railOn(c) ? railHTML(c) : '');
+    if (K.cid !== c.id) { Object.assign(K, { cid: c.id, open: false, all: false }); const sc = el.querySelector('[data-ct-score]'); if (sc) sc.outerHTML = scoreBtn(c); }
+    const rail = el.querySelector('[data-ct-rail]'); if (rail) rail.innerHTML = K.open ? checksHTML(c) : '';
+    const wrap = el.querySelector('.ct-wrap'); if (wrap) wrap.classList.toggle('one', !K.open);
     el.querySelectorAll('[data-ct-qsug]').forEach((b) => {
-      const on = R.busy.has('q:' + b.dataset.f); b.hidden = !railOn(c); b.disabled = railBusy(c);
+      const on = AIG.get(c.id) === 'q:' + b.dataset.f; b.hidden = !aiOn(c); b.disabled = aiBusy(c);
       b.innerHTML = on ? '<i class="spin"></i>Suggesting…' : ic('wand', 14) + 'Suggest'; b.toggleAttribute('aria-busy', on);
     });
-    el.querySelectorAll('[data-ct-fx]').forEach((x) => {
-      const f = x.dataset.ctFx.replace('copy.', '');
-      if (!railOn(c) || !AI_FIELDS[f]) { x.innerHTML = ''; return; }
-      const open = R.menu === f;
-      x.innerHTML = `<button type="button" class="btn ghost sm ct-fxb" data-act="ctAiFx" data-f="${f}" aria-haspopup="true" aria-expanded="${open}" aria-label="AI for ${esc(AI_FIELD_LABEL[f])}" ${railBusy(c) ? 'disabled' : ''}>${R.busy.has('f:' + f) ? '<i class="spin"></i>' : ic('wand', 14)}</button>`
-        + (open ? `<span class="ct-fxm card" role="menu">${FIELD_STYLES.map(([k, l]) => `<button type="button" role="menuitem" data-act="ctAiFld" data-f="${f}" data-k="${k}">${l}</button>`).join('')}</span>` : '');
-    });
+    swapGen(el, c);
   }
   const railRefresh = () => { if (pageEl()) railPaint(); };
   ctx.ct.onMount(railPaint);
@@ -1061,37 +1032,96 @@ export function installContent(ctx) {
     if (!P.focusMsg) return; P.focusMsg = false;
     setTimeout(() => { const n = el.isConnected && el.querySelector('[data-ctf="brief.message"]'); if (n && !n.readOnly) n.focus({ preventScroll: true }); }, 0);
   });
+  /** the content is the one open in the modal */
+  const isOpen = (id) => { const el = pageEl(); return !!el && el.dataset.cid === id; };
 
-  /** Runs one request; the result is kept only if the same content is still open */
+  /** Runs one Fix / Suggest request on the open content; `got` runs only if that content is still open */
   async function ask(key, body, got) {
-    const c = ctx.ct.current(); if (!c || !railOn(c) || railBusy(c)) return;
-    const cid = c.id; R.busy.add(key); R.menu = null; railRefresh();
+    const c = ctx.ct.current(); if (!c || !aiOn(c) || aiBusy(c)) return;
+    const cid = c.id; AIG.set(cid, key); railRefresh();
     try {
       const r = await api('/ai/social-content', { method: 'POST', body });
-      if (R.cid !== cid) return;
-      got(r, cid);
+      if (isOpen(cid)) got(r);
     } catch (e) { toast(aiError(e)); }
-    finally { if (R.cid === cid) { R.busy.delete(key); railRefresh(); } }
+    finally { AIG.delete(cid); railRefresh(); }
   }
-  ACT.ctAi = (a) => {
-    const c = ctx.ct.current(), k = a.dataset.k; if (!c) return;
-    if (k === 'slides') return ask('slides', aiRequest('slides', c, brand()), (r) => { const L = cleanSlides(r); R.slides = L; if (!L.length) toast('The AI returned no slides. Try again.'); });
-    if (k === 'check') return ask('check', aiRequest('check', c, brand()), (r) => { R.issues = cleanIssues(r); });
-    if (k === 'gems') return ask('gems', gemsRequest(c, brand()), (r) => { const L = cleanGems(r); R.gems = L.length ? L : null; if (!L.length) toast('The AI found no gems. Add more to the brief and try again.'); });
-    const field = k === 'hooks' ? 'hook' : k;
-    ask(k, aiRequest(k, c, brand()), (r) => { const L = cleanSuggestions(r); if (!L.length) return toast('The AI returned nothing. Try again.'); R.cards = R.cards.filter((x) => x.field !== field).concat(L.map((text) => ({ id: 'k' + (++R.n), field, text }))); });
+  /** Writes a field through ctx.ct.setField (autosave, page update) with "<msg> · Undo" */
+  function put(field, text, msg) {
+    const path = AI_FIELDS[field] || Q_FIELDS[field], prev = ctx.ct.get(path), cid = (ctx.ct.current() || {}).id;
+    const ok = ctx.ct.setField(path, text, () => undoToast(msg, () => { const c = ctx.ct.current(); if (c && c.id === cid) ctx.ct.setField(path, prev); }));
+    if (!ok) toast('View only');
+  }
+  /** Fix / Suggest: asks to leave Approved first, then one request; the first suggestion goes into the field */
+  function askFirst(c, key, body, field, msg) {
+    unlock(c, () => ask(key, body, (r) => {
+      const L = cleanSuggestions(r); if (!L.length) return toast('The AI returned nothing. Try again.');
+      put(field, L[0], msg);
+    }));
+  }
+  /** Fix on a formula check: the improve / questions request on the check's field with the failing reason as the note */
+  ACT.ctChkFix = (a) => {
+    const c = ctx.ct.current(); if (!c || !aiOn(c) || aiBusy(c)) return;
+    const x = checksOf(c).checks.find((y) => y.id === a.dataset.k), q = x && fixRequest(x, c, brand()); if (!q) return;
+    askFirst(c, 'f:' + q.field, q.body, q.field, `${AI_FIELD_LABEL[q.field]} fixed`);
+  };
+  /** ✦ Suggest on the cover / closing question: a question of the chosen hook type goes into the field */
+  ACT.ctQSug = (a) => {
+    const c = ctx.ct.current(), w = a.dataset.f, f = (c && c.formula) || {}; if (!c || !aiOn(c) || aiBusy(c)) return;
+    const body = questionsRequest(c, brand(), w, w === 'cover' ? f.coverType : f.closeType); if (!body) return;
+    const field = w === 'cover' ? 'coverQ' : 'closeQ';
+    askFirst(c, 'q:' + w, body, field, `${AI_FIELD_LABEL[field]} suggested`);
+  };
+
+  /** ✦ Generate / ↻ Regenerate (the Copy header): never folds the section; approved content asks to go back to Writing first */
+  ACT.ctGen = (a, e) => {
+    if (e) e.preventDefault();
+    const c = cur(a); if (!c || !aiOn(c) || aiBusy(c)) return;
+    if (!String((c.brief || {}).message || '').trim()) {
+      toast('Write the key message first');
+      const n = document.querySelector('[data-ctf="brief.message"]'); if (n && !n.readOnly) n.focus();
+      return;
+    }
+    unlock(c, () => generate(c.id));
   };
   /**
-   * ✦ Draft it: one AI call fills the empty brief, copy and (carousel) slides of an Idea and moves it to Writing.
-   * Resolves { ok } or { ok: false, error }; the content is read again after the answer, so what was typed meanwhile stays.
+   * One 'draft' call replaces the hook, body, CTA, caption (and a carousel's slides) and fills an empty brief; the
+   * fields stay read-only meanwhile. "Copy generated / regenerated · Undo" puts back exactly what was there.
+   */
+  async function generate(id) {
+    flush(); const c = find(id); if (!c || !aiOn(c) || locked(c) || aiBusy(c)) return;
+    const regen = !copyEmpty(c, (brand() || {}).cta);
+    AIG.set(id, 'gen'); P.open.copy = true; if (isOpen(id)) paint();
+    let done = null;
+    try {
+      const r = await api('/ai/social-content', { method: 'POST', body: draftRequest(c, brand()) });
+      flush(); const x = find(id); if (!x) return toast('This content was deleted');
+      const snap = copySnapshot(x), n = applyGenerated(x, r && r.draft);
+      if (!n) return toast('The AI returned no copy. Try again.');
+      if ((n.brief || {}).format === 'carousel' && (n.slides || []).length) P.open.slides = true;
+      saveContent(n); setSaved('Saved');
+      done = () => undoToast(regen ? 'Copy regenerated' : 'Copy generated', () => {
+        const y = find(id); if (!y) return;
+        if (!canEdit(y)) return toast(role() === 'viewer' ? 'View only' : 'In review: only an Owner can change it now');
+        const back = (z) => { flush(); saveContent(restoreCopy(find(z.id) || z, snap)); if (isOpen(id)) paint(); };
+        locked(y) ? unlock(y, () => { const z = find(id); z && back(z); }) : back(y);
+      });
+    } catch (err) { toast(aiError(err)); }
+    finally { AIG.delete(id); if (isOpen(id)) paint(); if (done) done(); }
+  }
+
+  /**
+   * Draft it (calendar card menu, Draft all in the Ideas panel): one AI call fills the empty brief, copy and (carousel)
+   * slides of an Idea and moves it to Writing. Resolves { ok } or { ok: false, error }; the content is read again after
+   * the answer, so what was typed meanwhile stays.
    */
   async function draftContent(id) {
     if (D.has(id)) return { ok: false, error: 'Already drafting this one' };
     flush(); const c = find(id);
     if (!c) return { ok: false, error: 'This content was deleted' };
     if (!canDraft(c)) return { ok: false, error: persist.readOnly || role() === 'viewer' ? 'View only' : 'Only ideas can be drafted' };
-    const body = draftRequest(c, brand()), same = () => { const el = pageEl(); return !!el && el.dataset.cid === id; };
-    D.add(id); if (same()) paint();
+    if (AIG.has(id)) return { ok: false, error: 'The AI is already writing this one' };
+    const body = draftRequest(c, brand());
+    D.add(id); if (isOpen(id)) paint();
     try {
       const r = await api('/ai/social-content', { method: 'POST', body });
       const d = r && r.draft; if (!d || typeof d !== 'object') return { ok: false, error: 'The AI returned no draft. Try again.' };
@@ -1099,69 +1129,13 @@ export function installContent(ctx) {
       if (!x) return { ok: false, error: 'This content was deleted' };
       saveContent(applyDraft(x, d)); return { ok: true };
     } catch (e) { return { ok: false, error: aiError(e) };
-    } finally { D.delete(id); if (same()) paint(); }
+    } finally { D.delete(id); if (isOpen(id)) paint(); }
   }
   STV.draft = draftContent;
   ACT.ctDraft = async (a) => {
     const id = a.dataset.cid, r = await draftContent(id);
     if (r.ok) { toast('Drafted. Check it and make it yours.'); if (onCal() && !pageEl()) rerender(); } else toast(r.error);
   };
-  /** ✦ Suggest on the cover / closing question: 3 questions of the chosen hook type as rail cards (Use fills the field) */
-  ACT.ctQSug = (a) => {
-    const c = ctx.ct.current(), w = a.dataset.f, f = (c && c.formula) || {}, body = c && questionsRequest(c, brand(), w, w === 'cover' ? f.coverType : f.closeType); if (!body) return;
-    const field = w === 'cover' ? 'coverQ' : 'closeQ';
-    ask('q:' + w, body, (r) => { const L = cleanSuggestions(r); if (!L.length) return toast('The AI returned nothing. Try again.'); R.cards = R.cards.filter((x) => x.field !== field).concat(L.map((text) => ({ id: 'k' + (++R.n), field, text }))); });
-  };
-  ACT.ctAiFx = (a) => { R.menu = R.menu === a.dataset.f ? null : a.dataset.f; railRefresh(); };
-  ACT.ctAiFld = (a) => {
-    const c = ctx.ct.current(), field = a.dataset.f, mode = a.dataset.k, body = c && fieldRequest(field, mode, c, brand()); if (!body) return;
-    if (mode !== 'suggest' && !String(body.text || '').trim()) { R.menu = null; railRefresh(); return toast('Write something first, then I can improve it.'); }
-    ask('f:' + field, body, (r) => { const L = cleanSuggestions(r); if (!L.length) return toast('The AI returned nothing. Try again.'); R.cards = R.cards.filter((x) => x.field !== field).concat(L.map((text) => ({ id: 'k' + (++R.n), field, text }))); });
-  };
-  /** Writes a field through ctx.ct.setField (lock, autosave, approval prompt) and offers one Undo */
-  function put(field, text, msg, done) {
-    const path = AI_FIELDS[field] || Q_FIELDS[field], prev = ctx.ct.get(path), cid = R.cid;
-    return ctx.ct.setField(path, text, () => { done && done(); aiToast(msg, () => { const c = ctx.ct.current(); if (c && c.id === cid) ctx.ct.setField(path, prev); }); });
-  }
-  const cardOf = (a) => R.cards.find((x) => x.id === a.dataset.i);
-  const drop = (id) => { R.cards = R.cards.filter((x) => x.id !== id); railRefresh(); };
-  ACT.ctAiUse = (a) => { const k = cardOf(a); k && put(k.field, k.text, `${AI_FIELD_LABEL[k.field]} replaced`, () => drop(k.id)); };
-  ACT.ctAiIns = (a) => { const k = cardOf(a); k && canInsert(k.field) && put(k.field, applyText(ctx.ct.get(AI_FIELDS[k.field]), k.text, 'insert'), `Added to the ${AI_FIELD_LABEL[k.field].toLowerCase()}`, () => drop(k.id)); };
-  ACT.ctAiDis = (a) => drop(a.dataset.i);
-  ACT.ctAiSlDis = () => { R.slides = null; railRefresh(); };
-  ACT.ctAiIsDis = () => { R.issues = null; railRefresh(); };
-  const slidesNow = () => { const c = ctx.ct.current(); return c ? c.slides || [] : []; };
-  const useSlides = (list, msg, done) => {
-    const prev = slidesNow().map((s) => ({ ...s })), cid = R.cid;
-    return ctx.ct.setSlides(list, () => { done && done(); aiToast(msg, () => { const c = ctx.ct.current(); if (c && c.id === cid) ctx.ct.setSlides(prev); }); });
-  };
-  ACT.ctAiAll = () => {
-    if (!R.slides) return;
-    const n = slidesNow().length, go = () => { const k = R.slides.length; useSlides(R.slides, `${k} slides replaced`, () => { R.slides = null; railRefresh(); }); };
-    if (!n) return go();
-    modal(`<div class="mh"><h2>Replace your ${n} slide${n > 1 ? 's' : ''}?</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
-      <div class="mb"><p class="sm-t">The suggested slides replace the ones you have. You can undo it right after.</p></div>
-      <div class="mf"><button class="btn secondary" data-close>Cancel</button><button class="btn primary" id="ctAiRep">Replace</button></div>`,
-      { onMount: (bg, close) => bg.querySelector('#ctAiRep').addEventListener('click', () => { close(); go(); }) });
-  };
-  ACT.ctAiAdd = (a) => {
-    const s = R.slides && R.slides[+a.dataset.i]; if (!s) return;
-    const cur = slidesNow().map((x) => ({ ...x })), last = cur[cur.length - 1], at = last && last.type === 'take' && last.linked ? cur.length - 1 : cur.length;
-    cur.splice(at, 0, { ...s, linked: false });
-    const i = +a.dataset.i; useSlides(cur, 'Slide added', () => { R.slides = R.slides && R.slides.filter((_, j) => j !== i); railRefresh(); });
-  };
-  /** Use on a gem: into the first empty value slide, else a new Did you know slide before Your take (one Undo) */
-  ACT.ctGemUse = (a) => {
-    const i = +a.dataset.i, g = R.gems && R.gems[i]; if (!g) return;
-    const { slides, index } = placeGem(slidesNow().map((x) => ({ ...x })), g.text);
-    useSlides(slides, `Gem added to slide ${index + 1}`, () => { R.gems = R.gems && R.gems.filter((_, j) => j !== i); if (R.gems && !R.gems.length) R.gems = null; railRefresh(); });
-  };
-  ACT.ctGemDis = (a) => { const i = +a.dataset.i; R.gems = R.gems && R.gems.filter((_, j) => j !== i); if (R.gems && !R.gems.length) R.gems = null; railRefresh(); };
-  ACT.ctAiFix = (a) => {
-    const x = R.issues && R.issues[+a.dataset.i]; if (!x || !x.fixable) return;
-    put(x.field, x.fix, `${AI_FIELD_LABEL[x.field]} fixed`, () => { R.issues = R.issues && R.issues.filter((y) => y !== x); railRefresh(); });
-  };
-  document.addEventListener('click', (e) => { if (R.menu && !(e.target.closest && e.target.closest('.ct-fx'))) { R.menu = null; railRefresh(); } });
 
   /* ============================================================
      The content modal (#/content?content=:id): from the calendar, a card opens the content page in a dialog over it,
@@ -1232,7 +1206,6 @@ export function installContent(ctx) {
     if (!M.id || !M.bg || e.defaultPrevented) return;
     const root = document.getElementById('modal-root'); if (root && root.lastElementChild !== M.bg) return;
     if (e.key === 'Escape') {
-      if (R.menu) { R.menu = null; railRefresh(); return; }
       const dd = M.bg.querySelector('.ddm:not([hidden])'); if (dd) return;
       e.preventDefault(); closeModal();
     } else if (e.key === 'Tab') {

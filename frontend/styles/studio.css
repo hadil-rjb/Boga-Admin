@@ -4416,6 +4416,10 @@ button.ct-occ{cursor:pointer}button.ct-occ:hover{background:color-mix(in srgb,#f
 .ct-wrap{display:flex;gap:20px;align-items:flex-start}
 .ct-main{flex:1;min-width:0;max-width:880px;display:flex;flex-direction:column;gap:12px}
 .ct-rail{width:300px;flex:none;position:sticky;top:16px}.ct-rail:empty{display:none}
+/* Checks panel closed: one centered column */
+.ct-wrap.one .ct-main{max-width:760px;margin:0 auto}
+/* ✦ Generate / ↻ Regenerate in the Copy header (data-act on the wrapper: a disabled button still shows its tooltip) */
+.ct-gen{display:inline-flex;flex:none;cursor:default}.ct-gen .btn{gap:6px;white-space:nowrap}.ct-gen .btn[disabled]{pointer-events:none}
 .ct-sec{display:block;padding:0;overflow:visible}
 .ct-sec > summary{display:flex;align-items:center;gap:12px;padding:14px 18px;cursor:pointer;list-style:none;border-radius:inherit}
 .ct-sec > summary::-webkit-details-marker{display:none}
@@ -4500,6 +4504,7 @@ body.ct-mopen{overflow:hidden}
 .ct-modal .ct-head{position:sticky;top:0;z-index:5;margin:0 -24px 16px;padding:14px 16px 14px 24px;background:var(--surface);border-bottom:1px solid var(--border-soft)}
 .ct-modal .ct-mx{order:2;display:inline-flex;gap:2px;flex:none}
 .ct-modal .ct-rail{top:84px}
+.modal.ct-modal:has(.ct-wrap.one){width:min(960px,100%)}
 @media (max-width:760px){
   .ct-mbg{padding:0;place-items:stretch}
   .modal.ct-modal{width:100%;height:100dvh;max-height:none;border:0;border-radius:0;padding:0 14px calc(16px + env(safe-area-inset-bottom));animation:ctm-up .2s ease-out}
@@ -4508,16 +4513,6 @@ body.ct-mopen{overflow:hidden}
   .ct-modal .ct-mx{order:0}
   .ct-modal .ct-title{flex:1 1 calc(100% - 90px);min-width:0}
 }
-/* Content AI rail: suggestion cards (Use / Insert / Dismiss), slide preview, brand-voice issues */
-.ct-ai{display:flex;flex-direction:column;gap:10px;padding:14px}
-.ct-aih{display:flex;align-items:center;gap:8px;font:600 15px var(--jak);color:var(--text-1)}
-.ct-aibs{display:flex;flex-direction:column;gap:6px}.ct-aib{justify-content:flex-start;width:100%}
-.ct-sug{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--border,rgba(128,128,128,.25));border-radius:10px;background:var(--pill)}
-.ct-sug p{margin:0;font-size:13px;color:var(--text-1)}.ct-sugf{text-transform:uppercase;letter-spacing:.04em}
-.ct-sugb{display:flex;gap:6px;flex-wrap:wrap}
-.ct-sugl{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
-.ct-sugl li{display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-items:center;font-size:13px}.ct-sugl li .xs-t{grid-column:1}.ct-sugl li .btn{grid-column:2;grid-row:1 / span 2}
-.ct-iss{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
 /* Content Formula check: score ring in the content page header, Checks panel in the rail column, red dot on calendar tiles */
 .ct-score{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 10px 0 6px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text-1);cursor:pointer;--scc:#16a34a}
 .ct-score:hover,.ct-score[aria-expanded="true"]{border-color:var(--scc)}.ct-score b{font:600 13px var(--jak)}
@@ -4525,9 +4520,7 @@ body.ct-mopen{overflow:hidden}
 .ct-scbg{fill:none;stroke:var(--border);stroke-width:3}.ct-scfg{fill:none;stroke:var(--scc);stroke-width:3;stroke-linecap:round;transition:stroke-dasharray .2s}
 .st-rw{margin-top:8px;width:100%;max-width:520px}
 .ct-fdot{display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;background:#e11d48;margin-right:5px;vertical-align:middle}
-.ct-fl .ct-fx{position:relative;margin-left:auto}.ct-fxb{padding:0 6px}
-.ct-fxm{position:absolute;right:0;top:100%;z-index:20;display:flex;flex-direction:column;min-width:170px;padding:4px}
-.ct-fxm button{text-align:left;padding:8px 10px;border-radius:8px;font-size:13px;background:none;border:0;color:var(--text-1);cursor:pointer}.ct-fxm button:hover,.ct-fxm button:focus-visible{background:var(--pill)}
+.ct-fl .ct-fx{margin-left:auto}
 /* Send to Studio (content-ui sendModal) and the editor's Content chip / fill notice */
 .ct-sendm [data-ct-sb]{display:flex;flex-direction:column;gap:12px}
 .ct-pvs{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}.ct-pv{margin:0;display:flex;flex-direction:column;align-items:center;gap:4px}

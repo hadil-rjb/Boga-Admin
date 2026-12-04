@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, canInsert, draftRequest, applyDraft, agentDesignPrompt, GEM_PATTERNS, cleanGems, placeGem, gemsRequest, questionsRequest, Q_FIELDS, fixRequest } from './content-ai.js';
+import { aiRequest, cleanSuggestions, cleanSlides, aiError, draftRequest, applyDraft, agentDesignPrompt, questionsRequest, Q_FIELDS, fixRequest, copyEmpty, applyGenerated, copySnapshot, restoreCopy } from './content-ai.js';
 
 const c = { brief: { idea: 'i', pf: ['ig'], format: 'carousel' }, copy: { hook: 'Hook', body: 'B', cta: 'Buy', caption: 'C' },
   slides: [{ id: 'a', type: 'hook', title: '', body: '', linked: true }, { id: 'b', type: 'take', title: '', body: 'x', linked: true }] };
@@ -13,30 +13,15 @@ describe('content ai', () => {
     expect(r.field).toBeUndefined();
     expect(aiRequest('check', {}, {}).lang).toBe('English');
   });
-  it('field menu: suggest asks for options, the rest improve the typed text', () => {
-    expect(fieldRequest('hook', 'suggest', c, brand).action).toBe('hooks');
-    expect(fieldRequest('caption', 'suggest', c, brand).action).toBe('caption');
-    expect(fieldRequest('body', 'shorter', c, brand)).toMatchObject({ action: 'improve', field: 'body', text: 'B', style: 'shorter' });
-    expect(fieldRequest('nope', 'suggest', c, brand)).toBeNull();
-  });
   it('cleans untrusted responses', () => {
     expect(cleanSuggestions({ suggestions: [' a ', '', 3, null] })).toEqual(['a', '3']);
     expect(cleanSuggestions(null)).toEqual([]);
     expect(cleanSlides({ slides: [{ type: 'weird', title: 'T', body: '' }, { type: 'stat', title: '', body: '' }, null] })).toEqual([{ type: 'why', title: 'T', body: '', linked: false }]);
     expect(cleanSlides({ slides: [{ type: 'cta', title: 'C' }, { type: 'didyouknow', title: 'D' }] }).map((x) => x.type)).toEqual(['take', 'didyouknow']);
-    const i = cleanIssues({ issues: [{ field: 'hook', problem: 'p', fix: 'f' }, { field: 'slides', problem: 'q', fix: 'z' }, { field: 'cta', problem: '' }, { field: 'body', problem: 'r', fix: '' }] });
-    expect(i.map((x) => x.fixable)).toEqual([true, false, false]);
-  });
-  it('use replaces, insert appends on a new line', () => {
-    expect(applyText('old', 'new', 'use')).toBe('new');
-    expect(applyText('old  \n', 'new', 'insert')).toBe('old\nnew');
-    expect(applyText('  ', 'new', 'insert')).toBe('new');
-    expect(canInsert('body') && canInsert('caption') && !canInsert('hook')).toBe(true);
   });
   it('prototype keys are never fixable', () => {
-    const i = cleanIssues({ issues: [{ field: 'constructor', problem: 'p', fix: 'f' }, { field: 'toString', problem: 'p', fix: 'f' }] });
-    expect(i.map((x) => x.fixable)).toEqual([false, false]);
-    expect(fieldRequest('constructor', 'suggest', c, brand)).toBeNull();
+    expect(fixRequest({ fix: 'constructor', label: 'x', why: 'y' }, c, brand)).toBeNull();
+    expect(fixRequest({ fix: 'toString', label: 'x', why: 'y' }, c, brand)).toBeNull();
   });
   it('clips to the server limits and falls back to Brand', () => {
     const long = 'x'.repeat(5000);
@@ -107,42 +92,6 @@ describe('agentDesignPrompt', () => {
   });
 });
 
-describe('gems', () => {
-  it('has the six gem patterns', () => {
-    expect(Object.keys(GEM_PATTERNS)).toEqual(['last', 'number', 'daily', 'why', 'turn', 'who']);
-    expect(GEM_PATTERNS.number).toBe('The number made real');
-  });
-  it('cleans gems: known patterns, text only, at most 5', () => {
-    const g = cleanGems({ gems: [{ pattern: 'last', text: ' Last spike was 1980 ' }, { pattern: 'bogus', text: 'x' }, { pattern: 'who', text: '' }, null, ...Array.from({ length: 6 }, (_, i) => ({ pattern: 'why', text: 'w' + i }))] });
-    expect(g[0]).toEqual({ pattern: 'last', text: 'Last spike was 1980' });
-    expect(g).toHaveLength(5);
-    expect(g.some((x) => x.pattern === 'bogus')).toBe(false);
-    expect(cleanGems(null)).toEqual([]);
-  });
-  it('a gem goes into the first empty value slide', () => {
-    const L = [{ id: 'h', type: 'hook', title: 'H' }, { id: 'w', type: 'why', title: 'typed', body: '' }, { id: 's', type: 'story', title: '', body: '' }, { id: 't', type: 'take', title: '', linked: true }];
-    const r = placeGem(L, 'Gold was fixed at $35');
-    expect(r.index).toBe(2);
-    expect(r.slides[2]).toMatchObject({ id: 's', type: 'story', body: 'Gold was fixed at $35' });
-    expect(r.slides[1]).toBe(L[1]); expect(L[2].body).toBe('');
-  });
-  it('with no empty value slide, a Did you know slide is added before the closing take', () => {
-    const L = [{ id: 'h', type: 'hook', title: 'H' }, { id: 't', type: 'take', title: '', linked: true }];
-    const r = placeGem(L, 'All gold fits in a 22 m cube');
-    expect(r.index).toBe(1);
-    expect(r.slides.map((s) => s.type)).toEqual(['hook', 'didyouknow', 'take']);
-    expect(r.slides[1]).toMatchObject({ body: 'All gold fits in a 22 m cube', title: '' });
-    expect(placeGem([], 'g').slides.map((s) => s.type)).toEqual(['didyouknow']);
-  });
-  it('the gems request carries the content type and the sources', () => {
-    const r = gemsRequest({ ...c, formula: { type: 'news' }, sources: [{ label: 'Reuters', url: 'https://r.com/a' }, { label: '', url: 'bad' }] }, brand);
-    expect(r.action).toBe('gems');
-    expect(r.brief.type).toBe('news');
-    expect(r.sources).toEqual(['Reuters https://r.com/a']);
-    expect(aiRequest('slides', { ...c, formula: { type: 'recap' } }, brand).brief.type).toBe('recap');
-  });
-});
-
 describe('question helper ai', () => {
   it('asks for questions of a field and an allowed type, with the current question and slides', () => {
     const x = { ...c, formula: { coverQ: 'Guess?', coverType: 'guess' } };
@@ -175,5 +124,41 @@ describe('fixRequest (Fix with AI on a formula check)', () => {
   it('null without a fixable field', () => {
     expect(fixRequest({ why: 'x' }, c, brand)).toBeNull();
     expect(fixRequest({ why: 'x', fix: 'slides' }, c, brand)).toBeNull();
+  });
+});
+
+describe('Generate / Regenerate', () => {
+  const draft = { brief: { audience: 'Founders', message: 'M' }, copy: { hook: 'H2', body: 'B2', cta: 'Go', caption: 'Cap2' },
+    slides: [{ type: 'hook', title: 'S1', body: '' }, { type: 'weird', title: 'S2', body: 'b' }] };
+  it('copyEmpty: all four empty, a CTA that is only the brand default counts as empty', () => {
+    expect(copyEmpty({ copy: {} })).toBe(true);
+    expect(copyEmpty({ copy: { hook: ' ', cta: 'Join' } }, 'Join')).toBe(true);
+    expect(copyEmpty({ copy: { cta: 'Join' } })).toBe(false);
+    expect(copyEmpty({ copy: { caption: 'x' } }, 'Join')).toBe(false);
+    expect(copyEmpty(null)).toBe(true);
+  });
+  it('replaces the copy and a carousel\'s slides, fills an empty brief, moves Idea to Writing', () => {
+    const n = applyGenerated({ ...c, status: 'Idea', brief: { ...c.brief, message: 'Typed' } }, draft);
+    expect(n.copy).toEqual({ hook: 'H2', body: 'B2', cta: 'Go', caption: 'Cap2' });
+    expect(n.brief).toMatchObject({ message: 'Typed', audience: 'Founders' });
+    expect(n.slides.map((s) => [s.type, s.title, s.linked])).toEqual([['hook', 'S1', false], ['why', 'S2', false]]);
+    expect(n.status).toBe('Writing');
+    expect(c.copy.hook).toBe('Hook'); // the input is not changed
+  });
+  it('a single post keeps its slides; a field the AI left empty keeps its text; no copy is null', () => {
+    const one = { status: 'Approved', brief: { format: 'single' }, copy: { hook: 'Old', body: 'Keep' }, slides: [] };
+    const n = applyGenerated(one, { copy: { hook: 'New', body: ' ' }, slides: draft.slides });
+    expect(n.copy).toMatchObject({ hook: 'New', body: 'Keep' });
+    expect(n.slides).toEqual([]); expect(n.status).toBe('Approved');
+    expect(applyGenerated(one, { copy: { hook: '' } })).toBeNull();
+    expect(applyGenerated(one, null)).toBeNull();
+    expect(applyGenerated({ ...c }, { copy: { hook: 'X' } }).slides).toBe(c.slides); // no new slides: the old ones stay
+  });
+  it('undo puts back the exact copy, slides, brief and an Idea status', () => {
+    const before = { ...c, status: 'Idea', brief: { ...c.brief, audience: '' } }, snap = copySnapshot(before);
+    const back = restoreCopy(applyGenerated(before, draft), snap);
+    expect(back.copy).toEqual(c.copy); expect(back.slides).toEqual(c.slides); expect(back.slides[0]).not.toBe(c.slides[0]);
+    expect(back.brief.audience).toBe(''); expect(back.status).toBe('Idea');
+    expect(restoreCopy({ ...before, status: 'In review' }, snap).status).toBe('In review');
   });
 });
