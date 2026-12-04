@@ -945,17 +945,32 @@ export function installContent(ctx) {
    * reason; failing or warning rows the AI can rewrite get Fix with AI (suggestion cards below, never a silent
    * overwrite). n/a rows stay behind Show all.
    */
-  const CHK_IC = { pass: ['✅', 'Pass'], warn: ['⚠️', 'Warning'], fail: ['⛔', 'Fails'], na: ['–', 'Not applicable'] };
+  /** Status icons: the project's SVG icons in a tinted circle (no emoji) */
+  const CHK_IC = { pass: ['check', 'Pass'], warn: ['alert', 'Warning'], fail: ['x', 'Fails'], na: ['minus', 'Not applicable'] };
+  const chkIcon = (st) => `<span class="ct-chki ${st}" role="img" aria-label="${CHK_IC[st][1]}">${ic(CHK_IC[st][0], 12)}</span>`;
   function checksHTML(c, r = checksOf(c)) {
-    const na = r.checks.filter((x) => x.status === 'na').length, rows = r.checks.filter((x) => K.all || x.status !== 'na');
     const fixOn = railOn(c), busy = railBusy(c);
-    const row = (x) => `<li class="ct-chkr ${x.status}"><span class="ct-chki" role="img" aria-label="${CHK_IC[x.status][1]}">${CHK_IC[x.status][0]}</span><div class="grow"><b>${esc(x.label)}</b><p class="xs-t muted">${esc(x.why)}${x.where && x.status !== 'pass' ? ` <span class="ct-chkw">· ${esc(x.where)}</span>` : ''}</p>
-      ${fixOn && x.fix && (x.status === 'fail' || x.status === 'warn') ? `<button type="button" class="btn ghost sm ct-chkfix" data-act="ctChkFix" data-k="${esc(x.id)}" ${busy ? 'disabled' : ''}>${R.busy.has('f:' + x.fix) ? '<i class="spin"></i>Fixing…' : `${ic('wand', 14)}Fix with AI`}</button>` : ''}</div></li>`;
-    return `<div class="card ct-chk" data-ct-checks role="region" aria-label="Formula checks"><div class="ct-chkh"><b>Checks</b><span class="ct-chks ${scoreLevel(r.score, r.total)}">${r.score}/${r.total}</span><span class="grow"></span><button type="button" class="btn ghost icon sm" data-act="ctChecks" title="Close" aria-label="Close the checks">${ic('x', 14)}</button></div>
-      <ul class="ct-chkl">${rows.map(row).join('')}</ul>${na ? `<button type="button" class="btn ghost sm" data-act="ctChkAll" aria-pressed="${K.all}">${K.all ? 'Hide n/a' : `Show all (${na} n/a)`}</button>` : ''}<p class="xs-t muted">Form only: still read the gem, the questions and the facts yourself.</p></div>`;
+    const issues = r.checks.filter((x) => x.status === 'fail' || x.status === 'warn').sort((x, y) => (x.status === y.status ? 0 : x.status === 'fail' ? -1 : 1));
+    const passed = r.checks.filter((x) => x.status === 'pass'), na = r.checks.filter((x) => x.status === 'na');
+    const pct = r.total ? Math.round((r.score / r.total) * 100) : 0, lvl = scoreLevel(r.score, r.total);
+    const fix = (x) => (fixOn && x.fix ? `<button type="button" class="ct-chkfix" data-act="ctChkFix" data-k="${esc(x.id)}" ${busy ? 'disabled' : ''}>${R.busy.has('f:' + x.fix) ? '<i class="spin"></i>Fixing…' : `${ic('wand', 13)}Fix`}</button>` : '');
+    const issue = (x) => `<li class="ct-chkr ${x.status}">${chkIcon(x.status)}<div class="grow"><div class="ct-chkt"><b>${esc(x.label)}</b>${x.where ? `<span class="ct-chkw">${esc(x.where)}</span>` : ''}<span class="grow"></span>${fix(x)}</div><p>${esc(x.why)}</p></div></li>`;
+    const quiet = (x) => `<li class="ct-chkq" title="${esc(x.why)}">${chkIcon(x.status)}<span>${esc(x.label)}</span></li>`;
+    const body = issues.length
+      ? `<ul class="ct-chkl">${issues.map(issue).join('')}</ul>`
+      : `<div class="ct-chkok">${chkIcon('pass')}<div><b>All checks pass</b><p>Ready to send to Studio.</p></div></div>`;
+    const done = passed.length ? `<details class="ct-chkd" data-chkd="pass"${(K.pass ?? !issues.length) ? ' open' : ''}><summary>${chkIcon('pass')}<span class="grow">${passed.length} passed</span>${ic('chevD', 14)}</summary><ul>${passed.map(quiet).join('')}</ul></details>` : '';
+    const nas = na.length ? `<details class="ct-chkd na" data-chkd="na"${K.all ? ' open' : ''}><summary>${chkIcon('na')}<span class="grow">${na.length} not for this format</span>${ic('chevD', 14)}</summary><ul>${na.map(quiet).join('')}</ul></details>` : '';
+    return `<div class="card ct-chk" data-ct-checks role="region" aria-label="Formula checks">
+      <div class="ct-chkh"><b>Formula check</b><span class="grow"></span><span class="ct-chks ${lvl}">${r.score}/${r.total}</span><button type="button" class="btn ghost icon sm" data-act="ctChecks" title="Close" aria-label="Close the checks">${ic('x', 14)}</button></div>
+      <div class="ct-chkbar ${lvl}" role="progressbar" aria-valuemin="0" aria-valuemax="${r.total}" aria-valuenow="${r.score}" aria-label="${r.score} of ${r.total} checks pass"><i style="width:${pct}%"></i></div>
+      ${body}${done}${nas}
+      <p class="ct-chknote">${ic('alert', 12)}<span>Checks the form only: still read the gem, the questions and the facts yourself.</span></p></div>`;
   }
   ACT.ctChecks = () => { K.open = !K.open; const el = pageEl(), c = el && find(el.dataset.cid); if (!c) return; const sc = el.querySelector('[data-ct-score]'), had = !!sc && document.activeElement === sc; if (sc) { sc.outerHTML = scoreBtn(c); if (had) { const n = el.querySelector('[data-ct-score]'); n && n.focus(); } } railRefresh(); if (K.open) { const ck = el.querySelector('[data-ct-checks]'); ck && ck.scrollIntoView({ block: 'nearest' }); } };
   ACT.ctChkAll = () => { K.all = !K.all; railRefresh(); };
+  // the panel repaints as you type: remember which folded groups are open
+  document.addEventListener('toggle', (e) => { const d = e.target; if (d && d.dataset && d.dataset.chkd) { if (d.dataset.chkd === 'pass') K.pass = d.open; else K.all = d.open; } }, true);
   /** Fix with AI: the improve / questions request on the check's field with the failing reason as the note; results are rail cards */
   ACT.ctChkFix = (a) => {
     const c = ctx.ct.current(); if (!c) return;
