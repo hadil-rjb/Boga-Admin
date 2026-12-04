@@ -27,7 +27,8 @@ export function installContent(ctx) {
   const find = (id) => list().find((c) => c.id === id);
   const initials = (n) => { const w = String(n || '').trim().split(/\s+/).filter(Boolean); return w.length ? (w[0][0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase() : '?'; };
   const netIc = (k) => PLATFORMS[k] ? `<span class="pf" title="${esc(PLATFORMS[k].n)}" style="background:${PLATFORMS[k].c}">${ic('net_' + k, 12)}</span>` : '';
-  const goto = (id) => { location.hash = '#/content/' + id; };
+  /** Content only opens as a modal over the calendar */
+  const goto = (id) => { location.hash = '#/content?content=' + encodeURIComponent(id); };
   /** Fills an empty brief audience and CTA from the brand (never overwrites); true when something changed */
   const fillDefaults = (c) => {
     const n = withBrandDefaults(c, brand()), changed = n.brief.audience !== (c.brief || {}).audience || n.copy.cta !== (c.copy || {}).cta;
@@ -485,7 +486,7 @@ export function installContent(ctx) {
     return `<div class="ct-page" data-cid="${esc(c.id)}"${locked(c) ? ' data-ct-locked' : ''}>
       <header class="ct-head">${M.id ? '' : `<a class="btn ghost sm" href="#/content">${ic('chevL', 16)}Content</a>`}
         <input class="ct-title" data-ctf="title" value="${esc(c.title)}" placeholder="Untitled content" aria-label="Title" maxlength="140" ${ro(c)}>
-        ${M.id ? `<span class="ct-mx">${canPlan() && canEdit(c) ? `<button type="button" class="btn ghost icon sm" data-act="ctDelete" data-cid="${esc(c.id)}" title="Delete" aria-label="Delete this content">${ic('trash', 16)}</button>` : ''}<a class="btn ghost icon sm" href="#/content/${encodeURIComponent(c.id)}" title="Open as a page" aria-label="Open as a page">${ic('ext', 16)}</a><button type="button" class="btn ghost icon sm" data-ct-close title="Close (Esc)" aria-label="Close">${ic('x', 18)}</button></span>` : ''}
+        ${M.id ? `<span class="ct-mx">${canPlan() && canEdit(c) ? `<button type="button" class="btn ghost icon sm" data-act="ctDelete" data-cid="${esc(c.id)}" title="Delete" aria-label="Delete this content">${ic('trash', 16)}</button>` : ''}<button type="button" class="btn ghost icon sm" data-ct-close title="Close (Esc)" aria-label="Close">${ic('x', 18)}</button></span>` : ''}
         <div class="ct-hact">${scoreBtn(c)}${dateField(c)}${statusMenu(c)}${draftBtn(c)}<span class="ct-saved xs-t muted" data-ct-saved aria-live="polite">${P.dirty ? 'Saving…' : 'Saved'}</span>${sendBtn(c)}</div></header>
       ${banners(c)}
       <div class="ct-wrap"><div class="ct-main">${briefSec(c)}${copySec(c)}${carousel ? slidesSec(c) : ''}${extras(c)}</div>
@@ -1164,9 +1165,9 @@ export function installContent(ctx) {
 
   /* ============================================================
      The content modal (#/content?content=:id): from the calendar, a card opens the content page in a dialog over it,
-     like a Planner task. It is page() itself (same editor, autosave, rail, locks), with Close and "Open as a page" in
+     like a Planner task. It is page() itself (same editor, autosave, rail, locks), with Close in
      the header. Esc, the X or a click on the backdrop closes it (Back too: opening adds a history entry); focus goes
-     back to the card. Saves repaint the calendar behind it. #/content/:id still opens the full page.
+     back to the card. Saves repaint the calendar behind it. #/content/:id redirects here: there is no full page any more.
      ============================================================ */
   const M = { id: null, bg: null, pushed: false, from: null, down: false };
   const onCal = () => /^#\/content\/?$/.test(location.hash.split('?')[0]);
@@ -1203,7 +1204,6 @@ export function installContent(ctx) {
     bg.addEventListener('mousedown', (e) => { M.down = e.target === bg; });
     bg.addEventListener('click', (e) => {
       if (e.target.closest('[data-ct-close]') || (e.target === bg && M.down)) closeModal();
-      else if (e.target.closest('.ct-mx a[href]')) { flush(); M.pushed = false; } // Open as a page: replaces the modal
     });
     document.getElementById('modal-root').append(bg); M.bg = bg;
     document.body.classList.add('ct-mopen');
@@ -1251,7 +1251,7 @@ export function installContent(ctx) {
       if (STV.onRoute) STV.onRoute(); // the sidebar's count of ideas waiting, and the ideas themselves
       if (!arg) { setTimeout(syncModal); return calendar(); }
       if (arg === 'strategy') { location.replace('#/content'); return ''; } // the old Strategy page (bell links, bookmarks): the calendar has it all
-      closeModal({ nav: false }); setTimeout(() => mounted(pageEl())); return page(decodeURIComponent(arg));
+      location.replace('#/content?content=' + encodeURIComponent(decodeURIComponent(arg))); return ''; // old page links (bookmarks, bell, Studio): the modal over the calendar
     },
     /** only ?content= changed: open, switch or close the modal; the calendar stays as it is */
     query: () => syncModal(),
