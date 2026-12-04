@@ -7,7 +7,7 @@
    showIdeas to it). The events radar (radar-ui.js, STV.radar) adds event chips, day dots, a heat tint, List rows, the
    Events filter group and Radar ▾; STV.openContent opens the post it makes. The old #/content/strategy lands on the calendar.
    ============================================================ */
-import { AI_FIELDS, AI_FIELD_LABEL, cleanSuggestions, aiError, draftRequest, applyDraft, agentDesignPrompt, questionsRequest, Q_FIELDS, fixRequest, copyEmpty, applyGenerated, copySnapshot, restoreCopy } from './content-ai.js';
+import { AI_FIELDS, AI_FIELD_LABEL, cleanSuggestions, aiError, draftRequest, applyDraft, agentDesignPrompt, questionsRequest, Q_FIELDS, fixRequest, copyEmpty, applyGenerated, copySnapshot, restoreCopy, autoFormula, applyFix, nextFix, formulaToast } from './content-ai.js';
 import { checkContent, scoreLevel, failCount } from './formula-check.js';
 import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './content-fill.js';
 import { OCCASION_GROUPS, occasionsIn, brandGroups, suggestGroups, isFintech, hasOccasion, seasonalContent } from './occasions.js';
@@ -288,12 +288,12 @@ export function installContent(ctx) {
   const dis = (c) => (canEdit(c) ? '' : 'disabled');
 
   const D = new Set(); // ids being drafted (Draft it / Draft all from the calendar)
-  const AIG = new Map(); // content id → what the AI is doing on it in the modal ('gen', 'f:hook', 'q:cover', …)
+  const AIG = new Map(); // content id → what the AI is doing on it in the modal ('gen', 'chk' (Generate's fix pass), 'f:hook', 'q:cover', …)
   /** may the AI change this content? (whoever may edit it, never in a read-only workspace) */
   const aiOn = (c) => !!c && canEdit(c) && !persist.readOnly;
   const aiBusy = (c) => !!c && (AIG.has(c.id) || D.has(c.id));
-  /** Generate / Draft running: the fields stay read-only until the answer is in */
-  const genning = (c) => !!c && (AIG.get(c.id) === 'gen' || D.has(c.id));
+  /** Generate (and its formula fix pass) / Draft running: the fields stay read-only until the answer is in */
+  const genning = (c) => !!c && (AIG.get(c.id) === 'gen' || AIG.get(c.id) === 'chk' || D.has(c.id));
 
   /* ---------- saving ---------- */
   const setSaved = (t) => { const el = document.querySelector('[data-ct-saved]'); if (el) el.textContent = t; };
@@ -339,7 +339,7 @@ export function installContent(ctx) {
     const carousel = (c.brief || {}).format === 'carousel', what = `the hook, body, call to action and caption${carousel ? ' and the slides' : ''}`;
     const tip = on ? '' : noMsg ? 'Write the key message first' : empty ? `Write ${what} with AI` : `Write ${what} again with AI (you can undo it)`;
     const off = on || noMsg || aiBusy(c);
-    return `<span class="ct-gen" data-act="ctGen" data-ct-gen title="${esc(tip)}"><button type="button" class="btn secondary sm" data-ct-key="gen" ${off ? 'disabled' : ''} ${on ? 'aria-busy="true"' : ''}>${on ? '<i class="spin" aria-hidden="true"></i>Generating…' : empty ? `${ic('wand', 14)}Generate` : `${ic('refresh', 14)}Regenerate`}</button></span>`;
+    return `<span class="ct-gen" data-act="ctGen" data-ct-gen title="${esc(tip)}"><button type="button" class="btn secondary sm" data-ct-key="gen" ${off ? 'disabled' : ''} ${on ? 'aria-busy="true"' : ''}>${on ? `<i class="spin" aria-hidden="true"></i>${AIG.get(c.id) === 'chk' ? 'Checking…' : 'Generating…'}` : empty ? `${ic('wand', 14)}Generate` : `${ic('refresh', 14)}Regenerate`}</button></span>`;
   }
   function sendBtn(c) {
     const r = readyToSend(c, approveOn()), why = role() === 'viewer' ? 'View only' : r.ok ? '' : r.missing;
@@ -1085,7 +1085,9 @@ export function installContent(ctx) {
   };
   /**
    * One 'draft' call replaces the hook, body, CTA, caption (and a carousel's slides) and fills an empty brief; the
-   * fields stay read-only meanwhile. "Copy generated / regenerated · Undo" puts back exactly what was there.
+   * fields stay read-only meanwhile. Then it is brought to the Content Formula: the safe fixes (autoFormula), then at
+   * most 2 AI fixes (one per field, sequential, first suggestion written; the button says Checking…). The toast gives
+   * the score ("Copy generated · Formula 7/7") and its one Undo puts back exactly what was there before Generate.
    */
   async function generate(id) {
     flush(); const c = find(id); if (!c || !aiOn(c) || locked(c) || aiBusy(c)) return;
@@ -1098,13 +1100,26 @@ export function installContent(ctx) {
       const snap = copySnapshot(x), n = applyGenerated(x, r && r.draft);
       if (!n) return toast('The AI returned no copy. Try again.');
       if ((n.brief || {}).format === 'carousel' && (n.slides || []).length) P.open.slides = true;
-      saveContent(n); setSaved('Saved');
-      done = () => undoToast(regen ? 'Copy regenerated' : 'Copy generated', () => {
+      saveContent(autoFormula(n).content); setSaved('Saved');
+      done = () => { const z = find(id); if (z) undoToast(formulaToast(regen, checksOf(z)), () => {
         const y = find(id); if (!y) return;
         if (!canEdit(y)) return toast(role() === 'viewer' ? 'View only' : 'In review: only an Owner can change it now');
         const back = (z) => { flush(); saveContent(restoreCopy(find(z.id) || z, snap)); if (isOpen(id)) paint(); };
         locked(y) ? unlock(y, () => { const z = find(id); z && back(z); }) : back(y);
-      });
+      }); };
+      // the fix pass: at most 2 AI calls, one per field, on what still fails or warns
+      AIG.set(id, 'chk'); if (isOpen(id)) paint();
+      const tried = new Set();
+      for (let i = 0; i < 2; i++) {
+        const y = find(id); if (!y || !aiOn(y) || locked(y)) break;
+        const k = nextFix(checksOf(y), tried); if (!k) break;
+        tried.add(k.fix);
+        const q = fixRequest(k, y, brand()); if (!q) continue;
+        let t = '';
+        try { t = cleanSuggestions(await api('/ai/social-content', { method: 'POST', body: q.body }))[0] || ''; } catch (e) { break; }
+        const z = find(id); if (!z) break;
+        if (t) { saveContent(autoFormula(applyFix(z, q.field, t)).content); if (isOpen(id)) paint(); }
+      }
     } catch (err) { toast(aiError(err)); }
     finally { AIG.delete(id); if (isOpen(id)) paint(); if (done) done(); }
   }

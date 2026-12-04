@@ -4,6 +4,7 @@
    a formula check's Fix write, so every AI change is one visible, undoable step. Unit-tested (content-ai.test.js).
    ============================================================ */
 import { carouselSlides, newSlide, migrateSlideType, Q_TYPES } from './content-model.js';
+import { coverQuestion, captionStartsWithQ, hasGemDetail } from './formula-check.js';
 
 const str = (v) => (v == null ? '' : String(v));
 const clip = (v, n) => str(v).slice(0, n);
@@ -137,16 +138,66 @@ export function applyGenerated(content, draft) {
   return c;
 }
 
-/** What Undo after Generate / Regenerate puts back: the copy, the slides, the brief's audience / key message, the status */
+/**
+ * What Undo after Generate / Regenerate puts back: the copy, the slides, the brief's audience / key message, the cover
+ * and closing questions (the formula auto-fix may write them) and the status
+ */
 export function copySnapshot(content) {
-  const c = content || {}, b = c.brief || {};
-  return { copy: { ...(c.copy || {}) }, slides: (c.slides || []).map((s) => ({ ...s })), audience: b.audience, message: b.message, status: c.status };
+  const c = content || {}, b = c.brief || {}, f = c.formula || {};
+  return { copy: { ...(c.copy || {}) }, slides: (c.slides || []).map((s) => ({ ...s })), audience: b.audience, message: b.message, coverQ: f.coverQ, closeQ: f.closeQ, status: c.status };
 }
 /** A copy of the content with a snapshot put back (Writing goes back to Idea only when the snapshot was an Idea) */
 export function restoreCopy(content, snap) {
   const c = { ...content, brief: { ...(content.brief || {}), audience: snap.audience, message: snap.message }, copy: { ...snap.copy }, slides: snap.slides.map((s) => ({ ...s })) };
+  if ('coverQ' in snap || 'closeQ' in snap) {
+    const f = { ...(content.formula || {}) };
+    for (const k of ['coverQ', 'closeQ']) { if (snap[k] === undefined) delete f[k]; else f[k] = snap[k]; }
+    c.formula = f;
+  }
   if (snap.status === 'Idea' && c.status === 'Writing') c.status = 'Idea';
   return c;
+}
+
+/* ---------- Generate to the formula: deterministic fixes, then at most 2 AI fixes, one Undo ---------- */
+const NUM_WORDS = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+const NUM_RX = new RegExp(String.raw`(?<![\p{L}\p{N}-])(${Object.keys(NUM_WORDS).join('|')})(?![\p{L}\p{N}-])`, 'iu');
+
+/**
+ * The safe, meaning-keeping fixes after Generate: the caption gets the cover question (the same one check 9 reads) as
+ * line 1, moved up rather than repeated; a single post's body with no concrete detail gets its first spelled-out number
+ * (two to twelve) in digits. Returns { content, fixed } (fixed: the fields changed; the same content when none).
+ */
+export function autoFormula(content) {
+  let c = content || {}; const fixed = [];
+  const q = coverQuestion(c), cap = str((c.copy || {}).caption).trim();
+  if (q && cap && !captionStartsWithQ(cap, q)) {
+    const rest = cap.split('\n').map((l) => (l.includes(q) ? l.replace(q, '').trim() || null : l)).filter((l) => l !== null);
+    c = { ...c, copy: { ...c.copy, caption: [q, ...rest].join('\n') } }; fixed.push('caption');
+  }
+  const body = str((c.copy || {}).body);
+  if ((c.brief || {}).format !== 'carousel' && body.trim() && !hasGemDetail(body) && NUM_RX.test(body)) {
+    c = { ...c, copy: { ...c.copy, body: body.replace(NUM_RX, (w) => String(NUM_WORDS[w.toLowerCase()])) } }; fixed.push('body');
+  }
+  return { content: c, fixed };
+}
+
+/** A copy of the content with an AI fix written into its field (copy field or cover / closing question); unknown field: unchanged */
+export function applyFix(content, field, text) {
+  const path = AI_FIELDS[field] || Q_FIELDS[field]; if (!path) return content;
+  const [k1, k2] = path.split('.');
+  return { ...content, [k1]: { ...(content[k1] || {}), [k2]: str(text) } };
+}
+
+/** The next check the AI should fix after Generate: failing before warning, with a fix field not tried yet; null when none */
+export function nextFix(result, tried = new Set()) {
+  const open = ((result && result.checks) || []).filter((x) => (x.status === 'fail' || x.status === 'warn') && x.fix && !tried.has(x.fix));
+  return open.find((x) => x.status === 'fail') || open[0] || null;
+}
+
+/** The toast after Generate: "Copy generated · Formula 7/7", or "… · Formula 6/7 — 1 check left" */
+export function formulaToast(regen, r) {
+  const left = r.total - r.score;
+  return `Copy ${regen ? 'regenerated' : 'generated'} · Formula ${r.score}/${r.total}${left > 0 ? ` — ${left} check${left > 1 ? 's' : ''} left` : ''}`;
 }
 
 /**

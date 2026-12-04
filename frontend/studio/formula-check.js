@@ -71,6 +71,18 @@ export const CHECK_LABELS = {
   1: 'Cover question', 2: 'Guess is revealed', 3: 'Slide 2 headline', 4: 'A gem', 5: 'Words per slide',
   6: 'Closing question', 7: 'Sources', 8: 'Banned phrases', 9: 'Caption starts with the question', 10: 'Carousel first',
 };
+/**
+ * The cover question checks 1 and 9 use: the cover question field, else the first question in the hook (single post)
+ * or slide 1 (carousel); '' when there is none. Generate's auto-fix puts it first in the caption.
+ */
+export function coverQuestion(content) {
+  const c = content || {}, f = c.formula || {};
+  const first = (c.brief || {}).format === 'carousel' ? text(carouselSlides(c)[0]) : str((c.copy || {}).hook);
+  return str(f.coverQ).trim() || firstQ(first);
+}
+/** Caption line 1 repeats the cover question (check 9) */
+export const captionStartsWithQ = (caption, q) => { const line1 = str(caption).trim().split('\n')[0].trim(); return !!str(q).trim() && hasQ(line1) && norm(line1).includes(norm(q)); };
+
 const IDS = { 1: 'cover', 2: 'guess', 3: 'slide2', 4: 'gem', 5: 'words', 6: 'closer', 7: 'sources', 8: 'banned', 9: 'caption', 10: 'reel' };
 
 /**
@@ -89,7 +101,7 @@ export function checkContent(content, { brand, others } = {}) {
 
   /* 1. Cover question, and hook types rotating */
   const coverText = carousel ? `${text(slides[0])} ${str(f.coverQ)}` : `${str(copy.hook)} ${str(f.coverQ)}`;
-  const coverQ = str(f.coverQ).trim() || firstQ(coverText);
+  const coverQ = coverQuestion(c);
   if (!hasQ(coverText)) add(1, 'fail', carousel ? 'Slide 1 has no question. Quick readers have nothing to answer.' : 'The hook has no question. Quick readers have nothing to answer.', { where: carousel ? 'Slide 1' : 'Hook', fix: 'coverQ' });
   else {
     const rot = coverRotation(others || [], c);
@@ -124,7 +136,7 @@ export function checkContent(content, { brand, others } = {}) {
   const factual = !carousel && hasGemDetail(copy.body);
   if (vals.length) add(4, 'pass', `${vals.length} value slide${vals.length > 1 ? 's' : ''}. Make sure each carries a real gem.`);
   else if (factual) add(4, 'pass', 'The body has a concrete detail (a number or a date). Make sure it is a gem worth saving.');
-  else add(4, 'warn', carousel ? 'No value slide (why, story, timeline, did you know, comparison): add one with a gem.' : 'No gem yet: add one vivid fact, number or date to the body.', carousel ? { where: 'Slides' } : { where: 'Body', fix: 'body' });
+  else add(4, 'warn', carousel ? 'No value slide (why, story, timeline, did you know, comparison): add one with a gem.' : 'No gem yet: add one concrete detail with a number or a date (written in digits) to the body.', carousel ? { where: 'Slides' } : { where: 'Body', fix: 'body' });
 
   /* 5. Words per slide (15–25, 40 max); risk warning and swipe cue when the brand turns them on */
   const strip = (t) => (risk ? str(t).split(risk).join(' ') : str(t));
@@ -179,10 +191,10 @@ export function checkContent(content, { brand, others } = {}) {
   } else add(8, 'pass', 'No buy/sell calls, forecasts, urgency, guarantees or bait.');
 
   /* 9. Caption line 1 repeats the cover question */
-  const cap = str(copy.caption).trim(), line1 = cap.split('\n')[0].trim();
+  const cap = str(copy.caption).trim();
   if (!cap) add(9, 'fail', 'No caption yet: start it with the cover question.', { where: 'Caption', fix: 'caption' });
   else if (!coverQ) add(9, 'fail', 'Add a cover question, then start the caption with it.', { where: 'Caption' });
-  else if (!hasQ(line1) || !norm(line1).includes(norm(coverQ))) add(9, 'fail', `Caption line 1 should repeat the cover question: “${coverQ}”`, { where: 'Caption', fix: 'caption' });
+  else if (!captionStartsWithQ(cap, coverQ)) add(9, 'fail', `Caption line 1 should repeat the cover question: “${coverQ}”`, { where: 'Caption', fix: 'caption' });
   else add(9, 'pass', 'The caption starts with the cover question.');
 
   /* 10. Static carousel approved before any Reel (info) */

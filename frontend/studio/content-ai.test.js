@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { aiRequest, cleanSuggestions, cleanSlides, aiError, draftRequest, applyDraft, agentDesignPrompt, questionsRequest, Q_FIELDS, fixRequest, copyEmpty, applyGenerated, copySnapshot, restoreCopy } from './content-ai.js';
+import { aiRequest, cleanSuggestions, cleanSlides, aiError, draftRequest, applyDraft, agentDesignPrompt, questionsRequest, Q_FIELDS, fixRequest, copyEmpty, applyGenerated, copySnapshot, restoreCopy, autoFormula, applyFix, nextFix, formulaToast } from './content-ai.js';
+import { checkContent } from './formula-check.js';
 
 const c = { brief: { idea: 'i', pf: ['ig'], format: 'carousel' }, copy: { hook: 'Hook', body: 'B', cta: 'Buy', caption: 'C' },
   slides: [{ id: 'a', type: 'hook', title: '', body: '', linked: true }, { id: 'b', type: 'take', title: '', body: 'x', linked: true }] };
@@ -169,5 +170,60 @@ describe('Generate / Regenerate', () => {
     expect(back.copy).toEqual(c.copy); expect(back.slides).toEqual(c.slides); expect(back.slides[0]).not.toBe(c.slides[0]);
     expect(back.brief.audience).toBe(''); expect(back.status).toBe('Idea');
     expect(restoreCopy({ ...before, status: 'In review' }, snap).status).toBe('In review');
+  });
+});
+
+describe('generate to the formula', () => {
+  const single = (o = {}) => ({ brief: { format: 'single', message: 'm' }, formula: {},
+    copy: { hook: 'Prices keep climbing. Have you noticed it on phones?', body: 'Phones cost more than in 2020.', cta: 'Tell us', caption: 'Phones are pricier.\n#tech' }, ...o });
+  it('autoFormula puts the hook\'s question first in the caption (check 9 passes)', () => {
+    const { content: n, fixed } = autoFormula(single());
+    expect(n.copy.caption).toBe('Have you noticed it on phones?\nPhones are pricier.\n#tech');
+    expect(fixed).toEqual(['caption']);
+    expect(checkContent(n).checks.find((x) => x.id === 'caption').status).toBe('pass');
+  });
+  it('autoFormula moves the question up instead of repeating it', () => {
+    const n = autoFormula(single({ copy: { ...single().copy, caption: 'Phones are pricier.\nHave you noticed it on phones? Tell us.\n#tech' } })).content;
+    expect(n.copy.caption).toBe('Have you noticed it on phones?\nPhones are pricier.\nTell us.\n#tech');
+    const m = autoFormula(single({ copy: { ...single().copy, caption: 'Phones are pricier.\nHave you noticed it on phones?' } })).content;
+    expect(m.copy.caption).toBe('Have you noticed it on phones?\nPhones are pricier.');
+  });
+  it('autoFormula leaves a passing caption, an empty caption and a missing question alone', () => {
+    const ok = single({ copy: { ...single().copy, caption: 'Have you noticed it on phones?\n#tech' } });
+    expect(autoFormula(ok)).toEqual({ content: ok, fixed: [] });
+    const empty = single({ copy: { ...single().copy, caption: '' } });
+    expect(autoFormula(empty).fixed).toEqual([]);
+    const noQ = single({ copy: { ...single().copy, hook: 'Prices keep climbing' } });
+    expect(autoFormula(noQ).fixed).toEqual([]);
+  });
+  it('autoFormula writes a spelled-out number in digits when the body has no concrete detail', () => {
+    const n = autoFormula(single({ copy: { ...single().copy, caption: 'Have you noticed it on phones?', body: 'Three things raise phone prices: chips, two-thirds of the parts and shipping.' } }));
+    expect(n.content.copy.body).toBe('3 things raise phone prices: chips, two-thirds of the parts and shipping.');
+    expect(n.fixed).toEqual(['body']);
+    expect(autoFormula(single({ copy: { ...single().copy, caption: 'Have you noticed it on phones?', body: 'No one knows why.' } })).fixed).toEqual([]);
+  });
+  it('applyFix writes a copy field or a question', () => {
+    const c0 = single();
+    expect(applyFix(c0, 'body', 'New').copy.body).toBe('New');
+    expect(applyFix(c0, 'coverQ', 'Q?').formula.coverQ).toBe('Q?');
+    expect(c0.copy.body).toBe('Phones cost more than in 2020.');
+    expect(applyFix(c0, 'nope', 'x')).toBe(c0);
+  });
+  it('nextFix: the first failing (then warning) check with a fix whose field was not tried yet', () => {
+    const r = { checks: [{ id: 'a', status: 'warn', fix: 'body' }, { id: 'b', status: 'fail' }, { id: 'c', status: 'fail', fix: 'caption' }, { id: 'd', status: 'pass', fix: 'hook' }] };
+    expect(nextFix(r).id).toBe('c');
+    expect(nextFix(r, new Set(['caption'])).id).toBe('a');
+    expect(nextFix(r, new Set(['caption', 'body']))).toBeNull();
+  });
+  it('formulaToast says the score and how many checks are left', () => {
+    expect(formulaToast(false, { score: 7, total: 7 })).toBe('Copy generated · Formula 7/7');
+    expect(formulaToast(true, { score: 6, total: 7 })).toBe('Copy regenerated · Formula 6/7 — 1 check left');
+    expect(formulaToast(false, { score: 5, total: 7 })).toBe('Copy generated · Formula 5/7 — 2 checks left');
+  });
+  it('one undo also puts back the cover and closing questions', () => {
+    const before = single({ formula: { coverQ: '', closeQ: 'Old?', coverType: 'personal' } }), snap = copySnapshot(before);
+    const after = applyFix(applyFix(before, 'coverQ', 'New?'), 'closeQ', 'X?');
+    const back = restoreCopy({ ...after, formula: { ...after.formula, coverType: 'side' } }, snap);
+    expect(back.formula).toEqual({ coverQ: '', closeQ: 'Old?', coverType: 'side' });
   });
 });
