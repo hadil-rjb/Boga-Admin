@@ -4459,6 +4459,27 @@ button.ct-occ{cursor:pointer}button.ct-occ:hover{background:color-mix(in srgb,#f
 .ct-cms{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
 .ct-cm{display:flex;gap:10px;align-items:flex-start}.ct-cm .ct-by{flex:none;margin-top:2px}
 .ct-cadd{display:flex;gap:8px;align-items:flex-end}.ct-cadd .inp{flex:1;min-height:0}
+/* Brief summary card: key message as a heading-like field, grey meta line, Edit brief opens the fields under it */
+.ct-brief{display:flex;flex-direction:column;gap:6px;padding:14px 18px 16px}
+.ct-bh{display:flex;align-items:center;gap:8px;min-height:28px}.ct-bh .btn{margin-left:auto}
+.ct-msg{font:600 19px/1.35 var(--jak);color:var(--text-1);background:transparent;border:1px solid transparent;border-radius:10px;padding:6px 10px;margin:0 -10px;width:calc(100% + 20px);outline:0;transition:border-color .12s,background .12s}
+.ct-msg::placeholder{color:var(--text-3);font-weight:500}
+.ct-msg:hover{background:var(--pill)}.ct-msg:focus{border-color:var(--accent);background:var(--surface)}
+.ct-msg[readonly]{color:var(--text-2)}.ct-msg[readonly]:hover{background:transparent}
+.ct-bmeta{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin:0;color:var(--text-3)}
+.ct-bmi{display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:100%}.ct-bmi > span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ct-bnets{gap:3px}.ct-bsep{font-style:normal;opacity:.6}
+.ct-bf{display:flex;flex-direction:column;gap:14px;margin-top:10px;padding-top:14px;border-top:1px solid var(--border-soft)}
+.ct-bdone{display:flex;justify-content:flex-end}
+/* Optional questions (+ Add a cover / closing question) and the Sources | Comments row */
+.ct-qadd{align-self:flex-start;display:inline-flex;align-items:center;gap:4px;margin-top:-6px;padding:2px 4px;border:0;border-radius:6px;background:none;color:var(--text-3);font-size:12.5px;cursor:pointer}
+.ct-qadd:hover{color:var(--accent)}.ct-qadd:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.ct-q .ct-qrm{width:22px;height:22px;padding:0}.ct-q .ct-qrm[hidden]{display:none}
+.ct-xrow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:2px 2px 0}
+.ct-xb{color:var(--text-2)}.ct-xb.on{background:var(--pill);color:var(--text-1)}
+.ct-xb em{font-style:normal;font-size:11.5px;font-weight:600;min-width:18px;padding:0 5px;border-radius:999px;background:var(--pill);color:var(--text-2);text-align:center}.ct-xb.on em{background:var(--surface)}
+.ct-appr{display:inline-flex;align-items:center;gap:4px}
+.ct-xp{display:flex;flex-direction:column;gap:12px;padding:14px 18px}
 @media (max-width:1024px){
   .ct-wrap{flex-direction:column}.ct-main{max-width:none;width:100%}.ct-rail{width:100%;position:static}
 }
@@ -4466,6 +4487,7 @@ button.ct-occ{cursor:pointer}button.ct-occ:hover{background:color-mix(in srgb,#f
   .ct-hact{margin-left:0;width:100%;flex-wrap:wrap}.ct-title{min-width:0;width:100%;flex-basis:100%}
   .ct-two{grid-template-columns:1fr}.ct-fmt{width:100%}
   .ct-sec > summary{padding:12px 14px}.ct-sb{padding:2px 14px 14px}
+  .ct-brief,.ct-xp{padding:12px 14px}.ct-msg{font-size:17px}
   .ct-cadd{flex-direction:column;align-items:stretch}
 }
 /* Content modal (content-ui.js openModal): the content page in a dialog over the calendar; a full-screen sheet on phones */

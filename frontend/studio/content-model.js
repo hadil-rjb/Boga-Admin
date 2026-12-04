@@ -261,6 +261,23 @@ export function planDate(c, date) {
 export const CONTENT_TYPES = [['news', 'News'], ['education', 'Education'], ['recap', 'Recap'], ['greeting', 'Greeting/quote'], ['calendar', 'Calendar/price alert']];
 
 /**
+ * The brief's one-line summary on the content page, in order: objective, format (always), networks (known ones, as
+ * keys and names), audience (one line, clipped to `max` characters) and content type. Missing items are left out.
+ * Items: { k, label, nets?, full? }.
+ */
+export function briefSummary(content, platforms = {}, max = 40) {
+  const b = (content && content.brief) || {}, f = (content && content.formula) || {}, P = platforms || {}, out = [];
+  const obj = str(b.objective).trim(); if (obj) out.push({ k: 'objective', label: obj });
+  out.push({ k: 'format', label: b.format === 'carousel' ? 'Carousel' : 'Single' });
+  const nets = (Array.isArray(b.pf) ? b.pf : []).filter((k) => Object.hasOwn(P, k));
+  if (nets.length) out.push({ k: 'networks', nets, label: nets.map((k) => str((P[k] || {}).n) || k).join(', ') });
+  const a = str(b.audience).replace(/\s+/g, ' ').trim();
+  if (a) out.push({ k: 'audience', label: a.length > max ? a.slice(0, max - 1).trimEnd() + '…' : a, full: a });
+  const t = CONTENT_TYPES.find(([k]) => k === f.type); if (t) out.push({ k: 'type', label: t[1] });
+  return out;
+}
+
+/**
  * The suggested format and slide plan for a content type: { format, slides, reason }, or null for an unknown type.
  * News: a big story (size 'big', the default) is 8 slides, a smaller update (size 'small') 5. A calendar is a single
  * post unless opts.why adds a "why it matters" slide.

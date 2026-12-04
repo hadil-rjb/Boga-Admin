@@ -13,7 +13,7 @@ import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './c
 import { OCCASION_GROUPS, occasionsIn, brandGroups, suggestGroups, isFintech, hasOccasion, seasonalContent } from './occasions.js';
 import { PILLAR_COLORS, normalizeStrategy, isSetUp, calendarSlots, weekProgress, pillarDeficits } from './strategy-model.js';
 import { reconcile, pillarIndex, withPillarIds } from './strategy-view.js';
-import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, slideWords, SLIDE_LABELS, migrateSlides, CONTENT_TYPES, formulaPlan, applyPlan, sourceOk, Q_TYPES, coverRotation, captionWithQ, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
+import { STATUSES, SLIDE_TYPES, OBJECTIVES, briefSummary, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, slideWords, SLIDE_LABELS, migrateSlides, CONTENT_TYPES, formulaPlan, applyPlan, sourceOk, Q_TYPES, coverRotation, captionWithQ, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
 
 export function installContent(ctx) {
   const { agentDesign, S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, save: saveAll, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV = {} } = ctx;
@@ -262,8 +262,9 @@ export function installContent(ctx) {
   });
 
   /* ============================================================
-     The content page (#/content/:id): header (title, status, Saved, Send to Studio), Brief, Copy, Slides (carousel)
-     and Review/Comments, with an empty AI rail (data-ct-rail) beside it. Typing changes the content at once and saves
+     The content page (#/content/:id): header (title, status, Saved, Send to Studio), the Brief card (key message and a
+     meta line; Edit brief opens the fields), Copy (hook, body, CTA, caption; the cover / closing questions behind + Add),
+     Slides (carousel) and a bottom row that opens Sources and Comments, with an empty AI rail (data-ct-rail) beside it. Typing changes the content at once and saves
      600 ms after the last keystroke, without re-rendering (focus and caret stay); only the dependent bits update.
      Clicks (chips, format, slides, status) save at once and repaint the page in place (the rail node is kept).
      ============================================================ */
@@ -342,8 +343,6 @@ export function installContent(ctx) {
     const n = PLATFORMS[r.net] ? PLATFORMS[r.net].n : r.net;
     return r.left >= 0 ? { t: `${r.left.toLocaleString('en')} left (${n})`, cls: r.left < r.limit * 0.1 ? 'near' : '' } : { t: `${(-r.left).toLocaleString('en')} over (${n})`, cls: 'over' };
   }
-  const typeLabel = (c) => { const t = CONTENT_TYPES.find(([k]) => k === (c.formula || {}).type); return t ? t[1] : ''; };
-  const briefSum = (c) => { const b = c.brief || {}; return [typeLabel(c), b.objective, b.format === 'carousel' ? 'Carousel' : 'Single', (b.pf || []).filter((k) => PLATFORMS[k]).map((k) => PLATFORMS[k].n).join(', '), b.message].filter(Boolean).join(' · '); };
   const copySum = (c) => String((c.copy || {}).hook || '').trim() || 'No hook yet';
   const netList = (pf) => { const L = Object.keys(PLATFORMS).filter((k) => (S.platforms || {})[k] || pf.includes(k)); return L.length ? L : Object.keys(PLATFORMS); };
 
@@ -358,16 +357,28 @@ export function installContent(ctx) {
       ${area ? `<textarea class="inp ta" rows="${rows}" ${a}>${esc(v)}</textarea>` : `<input class="inp" ${a} value="${esc(v)}">`}</div>`;
   }
 
+  /* The brief: one summary card (the key message, big, and a grey meta line); Edit brief opens the full fields under it */
+  const BO = new Map(); // content id → brief open, for this session (collapsed unless opened, or brand new)
+  const BMETA_IC = { objective: 'trend', audience: 'users', type: 'type' };
+  function briefMeta(c) {
+    const items = briefSummary(c, PLATFORMS).map((x) => {
+      if (x.k === 'networks') return `<span class="ct-bmi ct-bnets" title="${esc(x.label)}">${x.nets.map(netIc).join('')}</span>`;
+      const icon = x.k === 'format' ? (x.label === 'Carousel' ? 'layers' : 'doc') : BMETA_IC[x.k];
+      return `<span class="ct-bmi"${x.full ? ` title="${esc(x.full)}"` : ''}>${ic(icon, 14)}<span>${esc(x.label)}</span></span>`;
+    });
+    return `<p class="ct-bmeta xs-t" data-ct-bmeta>${items.join('<i class="ct-bsep" aria-hidden="true">·</i>')}</p>`;
+  }
   function briefSec(c) {
-    const b = c.brief || {}, pf = b.pf || [], d = dis(c), carousel = b.format === 'carousel';
+    const b = c.brief || {}, pf = b.pf || [], d = dis(c), carousel = b.format === 'carousel', open = BO.get(c.id) === true;
+    const msg = `<div class="ct-bh"><label class="ct-lab" for="ctf-brief-message">Key message<i class="ct-req" aria-hidden="true">*</i></label>${open ? '' : `<button type="button" class="btn ghost sm" data-act="ctBrief" data-ct-key="brief" aria-expanded="false" aria-controls="ctBriefF">${ic('pencil', 14)}${canEdit(c) ? 'Edit brief' : 'Brief'}</button>`}</div>
+      <input class="ct-msg" id="ctf-brief-message" data-ctf="brief.message" value="${esc(b.message || '')}" placeholder="What's the one thing this post should say?" aria-required="true" ${ro(c)}>${briefMeta(c)}`;
+    if (!open) return `<section class="card ct-brief" data-ct-brief aria-label="Brief">${msg}</section>`;
     const obj = `<div class="ct-f"><div class="ct-fl"><span class="ct-lab" id="ctObjL">Objective</span></div><div class="chips" role="group" aria-labelledby="ctObjL">${OBJECTIVES.map((o) => `<button type="button" class="chip ${b.objective === o ? 'on' : ''}" data-act="ctObj" data-v="${esc(o)}" aria-pressed="${b.objective === o}" ${d}>${esc(o)}</button>`).join('')}</div></div>`;
     const fmt = `<div class="ct-f"><div class="ct-fl"><span class="ct-lab" id="ctFmtL">Format</span></div><div class="seg ct-fmt" role="group" aria-labelledby="ctFmtL">${[['single', 'Single'], ['carousel', 'Carousel']].map(([v, l]) => `<button type="button" class="${(v === 'carousel') === carousel ? 'on' : ''}" data-act="ctFmt" data-v="${v}" aria-pressed="${(v === 'carousel') === carousel}" ${d}>${l}</button>`).join('')}</div></div>`;
     const nets = `<div class="ct-f"><div class="ct-fl"><span class="ct-lab" id="ctPfL">Networks</span><span class="xs-t muted">Sets the caption limit</span></div><div class="chips" role="group" aria-labelledby="ctPfL">${netList(pf).map((k) => `<button type="button" class="chip ${pf.includes(k) ? 'on' : ''}" data-act="ctNetPick" data-k="${k}" aria-pressed="${pf.includes(k)}" ${d}>${esc(PLATFORMS[k].n)}</button>`).join('')}</div></div>`;
-    const filled = !!(String(b.message || '').trim() && b.objective && pf.length);
-    return sec('brief', 'Brief', briefSum(c), field(c, 'brief.idea', 'Idea', { ph: 'One line: what is this post about?' }) + typeField(c) + obj
+    return `<section class="card ct-brief open" data-ct-brief aria-label="Brief">${msg}<div class="ct-bf" id="ctBriefF">${field(c, 'brief.idea', 'Idea', { ph: 'One line: what is this post about?' }) + typeField(c) + obj
       + field(c, 'brief.audience', 'Audience', { area: 1, rows: 2, ph: 'Who it is for' })
-      + field(c, 'brief.message', 'Key message', { req: 1, ph: 'The one sentence people should remember' })
-      + `<div class="ct-two">${fmt}${nets}</div>`, !filled);
+      + `<div class="ct-two">${fmt}${nets}</div>`}<div class="ct-bdone"><button type="button" class="btn secondary sm" data-act="ctBrief" data-ct-key="brief-done" aria-expanded="true" aria-controls="ctBriefF">${ic('check', 14)}Done</button></div></div></section>`;
   }
   /** Content type chips and, once picked, the formula's format and slide plan with Use this plan */
   function typeField(c) {
@@ -390,23 +401,29 @@ export function installContent(ctx) {
     const L = c.sources || [], d = dis(c), r = ro(c);
     const rows = L.map((x, i) => { const bad = !!String(x.url || '').trim() && !sourceOk(x);
       return `<li class="ct-src"><input class="inp" data-ct-src="label" data-i="${i}" value="${esc(x.label || '')}" placeholder="Label" aria-label="Source ${i + 1} label" maxlength="120" ${r}><input class="inp${bad ? ' bad' : ''}" type="url" data-ct-src="url" data-i="${i}" value="${esc(x.url || '')}" placeholder="https://…" aria-label="Source ${i + 1} link" aria-invalid="${bad}" maxlength="500" ${r}><button type="button" class="btn ghost icon sm" data-act="ctSrcDel" data-i="${i}" title="Remove" aria-label="Remove source ${i + 1}" ${d}>${ic('x', 14)}</button></li>`; }).join('');
-    return `<div class="ct-f"><div class="ct-fl"><span class="ct-lab">Sources</span><span class="xs-t muted">For facts with numbers or dates</span></div>${rows ? `<ul class="ct-srcs">${rows}</ul>` : ''}<button type="button" class="btn ghost sm ct-srcadd" data-act="ctSrcAdd" ${d}>${ic('plus', 14)}Add source</button></div>`;
+    return `<div class="ct-f"><p class="xs-t muted">For facts with numbers or dates</p>${rows ? `<ul class="ct-srcs">${rows}</ul>` : ''}<button type="button" class="btn ghost sm ct-srcadd" data-act="ctSrcAdd" ${d}>${ic('plus', 14)}Add source</button></div>`;
   }
   /** Cover (slide 1) or closing (last slide) question: hook-type chips, the field, ✦ Suggest; the cover adds the rotation hint */
   function qField(c, which) {
     const f = c.formula || {}, cover = which === 'cover', path = cover ? 'formula.coverQ' : 'formula.closeQ', t = cover ? f.coverType : f.closeType;
     const id = 'ctf-' + path.replace('.', '-'), lab = cover ? 'Cover question' : 'Closing question', d = dis(c);
     const chips = `<div class="chips" role="group" aria-label="${lab} type">${Q_TYPES[which].map(([k, l]) => `<button type="button" class="chip ${t === k ? 'on' : ''}" data-act="ctQType" data-f="${which}" data-v="${k}" aria-pressed="${t === k}" ${d}>${esc(l)}</button>`).join('')}</div>`;
-    const note = cover ? coverRotation(list(), c) : '';
-    return `<div class="ct-f" data-ct-field="${path}"><div class="ct-fl"><label for="${id}">${lab}</label><span class="ct-fx"><button type="button" class="btn ghost sm" data-act="ctQSug" data-ct-qsug data-f="${which}">${ic('wand', 14)}Suggest</button></span></div>${chips}
+    const note = cover ? coverRotation(list(), c) : '', empty = !String(getP(c, path) || '').trim();
+    const rm = canEdit(c) ? `<button type="button" class="btn ghost icon sm ct-qrm" data-act="ctQHide" data-f="${which}" data-ct-qrm="${which}" title="Remove" aria-label="Remove the ${lab.toLowerCase()}" ${empty ? '' : 'hidden'}>${ic('x', 14)}</button>` : '';
+    return `<div class="ct-f ct-q" data-ct-field="${path}"><div class="ct-fl"><label for="${id}">${lab}</label>${rm}<span class="ct-fx"><button type="button" class="btn ghost sm" data-act="ctQSug" data-ct-qsug data-f="${which}">${ic('wand', 14)}Suggest</button></span></div>${chips}
       <input class="inp" id="${id}" data-ctf="${path}" value="${esc(getP(c, path) || '')}" placeholder="${cover ? 'A question people answer without swiping' : 'An opinion question about the story'}" maxlength="200" ${ro(c)}>${note ? `<p class="ct-hint xs-t">${ic('alert', 14)}${esc(note)}</p>` : ''}</div>`;
   }
+  /** The cover / closing question shows when it has text, or once opened (+ Add, or a Fix that targets it); else a small link */
+  const Q_KEY = { cover: 'coverQ', close: 'closeQ' };
+  const qShown = (c, which) => !!P.open[Q_KEY[which]] || !!String((c.formula || {})[Q_KEY[which]] || '').trim();
+  const qSlot = (c, which) => (qShown(c, which) ? qField(c, which)
+    : canEdit(c) ? `<button type="button" class="ct-qadd" data-act="ctQOpen" data-f="${which}" data-ct-key="qadd-${which}">${ic('plus', 13)}Add a ${which === 'cover' ? 'cover' : 'closing'} question</button>` : '');
   function copySec(c) {
     const k = capInfo(c);
-    return sec('copy', 'Copy', copySum(c), field(c, 'copy.hook', 'Hook', { req: 1, ph: 'The first line that stops the scroll' }) + qField(c, 'cover')
+    return sec('copy', 'Copy', copySum(c), field(c, 'copy.hook', 'Hook', { req: 1, ph: 'The first line that stops the scroll' }) + qSlot(c, 'cover')
       + field(c, 'copy.body', 'Body', { area: 1, rows: 4, ph: 'The post text' })
-      + field(c, 'copy.cta', 'Call to action', { ph: 'What should people do next?' }) + qField(c, 'close')
-      + field(c, 'copy.caption', 'Caption', { area: 1, rows: 4, ph: 'The caption that goes out with the post', extra: `<span class="ct-cnt xs-t ${k.cls}" data-ct-cap aria-live="polite">${esc(k.t)}</span><button type="button" class="btn ghost sm" data-act="ctCapQ" ${dis(c)}>${ic('plus', 14)}Start with the cover question</button>` }) + sourcesField(c), true);
+      + field(c, 'copy.cta', 'Call to action', { ph: 'What should people do next?' }) + qSlot(c, 'close')
+      + field(c, 'copy.caption', 'Caption', { area: 1, rows: 4, ph: 'The caption that goes out with the post', extra: `<span class="ct-cnt xs-t ${k.cls}" data-ct-cap aria-live="polite">${esc(k.t)}</span><button type="button" class="btn ghost sm" data-act="ctCapQ" ${dis(c)}>${ic('plus', 14)}Start with the cover question</button>` }), true);
   }
   function slideRow(c, s, i, shown) {
     const v = shown[i] || s, ed = canEdit(c), d = dis(c), r = ro(c), w = slideWords(v), n = i + 1;
@@ -429,16 +446,19 @@ export function installContent(ctx) {
       <button type="button" class="btn secondary sm" data-act="ctSlideAdd" ${dis(c)}>${ic('plus', 16)}Add slide</button>`, true);
   }
   const approveBtns = () => `<button type="button" class="btn primary sm" data-act="ctApprove">${ic('check', 16)}Approve</button><button type="button" class="btn secondary sm" data-act="ctReqChanges">Request changes</button>`;
-  function reviewSec(c) {
-    const on = approveOn(), r = role(), rv = c.review || {}, cms = c.comments || [];
-    let acts = '';
-    if (on && c.status === 'In review') acts = r === 'admin' ? approveBtns() : '<p class="sm-t muted">Waiting for an Owner to review. You can still comment.</p>';
-    else if (on && c.status === 'Writing' && r !== 'viewer') acts = `<button type="button" class="btn primary sm" data-act="ctSubmit">${ic('send', 16)}Submit for review</button><span class="xs-t muted">An Owner approves it before it goes to Studio</span>`;
-    else if (on && (c.status === 'Approved' || c.status === 'In design') && rv.by && !rv.note) acts = `<p class="sm-t muted">${ic('check', 14)} Approved by ${esc(rv.by)}${rv.at ? ' · ' + esc(when(rv.at)) : ''}</p>`;
+  /** Sources and Comments: one row at the bottom; each opens its section in place (Comments open on a changes-requested note) */
+  function extras(c) {
+    const on = approveOn(), r = role(), rv = c.review || {}, cms = c.comments || [], srcs = c.sources || [];
+    let acts = ''; // In review keeps its buttons in the banner at the top
+    if (on && c.status === 'Writing' && r !== 'viewer') acts = `<button type="button" class="btn primary sm" data-act="ctSubmit" title="An Owner approves it before it goes to Studio">${ic('send', 16)}Submit for review</button>`;
+    else if (on && (c.status === 'Approved' || c.status === 'In design') && rv.by && !rv.note) acts = `<span class="xs-t muted ct-appr">${ic('check', 14)}Approved by ${esc(rv.by)}${rv.at ? ' · ' + esc(when(rv.at)) : ''}</span>`;
+    const so = !!P.open.sources, co = 'comments' in P.open ? !!P.open.comments : !!(rv.note && c.status === 'Writing');
+    const btn = (k, icon, l, n, open) => `<button type="button" class="btn ghost sm ct-xb ${open ? 'on' : ''}" data-act="ctMore" data-k="${k}" data-ct-key="more-${k}" aria-expanded="${open}" aria-controls="ctX-${k}">${ic(icon, 15)}${l}${n ? `<em>${n}</em>` : ''}</button>`;
     const list = cms.map((m) => `<li class="ct-cm"><span class="ct-by" aria-hidden="true">${esc(initials(m.by))}</span><div class="grow"><p class="xs-t muted"><b>${esc(m.by || 'Someone')}</b> · ${esc(when(m.at))}</p><p class="sm-t ct-pre">${esc(m.text)}</p></div></li>`).join('');
     const add = r === 'viewer' ? '' : `<div class="ct-cadd"><textarea class="inp ta" id="ctComment" rows="2" maxlength="2000" placeholder="Add a comment" aria-label="Add a comment"></textarea><button type="button" class="btn secondary sm" data-act="ctComment">Comment</button></div>`;
-    return sec('review', on ? 'Review' : 'Comments', cms.length ? cms.length + ' comment' + (cms.length > 1 ? 's' : '') : 'No comments yet',
-      `${acts ? `<div class="ct-racts">${acts}</div>` : ''}<ul class="ct-cms">${list || '<li class="xs-t muted">No comments yet</li>'}</ul>${add}`, true);
+    return `<div class="ct-xrow">${btn('sources', 'link', 'Sources', srcs.length, so)}${btn('comments', 'chat', 'Comments', cms.length, co)}<span class="grow"></span>${acts}</div>
+      ${so ? `<section class="card ct-xp" id="ctX-sources" aria-label="Sources">${sourcesField(c)}</section>` : ''}
+      ${co ? `<section class="card ct-xp" id="ctX-comments" aria-label="Comments"><ul class="ct-cms">${list || '<li class="xs-t muted">No comments yet</li>'}</ul>${add}</section>` : ''}`;
   }
   function banners(c) {
     const rv = c.review || {}, out = [];
@@ -455,6 +475,9 @@ export function installContent(ctx) {
     if (!c) return `<div class="ct-page">${M.id ? `<div class="ct-head"><span class="grow"></span><span class="ct-mx"><button type="button" class="btn ghost icon sm" data-ct-close title="Close (Esc)" aria-label="Close">${ic('x', 18)}</button></span></div>` : `<a class="btn ghost sm" href="#/content">${ic('chevL', 16)}Content</a>`}<div class="empty">${ic('doc', 28)}<p>This content isn’t in ${esc((brand() || {}).name || 'this brand')}. It was deleted, or it belongs to another brand.</p></div></div>`;
     if (P.id !== id) {
       flush(); P.id = id; P.open = {};
+      const b0 = c.brief || {}, fresh = !String(b0.message || '').trim() && !String(b0.idea || '').trim();
+      if (!BO.has(id) && fresh) BO.set(id, true); // brand new: the brief opens, the key message gets the focus
+      P.focusMsg = fresh && canEdit(c) && !locked(c);
       c.slides = migrateSlides(c.slides || []); // old point/stat/quote/cta map to the formula types (saved with the next edit)
       if (c.status === 'Writing' && role() !== 'viewer' && fillDefaults(c)) saveContent(c); // brand audience and CTA in empty fields
     }
@@ -465,7 +488,7 @@ export function installContent(ctx) {
         ${M.id ? `<span class="ct-mx">${canPlan() && canEdit(c) ? `<button type="button" class="btn ghost icon sm" data-act="ctDelete" data-cid="${esc(c.id)}" title="Delete" aria-label="Delete this content">${ic('trash', 16)}</button>` : ''}<a class="btn ghost icon sm" href="#/content/${encodeURIComponent(c.id)}" title="Open as a page" aria-label="Open as a page">${ic('ext', 16)}</a><button type="button" class="btn ghost icon sm" data-ct-close title="Close (Esc)" aria-label="Close">${ic('x', 18)}</button></span>` : ''}
         <div class="ct-hact">${scoreBtn(c)}${dateField(c)}${statusMenu(c)}${draftBtn(c)}<span class="ct-saved xs-t muted" data-ct-saved aria-live="polite">${P.dirty ? 'Saving…' : 'Saved'}</span>${sendBtn(c)}</div></header>
       ${banners(c)}
-      <div class="ct-wrap"><div class="ct-main">${briefSec(c)}${copySec(c)}${carousel ? slidesSec(c) : ''}${reviewSec(c)}</div>
+      <div class="ct-wrap"><div class="ct-main">${briefSec(c)}${copySec(c)}${carousel ? slidesSec(c) : ''}${extras(c)}</div>
         <aside class="ct-rail" data-ct-rail data-cid="${esc(c.id)}" aria-label="AI suggestions"></aside></div></div>`;
   }
   function mounted(el) { const c = el && el.dataset.cid ? find(el.dataset.cid) : null; if (c) P.mounted.forEach((f) => { try { f(el, c); } catch (e) { console.error(e); } }); }
@@ -473,7 +496,7 @@ export function installContent(ctx) {
   function paint() {
     const el = pageEl(); if (!el) return;
     const rail = el.querySelector('[data-ct-rail]'), cm = el.querySelector('#ctComment'), draft = cm ? cm.value : '';
-    const f = document.activeElement, sel = f && el.contains(f) && f.dataset && f.dataset.ctf ? `[data-ctf="${f.dataset.ctf}"]` : null;
+    const f = document.activeElement, ds = (f && el.contains(f) && f.dataset) || {}, sel = ds.ctf ? `[data-ctf="${ds.ctf}"]` : ds.ctKey ? `[data-ct-key="${ds.ctKey}"]` : null;
     const tmp = document.createElement('div'); tmp.innerHTML = page(el.dataset.cid);
     const next = tmp.firstElementChild, nr = next.querySelector('[data-ct-rail]');
     if (rail && nr && rail.dataset.cid === next.dataset.cid) nr.replaceWith(rail);
@@ -498,7 +521,8 @@ export function installContent(ctx) {
     const w = el.querySelector('[data-ct-send-wrap]'); if (w) w.outerHTML = sendBtn(c);
     const r = checksOf(c), sc = el.querySelector('[data-ct-score]'); if (sc) sc.outerHTML = scoreBtn(c, r);
     const ck = el.querySelector('[data-ct-checks]'); if (ck) ck.outerHTML = checksHTML(c, r);
-    const bs = el.querySelector('[data-ct-sum="brief"]'); if (bs) bs.textContent = briefSum(c);
+    const bm = el.querySelector('[data-ct-bmeta]'); if (bm) bm.outerHTML = briefMeta(c);
+    el.querySelectorAll('[data-ct-qrm]').forEach((x) => { x.hidden = !!String((c.formula || {})[Q_KEY[x.dataset.ctQrm]] || '').trim(); });
     const cs = el.querySelector('[data-ct-sum="copy"]'); if (cs) cs.textContent = copySum(c);
   }
   function hintOf(row, s) {
@@ -584,6 +608,34 @@ export function installContent(ctx) {
     const w = a.dataset.f, k = w === 'cover' ? 'coverType' : 'closeType', v = a.dataset.v; if (!Object.hasOwn(Q_TYPES, w) || !Q_TYPES[w].some(([x]) => x === v)) return;
     const f = c.formula || (c.formula = {}); f[k] = f[k] === v ? '' : v; commit(c); paint();
   });
+  /** Edit brief / Done (looking only: viewers and approved content may open it too) */
+  ACT.ctBrief = (a) => {
+    const c = cur(a); if (!c) return;
+    const open = BO.get(c.id) !== true; BO.set(c.id, open); paint();
+    const n = document.querySelector(open ? '#ctf-brief-idea' : '[data-ct-key="brief"]'); n && n.focus({ preventScroll: true });
+  };
+  /** Opens the cover / closing question field (focus in it); called by + Add and by a Fix that targets it */
+  function openQ(which, focus = true) {
+    const k = Q_KEY[which]; if (!k) return;
+    const was = document.querySelector(`[data-ctf="formula.${k}"]`);
+    if (!was) { P.open[k] = true; paint(); }
+    const n = document.querySelector(`[data-ctf="formula.${k}"]`); if (n && focus) n.focus({ preventScroll: true });
+    n && n.scrollIntoView({ block: 'nearest' });
+  }
+  ACT.ctQOpen = (a) => { if (cur(a)) openQ(a.dataset.f); };
+  /** × on an empty question field hides it again (a question with text stays) */
+  ACT.ctQHide = (a) => {
+    const c = cur(a), k = Q_KEY[a.dataset.f]; if (!c || !k) return;
+    if (String((c.formula || {})[k] || '').trim()) return;
+    P.open[k] = false; paint();
+    const n = document.querySelector(`[data-ct-key="qadd-${a.dataset.f}"]`); n && n.focus({ preventScroll: true });
+  };
+  /** + Sources / Comments in the bottom row */
+  ACT.ctMore = (a) => {
+    const c = cur(a), k = a.dataset.k; if (!c || (k !== 'sources' && k !== 'comments')) return;
+    const now = a.getAttribute('aria-expanded') === 'true'; P.open[k] = !now; paint();
+    if (!now) { const n = document.getElementById('ctX-' + k); n && n.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  };
   /** Start with the cover question: it becomes the caption's first line (the rest kept, never twice) */
   ACT.ctCapQ = (a) => {
     const c = cur(a); if (!c) return;
@@ -894,7 +946,9 @@ export function installContent(ctx) {
       const apply = (x) => {
         setP(x, path, String(value ?? '')); commit(x);
         const el = pageEl(), inp = el && el.querySelector(`[data-ctf="${path}"]`); if (inp) inp.value = getP(x, path);
-        if (el) deps(el, x); then && then();
+        if (el && !inp && /^formula\.(coverQ|closeQ)$/.test(path)) { P.open[path.slice(8)] = true; paint(); } // a hidden question field shows with its new text
+        else if (el) deps(el, x);
+        then && then();
       };
       if (locked(c)) { unlock(c, () => { const x = find(c.id); x && apply(x); }); return true; }
       apply(c); return true;
@@ -975,6 +1029,7 @@ export function installContent(ctx) {
   ACT.ctChkFix = (a) => {
     const c = ctx.ct.current(); if (!c) return;
     const x = checksOf(c).checks.find((y) => y.id === a.dataset.k), q = x && fixRequest(x, c, brand()); if (!q) return;
+    if (q.field === 'coverQ' || q.field === 'closeQ') openQ(q.field === 'coverQ' ? 'cover' : 'close', false); // its field shows before the cards come
     ask('f:' + q.field, q.body, (r) => {
       const L = cleanSuggestions(r); if (!L.length) return toast('The AI returned nothing. Try again.');
       const cards = L.map((text) => ({ id: 'k' + (++R.n), field: q.field, text }));
@@ -1001,6 +1056,10 @@ export function installContent(ctx) {
   }
   const railRefresh = () => { if (pageEl()) railPaint(); };
   ctx.ct.onMount(railPaint);
+  ctx.ct.onMount((el) => {
+    if (!P.focusMsg) return; P.focusMsg = false;
+    setTimeout(() => { const n = el.isConnected && el.querySelector('[data-ctf="brief.message"]'); if (n && !n.readOnly) n.focus({ preventScroll: true }); }, 0);
+  });
 
   /** Runs one request; the result is kept only if the same content is still open */
   async function ask(key, body, got) {
