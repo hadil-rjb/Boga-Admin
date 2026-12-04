@@ -42,7 +42,7 @@ function normalizeShares(raw) {
   return shares;
 }
 
-/** A clean strategy: pillars (max 6, shares adding up to 100), weekly rhythm, auto flag and countries */
+/** A clean strategy: pillars (max 6, shares adding up to 100), weekly rhythm, auto flag, countries and post rules (riskWarning, swipeCue) */
 export function normalizeStrategy(s, brand) {
   const src = s && typeof s === 'object' ? s : {};
   const rawPillars = (Array.isArray(src.pillars) ? src.pillars : []).filter((p) => p && typeof p === 'object').slice(0, MAX_PILLARS);
@@ -67,7 +67,9 @@ export function normalizeStrategy(s, brand) {
     if (/^fr|french|français/i.test(str(brand && brand.lang))) countries.push('FR');
   }
 
-  return { pillars, rhythm: { perWeek, days, formats: { single, carousel } }, auto: src.auto === true, countries };
+  // Post rules for the Content Formula check: a risk warning on every slide (its wording; '' = off) and a swipe cue
+  const riskWarning = str(src.riskWarning).trim().slice(0, 200);
+  return { pillars, rhythm: { perWeek, days, formats: { single, carousel } }, auto: src.auto === true, countries, riskWarning, swipeCue: src.swipeCue === true };
 }
 
 /** Pillar suggestions from the AI response (untrusted): named, clipped, shares as numbers, no duplicate names, at most 6 */

@@ -16,8 +16,15 @@ describe('constants', () => {
 describe('normalizeStrategy', () => {
   it('fills the defaults', () => {
     expect(normalizeStrategy(undefined)).toEqual({
-      pillars: [], rhythm: { perWeek: 3, days: [1, 3, 5], formats: { single: 50, carousel: 50 } }, auto: false, countries: ['US', 'EU'],
+      pillars: [], rhythm: { perWeek: 3, days: [1, 3, 5], formats: { single: 50, carousel: 50 } }, auto: false, countries: ['US', 'EU'], riskWarning: '', swipeCue: false,
     });
+  });
+  it('keeps the post rules (risk warning wording, swipe cue)', () => {
+    expect(normalizeStrategy({ riskWarning: '  CFDs are complex instruments.  ', swipeCue: true })).toMatchObject({ riskWarning: 'CFDs are complex instruments.', swipeCue: true });
+    expect(normalizeStrategy({ riskWarning: 42, swipeCue: 'yes' })).toMatchObject({ riskWarning: '', swipeCue: false });
+    expect(normalizeStrategy({ riskWarning: 'x'.repeat(300) }).riskWarning).toHaveLength(200);
+    const once = normalizeStrategy({ riskWarning: 'Risk warning: high risk', swipeCue: true });
+    expect(normalizeStrategy(once)).toEqual(once);
   });
   it('adds FR for a French brand', () => {
     expect(normalizeStrategy(undefined, { lang: 'French' }).countries).toEqual(['US', 'EU', 'FR']);
