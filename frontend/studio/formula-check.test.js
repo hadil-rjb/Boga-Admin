@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkContent, scoreLevel, failCount, CHECK_LABELS } from './formula-check.js';
+import { checkContent, scoreLevel, failCount, CHECK_LABELS, hasGemDetail } from './formula-check.js';
 
 /** A clean gold carousel that passes every check */
 const clean = (o = {}) => ({
@@ -140,5 +140,20 @@ describe('scoreLevel and failCount', () => {
     const bad = withSlide(1, { title: '' });
     expect(failCount(bad)).toBe(1);
     expect(failCount({ ...bad, status: 'Idea' })).toBe(0);
+  });
+});
+
+describe('gem detail (single posts)', () => {
+  it('counts any number, a month, a weekday or a year as a concrete detail', () => {
+    expect(hasGemDetail('Help your users with just 3 things on screen.')).toBe(true);
+    expect(hasGemDetail('Every January, money goals top the list.')).toBe(true);
+    expect(hasGemDetail('Chaque janvier, les objectifs reviennent.')).toBe(true);
+    expect(hasGemDetail('Since 1971 the dollar floats.')).toBe(true);
+    expect(hasGemDetail('Clear finances start with clear design.')).toBe(false);
+    expect(hasGemDetail('')).toBe(false);
+  });
+  it('the body the AI fix wrote passes check 4', () => {
+    const c = { brief: { format: 'single' }, copy: { hook: 'New year, new money goals. Does your product make them easy?', body: 'Every January, money goals top the resolution list. Help your users set the first one with just 3 things on screen: one clear goal, one next step, one visible sign of progress.', cta: 'Explore cases', caption: '' }, formula: {} };
+    expect(checkContent(c, {}).checks.find((x) => x.id === 'gem').status).toBe('pass');
   });
 });

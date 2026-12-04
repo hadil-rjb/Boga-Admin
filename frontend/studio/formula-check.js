@@ -45,6 +45,14 @@ export const SENSITIVE = rx(String.raw`\b(war|invasion|sanction|election|ceasefi
 export const SIDE_Q = rx(String.raw`\b(who is right|who'?s right|which side|do you support|are you with|who should win)\b`);
 export const SWIPE = /(swipe|→|➡|>>|next slide|glisse|اسحب)/iu;
 export const RISK = /(risk warning|risk disclaimer|high risk|cfds? are complex|avertissement|تحذير|مخاطر)/iu;
+/**
+ * A concrete detail for the gem check (single posts): any number, a month, a weekday or a year. Broader than NUMBER,
+ * which only flags facts that need a source; "3 things on screen" or "every January" is a concrete detail too.
+ */
+const MONTHS = String.raw`jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?|janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[ée]cembre`;
+const DAYS = String.raw`monday|tuesday|wednesday|thursday|friday|saturday|sunday|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche`;
+const GEM_DETAIL = new RegExp(String.raw`\d|[٠-٩]|\b(${MONTHS}|${DAYS})\b`, 'i');
+export const hasGemDetail = (t) => GEM_DETAIL.test(str(t));
 export const NUMBER = rx(String.raw`(\$\s?\d|\d[\d,.]*\s?%|\b(1[89]|20)\d{2}\b|\b\d[\d,.]{2,}\b|\b\d+(\.\d+)?\s?(metres|meters|m|km|kg|tonnes|tons|ounces|oz|million|billion|trillion|bn|mn|x)\b)`);
 const GUESS = rx(String.raw`\bguess\b|\bdevine[zr]?\b|خمن`);
 const OPTIONS = rx(String.raw`\b[abc]\)|\b(or|ou)\b|أو|,|/`);
@@ -113,9 +121,9 @@ export function checkContent(content, { brand, others } = {}) {
 
   /* 4. A gem: a value slide, or a body with a number or date (warn) */
   const vals = slides.filter((s) => VALUE_TYPES.includes(s.type) && text(s));
-  const factual = !carousel && NUMBER.test(str(copy.body));
+  const factual = !carousel && hasGemDetail(copy.body);
   if (vals.length) add(4, 'pass', `${vals.length} value slide${vals.length > 1 ? 's' : ''}. Make sure each carries a real gem.`);
-  else if (factual) add(4, 'pass', 'The body carries a number or date. Make sure it is a gem worth saving.');
+  else if (factual) add(4, 'pass', 'The body has a concrete detail (a number or a date). Make sure it is a gem worth saving.');
   else add(4, 'warn', carousel ? 'No value slide (why, story, timeline, did you know, comparison): add one with a gem.' : 'No gem yet: add one vivid fact, number or date to the body.', carousel ? { where: 'Slides' } : { where: 'Body', fix: 'body' });
 
   /* 5. Words per slide (15–25, 40 max); risk warning and swipe cue when the brand turns them on */
