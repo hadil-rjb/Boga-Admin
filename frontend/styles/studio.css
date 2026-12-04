@@ -4748,3 +4748,9 @@ button.ct-slot:hover,button.ct-slot:focus-visible{color:var(--accent);border-col
 .ct-chkd ul{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
 .ct-chkq{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-2)}.ct-chkq .ct-chki{width:16px;height:16px}
 .ct-chknote{display:flex;gap:6px;align-items:flex-start;margin:0;font-size:11.5px;line-height:1.45;color:var(--text-3)}.ct-chknote .ic{flex:none;margin-top:2px}
+/* Content modal header: one row (title shrinks first), the delete and close buttons stay at the end */
+@media (min-width:761px){
+  .ct-modal .ct-head{flex-wrap:nowrap}
+  .ct-modal .ct-head .ct-title{flex:1 1 auto;min-width:120px;overflow:hidden;text-overflow:ellipsis}
+  .ct-modal .ct-head .ct-hact{flex:none;flex-wrap:nowrap}
+}
