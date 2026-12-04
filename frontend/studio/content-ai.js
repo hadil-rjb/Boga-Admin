@@ -155,22 +155,27 @@ export function restoreCopy(content, snap) {
  */
 export function agentDesignPrompt(content, brand = {}, { ratio = '4:5', note = '' } = {}) {
   const c = content || {}, b = (c.brief || {}), cp = (c.copy || {}), q = (v) => `“${str(v).trim()}”`;
+  const words = (v) => str(v).trim().split(/\s+/).filter(Boolean).length;
   const carousel = b.format === 'carousel', slides = carousel ? carouselSlides(c).filter((s) => str(s.title).trim() || str(s.body).trim()) : [];
   const what = carousel && slides.length > 1 ? `a ${slides.length}-slide carousel` : 'a single post';
   const lines = [
     `Design ${what} (${ratio}) for ${str(brand.name).trim() || 'our brand'} from scratch on this blank canvas: no template.`,
-    'Use our brand style: apply the brand background, our colours, fonts and logo from the design system, and a clear hierarchy with plenty of space.',
-    'Use this text exactly as written (fix nothing, add no claims):',
+    'Use our brand style: the brand background, colours, fonts and logo from the design system.',
+    'Keep the image simple and bold: one focal visual, one big headline (8 words or fewer), lots of empty space. At most 3 text blocks (headline, one short line, a small call to action) plus the logo. No paragraphs on the image.',
   ];
-  if (slides.length > 1) slides.forEach((s, i) => lines.push(`Slide ${i + 1}${s.type ? ` (${s.type})` : ''}: ${q(s.title)}${str(s.body).trim() ? ` — ${q(s.body)}` : ''}`));
-  else {
-    if (str(cp.hook).trim()) lines.push(`Headline: ${q(cp.hook)}`);
-    if (str(cp.body).trim()) lines.push(`Body: ${q(cp.body)}`);
-    if (str(cp.cta).trim()) lines.push(`Call to action: ${q(cp.cta)}`);
+  if (slides.length > 1) {
+    lines.push('Slide text (one idea per slide; a title of 8 words or fewer and at most 20 words in all per slide — shorten longer text, keep the meaning, add no claims):');
+    slides.forEach((s, i) => lines.push(`Slide ${i + 1}${s.type ? ` (${s.type})` : ''}: ${q(s.title)}${str(s.body).trim() ? ` — ${q(s.body)}` : ''}${words(s.title) + words(s.body) > 20 ? ' (shorten)' : ''}`));
+  } else {
+    const hook = str(cp.hook).trim();
+    if (hook) lines.push(words(hook) <= 8 ? `Headline: ${q(hook)}` : `Headline: shorten this to 8 words or fewer for the image, keep the meaning and the brand voice, add no claims: ${q(hook)}`);
+    if (str(b.message).trim() || str(cp.body).trim()) lines.push('Optional supporting line (12 words or fewer), only if it helps: take it from the key message, not the whole body.');
+    if (str(cp.cta).trim()) lines.push(`Call to action (small, optional): ${q(cp.cta)}`);
+    if (str(cp.body).trim()) lines.push(`Context only, not on the image (it goes in the caption): ${q(str(cp.body).slice(0, 600))}`);
   }
   const ctx = [b.objective && `Goal: ${str(b.objective)}`, b.audience && `Audience: ${str(b.audience).slice(0, 200)}`, b.message && `Key message: ${str(b.message).slice(0, 200)}`].filter(Boolean);
   if (ctx.length) lines.push(ctx.join('. ') + '.');
   if (str(note).trim()) lines.push(`Style note: ${str(note).trim().slice(0, 300)}`);
-  lines.push('When done, look at each slide (view_slide) and run check_design, then fix anything that is cut off, too small, low in contrast or off-brand.');
+  lines.push('When done, look at each slide (view_slide) and run check_design, then fix anything that is cut off, too small, crowded, low in contrast or off-brand. If a slide feels busy, remove text rather than shrinking it.');
   return lines.join('\n');
 }

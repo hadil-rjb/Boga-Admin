@@ -70,25 +70,34 @@ describe('draft', () => {
 });
 
 describe('agentDesignPrompt', () => {
-  const single = { title: 'New Year', brief: { format: 'single', objective: 'Engagement', audience: 'Fintech founders', message: 'Wish a happy new year' }, copy: { hook: 'Happy New Year from UX Boğa', body: 'Thanks for a great year.', cta: 'Book a call', caption: 'long caption…' }, slides: [] };
-  it('asks for a from-scratch single post with the exact text, brand style and a self-check', () => {
+  const single = { title: 'New Year', brief: { format: 'single', objective: 'Engagement', audience: 'Fintech founders', message: 'Wish a happy new year' }, copy: { hook: 'Happy New Year from UX Boğa', body: 'Thanks for a great year. We helped twelve fintech teams ship clearer products and we cannot wait for what comes next.', cta: 'Book a call', caption: 'long caption…' }, slides: [] };
+  it('keeps the image short: a headline of 8 words or fewer, the body only as context, brand style and a self-check', () => {
     const t = agentDesignPrompt(single, { name: 'UX Boğa' }, { ratio: '4:5' });
     expect(t).toContain('single post');
     expect(t).toContain('4:5');
-    expect(t).toContain('“Happy New Year from UX Boğa”');
+    expect(t).toContain('Headline: “Happy New Year from UX Boğa”'); // short enough: used as written
+    expect(t).toMatch(/8 words/);
+    expect(t).toMatch(/not on the image|caption/i);
+    expect(t).not.toMatch(/^Body: /m); // the body is never listed as on-image text
     expect(t).toContain('“Book a call”');
     expect(t).toMatch(/from scratch/i);
-    expect(t).toMatch(/brand/i);
     expect(t).toMatch(/check_design/);
-    expect(t).not.toContain('long caption'); // the caption is for the post text, not the design
+    expect(t).not.toContain('long caption');
   });
-  it('lists every carousel slide in order and the style note', () => {
-    const c = { ...single, brief: { ...single.brief, format: 'carousel' }, slides: [{ type: 'hook', title: 'One', body: '' }, { type: 'point', title: 'Two', body: 'Detail' }, { type: 'cta', title: 'Three', body: '' }] };
+  it('asks to shorten a long hook for the image instead of printing it whole', () => {
+    const long = { ...single, copy: { ...single.copy, hook: 'New year, new money goals. Does your fintech product make them easy to set?' } };
+    const t = agentDesignPrompt(long, { name: 'B' }, {});
+    expect(t).toMatch(/shorten/i);
+    expect(t).not.toContain('Headline: “New year, new money goals. Does your fintech product make them easy to set?”');
+  });
+  it('lists every carousel slide in order, short, with the style note', () => {
+    const c = { ...single, brief: { ...single.brief, format: 'carousel' }, slides: [{ type: 'hook', title: 'One', body: '' }, { type: 'why', title: 'Two', body: 'Detail' }, { type: 'take', title: 'Three', body: '' }] };
     const t = agentDesignPrompt(c, { name: 'B' }, { ratio: '1:1', note: 'dark and calm' });
     expect(t).toContain('3-slide carousel');
     expect(t.indexOf('“One”')).toBeLessThan(t.indexOf('“Two”'));
     expect(t).toContain('“Detail”');
     expect(t).toContain('dark and calm');
+    expect(t).toMatch(/20 words/);
   });
 });
 
