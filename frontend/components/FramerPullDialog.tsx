@@ -2,28 +2,31 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Icon from "./Icon";
+import Select from "./Select";
 import { Cta, IconBtn, PillBtn, btn } from "./ui";
 import { useFeedback } from "./feedback";
 import { api } from "@/lib/api";
 import { useData } from "@/lib/data";
 
 type Row = { slug: string; title: string; date: string; img: string; state: "new" | "changed" | "same"; changes: string[]; status: string | null };
-type Preview = { items: Row[]; drafts: number };
+type Preview = { items: Row[]; drafts: number; collections?: { id: string; name: string }[]; collection?: { id: string; name: string } | null };
 const FIELD: Record<string, string> = { title: "Title", meta: "Meta description", sub: "Subtitle", cat: "Category", t: "Tags", html: "Content", img: "Cover image", alt: "Alt text", date: "Date" };
 const fd = (d: string) => (d ? new Date(d + "T00:00:00").toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" }) : "No date");
 
 /** "Get from Framer": reads the published articles of the Framer CMS collection, shows what is new or different, and imports the ones picked */
-export default function FramerPullDialog({ onClose }: { onClose: () => void }) {
-  const { reload } = useData();
+export default function FramerPullDialog({ onClose, portfolio, onDone }: { onClose: () => void; portfolio?: boolean; onDone?: () => Promise<void> }) {
+  const { reload: reloadArticles } = useData();
+  const reload = onDone ?? reloadArticles;
+  const ep = portfolio ? "/framer/portfolio/pull" : "/framer/pull", nouns = (n: number) => (portfolio ? (n === 1 ? "case study" : "case studies") : n === 1 ? "article" : "articles"), base = portfolio ? "/" : "/blog/";
   const { toast } = useFeedback();
   const [state, setState] = useState<"busy" | "done" | "error" | "saving">("busy");
   const [err, setErr] = useState("");
   const [p, setP] = useState<Preview | null>(null);
   const [pick, setPick] = useState<Record<string, boolean>>({});
   const [showSame, setShowSame] = useState(false);
-  const load = async () => {
+  const load = async (collection?: string) => {
     setState("busy"); setErr("");
-    try { const r = await api<Preview>("/framer/pull"); setP(r); setPick(Object.fromEntries(r.items.filter((x) => x.state === "new").map((x) => [x.slug, true]))); setState("done"); }
+    try { const r = await api<Preview>(ep + (collection ? `?collection=${encodeURIComponent(collection)}` : "")); setP(r); setPick(Object.fromEntries(r.items.filter((x) => x.state === "new").map((x) => [x.slug, true]))); setState("done"); }
     catch (e: any) { setErr(e.message || "Could not read Framer"); setState("error"); }
   };
   useEffect(() => { void load(); }, []);
@@ -36,9 +39,9 @@ export default function FramerPullDialog({ onClose }: { onClose: () => void }) {
   const save = async () => {
     setState("saving");
     try {
-      const r = await api<{ created: number; updated: number }>("/framer/pull", { method: "POST", body: { slugs: chosen } });
+      const r = await api<{ created: number; updated: number }>(ep, { method: "POST", body: { slugs: chosen } });
       await reload();
-      toast([r.created && `${r.created} article${r.created === 1 ? "" : "s"} added`, r.updated && `${r.updated} updated`].filter(Boolean).join(", ") + " from Framer");
+      toast([r.created && `${r.created} ${nouns(r.created)} added`, r.updated && `${r.updated} updated`].filter(Boolean).join(", ") + " from Framer");
       onClose();
     } catch (e: any) { toast(e.message || "Import failed"); setState("done"); }
   };
@@ -52,8 +55,8 @@ export default function FramerPullDialog({ onClose }: { onClose: () => void }) {
           {x.img ? <img src={x.img} alt="" className="size-10 shrink-0 rounded-8 bg-pill object-cover" /> : <span className="flex size-10 shrink-0 items-center justify-center rounded-8 bg-pill text-text-3"><Icon k="image" size={16} /></span>}
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] font-medium text-text-1">{x.title}</span>
-            <span className="block truncate text-[11px] text-text-3">/blog/{x.slug} · {fd(x.date)}{x.status && x.status !== "Live" ? ` · ${x.status} in the admin` : ""}</span>
-            {x.state === "changed" && <span className="mt-1 flex flex-wrap gap-1">{x.changes.map((c) => <span key={c} className="rounded-6 bg-[rgba(217,154,30,.14)] px-1.5 py-px text-[10px] font-medium text-[#b7790f] dark:text-[#e0a83a]">{FIELD[c] ?? c}</span>)}</span>}
+            <span className="block truncate text-[11px] text-text-3">{base}{x.slug} · {fd(x.date)}{x.status && x.status !== "Live" ? ` · ${x.status} in the admin` : ""}</span>
+            {x.state === "changed" && <span className="mt-1 flex flex-wrap gap-1">{x.changes.slice(0, 8).map((c) => <span key={c} className="rounded-6 bg-[rgba(217,154,30,.14)] px-1.5 py-px text-[10px] font-medium text-[#b7790f] dark:text-[#e0a83a]">{portfolio ? c : FIELD[c] ?? c}</span>)}{x.changes.length > 8 && <span className="text-[10px] text-text-3">+{x.changes.length - 8} more</span>}</span>}
           </span>
         </label>
       </li>
@@ -73,7 +76,7 @@ export default function FramerPullDialog({ onClose }: { onClose: () => void }) {
           <span className="flex size-10 shrink-0 items-center justify-center rounded-12 bg-accent/10 text-accent"><Icon k="download" size={20} /></span>
           <div className="min-w-0 flex-1">
             <h3 id="pull-title" className="font-jakarta text-[17px] font-semibold leading-tight">Get from Framer</h3>
-            <p className="mt-0.5 text-[13px] text-text-2">Published articles of your Framer CMS collection</p>
+            <p className="mt-0.5 text-[13px] text-text-2">{portfolio ? `Published case studies of your Framer ${p?.collection?.name ?? "Portfolio"} collection` : "Published articles of your Framer CMS collection"}</p>
           </div>
           <IconBtn aria-label="Close" onClick={onClose} disabled={state === "saving"}><Icon k="x" /></IconBtn>
         </div>
@@ -88,15 +91,21 @@ export default function FramerPullDialog({ onClose }: { onClose: () => void }) {
           {state === "error" && (
             <div className="flex flex-col items-start gap-3">
               <p className="flex items-start gap-2 rounded-10 bg-negative-bg px-3 py-2 text-xs text-negative"><Icon k="alert" size={15} className="shrink-0" />{err}</p>
-              {/configur|project url|api key/i.test(err) && <Link href="/settings?s=framer" className={btn("secondary", "sm")}><Icon k="settings" />Open Framer settings</Link>}
+              {/configur|project url|api key/i.test(err) && <Link href="/blog/settings?s=framer" className={btn("secondary", "sm")}><Icon k="settings" />Open Framer settings</Link>}
             </div>
           )}
           {(state === "done" || state === "saving") && p && (
             <>
-              <p className="text-xs leading-relaxed text-text-3">Nothing is sent to Framer. New articles are added as Live; for the others, Framer&apos;s version replaces the fields shown.</p>
-              {!p.items.length && <p className="rounded-12 border border-dashed border-border px-4 py-8 text-center text-xs text-text-3">No published article in the Framer collection.</p>}
+              {portfolio && !!p.collections?.length && (
+                <div className="flex items-center gap-2 text-[13px]"><span className="text-text-2">Collection</span>
+                  <Select className="min-w-[200px]" value={p.collection?.id ?? ""} onChange={(v) => v && load(v)}>{!p.collection && <option value="">Pick a collection…</option>}{p.collections.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
+                </div>
+              )}
+              <p className="text-xs leading-relaxed text-text-3">Nothing is sent to Framer. New {nouns(2)} are added as Live; for the others, Framer&apos;s version replaces the fields shown.</p>
+              {portfolio && !p.collection ? <p className="rounded-12 border border-dashed border-border px-4 py-8 text-center text-xs text-text-3">No Portfolio collection found in your Framer project. Pick the one that holds your case studies.</p>
+                : !p.items.length && <p className="rounded-12 border border-dashed border-border px-4 py-8 text-center text-xs text-text-3">No published {nouns(1)} in the Framer collection.</p>}
               {group.new.length > 0 && <div className="flex flex-col gap-2">{head("New on Framer", group.new.length, "Not in the admin yet.", group.new)}<ul className="flex flex-col gap-1.5">{group.new.map(item)}</ul></div>}
-              {group.changed.length > 0 && <div className="flex flex-col gap-2">{head("Different on Framer", group.changed.length, "Tick an article to take Framer's version of the fields listed.", group.changed)}<ul className="flex flex-col gap-1.5">{group.changed.map(item)}</ul></div>}
+              {group.changed.length > 0 && <div className="flex flex-col gap-2">{head("Different on Framer", group.changed.length, `Tick ${portfolio ? "a case study" : "an article"} to take Framer's version of the fields listed.`, group.changed)}<ul className="flex flex-col gap-1.5">{group.changed.map(item)}</ul></div>}
               {group.same.length > 0 && (
                 <div className="flex flex-col gap-2">
                   <button type="button" onClick={() => setShowSame(!showSame)} className="flex cursor-pointer items-center gap-1 self-start text-[11px] font-semibold uppercase tracking-[0.08em] text-text-3">Up to date · {group.same.length}<Icon k="chevD" size={14} className={showSame ? "rotate-180" : ""} /></button>
@@ -109,7 +118,7 @@ export default function FramerPullDialog({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-border-soft px-5 py-4 max-[520px]:grid max-[520px]:grid-cols-2">
-          {state === "error" && <><PillBtn onClick={onClose}>Cancel</PillBtn><Cta onClick={load}>Try again</Cta></>}
+          {state === "error" && <><PillBtn onClick={onClose}>Cancel</PillBtn><Cta onClick={() => load()}>Try again</Cta></>}
           {state === "busy" && <PillBtn className="max-[520px]:col-span-2" disabled>Reading…</PillBtn>}
           {(state === "done" || state === "saving") && (group.new.length || group.changed.length
             ? <><PillBtn onClick={onClose} disabled={state === "saving"}>Cancel</PillBtn><Cta onClick={save} disabled={!chosen.length || state === "saving"}>{state === "saving" ? "Importing…" : !chosen.length ? "Nothing selected" : [nNew && `Add ${nNew}`, nUpd && `update ${nUpd}`].filter(Boolean).join(", ").replace(/^u/, "U")}</Cta></>

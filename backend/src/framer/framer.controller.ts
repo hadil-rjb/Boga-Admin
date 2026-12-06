@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Req } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model } from "mongoose";
 import { Roles } from "../common/roles.decorator";
@@ -20,6 +20,9 @@ export class FramerController {
   /** « Get from Framer » : aperçu puis import des articles publiés dans la collection CMS */
   @Roles("admin", "editor") @Get("pull") pullPreview() { return this.s.pullPreview(); }
   @Roles("admin", "editor") @Post("pull") @HttpCode(200) pull(@Body() d: PullFramerDto, @Req() r: any) { return this.s.pullApply(d.slugs, actor(r)); }
+  /** « Get from Framer » du Portfolio : collection trouvée par nom (ou choisie), aperçu puis import */
+  @Roles("admin", "editor") @Get("portfolio/pull") portfolioPreview(@Query("collection") c?: string) { return this.s.portfolioPreview(c); }
+  @Roles("admin", "editor") @Post("portfolio/pull") @HttpCode(200) portfolioPull(@Body() d: PullFramerDto) { return this.s.portfolioApply(d.slugs); }
   @Roles("admin", "editor") @Post("publish/:slug") publish(@Param("slug") slug: string, @Req() r: any) { return this.s.runFor(slug, actor(r)); }
   /** « Retry » : remet le compteur d'essais à zéro, le scheduler reprend l'article */
   @Roles("admin", "editor") @Post("retry/:slug") async retry(@Param("slug") slug: string) {

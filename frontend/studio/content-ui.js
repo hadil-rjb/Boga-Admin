@@ -1307,30 +1307,30 @@ export function installContent(ctx) {
       let last = '', out = '';
       L.forEach((o) => {
         const mo = fmt(dparse(o.date), { month: 'long', year: 'numeric' });
-        if (mo !== last) { last = mo; out += `<div class="ct-sz-mo xs-t muted">${esc(mo)}</div>`; }
+        if (mo !== last) { last = mo; out += `<div class="ct-sz-mo">${esc(mo)}</div>`; }
         const done = hasOccasion(list(), o), on = !done && !st.off.has(o.id);
-        out += `<label class="ct-sz-row ${done ? 'done' : ''}"><input type="checkbox" data-sz-o="${esc(o.id)}" ${on ? 'checked' : ''} ${done ? 'disabled' : ''}>
+        out += `<label class="ct-sz-row ${done ? 'done' : ''}" title="${esc(done ? 'Already in the calendar' : o.angle || '')}">
           <span class="ct-sz-d"><b>${fmt(dparse(o.date), { day: 'numeric' })}</b><small>${fmt(dparse(o.date), { weekday: 'short' })}</small></span>
-          <span class="grow"><span class="sm-t">${esc(o.name)}</span><small class="xs-t muted">${esc(gName(o.group))}${o.lunar ? ' · the date may move by a day' : ''}${done ? ' · already planned' : ` · ${esc(o.angle)}`}</small></span></label>`;
+          <span class="grow ct-sz-n">${esc(o.name)}${o.lunar ? '<i title="The date may move by a day">≈</i>' : ''}</span>
+          <span class="ct-sz-g">${esc(gName(o.group))}</span>
+          ${done ? `<span class="ct-sz-done">${ic('check', 13)}Planned</span>` : `<input type="checkbox" data-sz-o="${esc(o.id)}" ${on ? 'checked' : ''} aria-label="${esc(o.name)}">`}</label>`;
       });
       return out;
     }
     const n = () => picked().length;
     const goLabel = () => (n() ? `Plan ${n()} post${n() > 1 ? 's' : ''}` : 'Plan posts');
-    const body = () => `<div class="ct-sz-top">
-        <div class="lab"><span>Occasions</span>${(() => { const sg = suggestGroups(brand()), same = sg.length === st.groups.length && sg.every((g) => st.groups.includes(g)), b = brand() || {};
-          return `<small class="xs-t muted ct-sz-sug">${same ? `Picked for ${esc(b.name || 'your brand')}${b.industry ? ` (${esc(b.industry)})` : ''}` : `Suggested for ${esc(b.name || 'your brand')}: ${sg.map(gName).map(esc).join(', ')}`}${same ? '' : ' <button type="button" class="ct-sz-use" data-sz-sug>Use</button>'}</small>`; })()}<div class="chips" role="group" aria-label="Occasion groups">${OCCASION_GROUPS.map(([k, l]) => `<button type="button" class="chip ${st.groups.includes(k) ? 'on' : ''}" data-sz-g="${k}" aria-pressed="${st.groups.includes(k)}">${esc(l)}</button>`).join('')}</div></div>
-        <div class="lab"><span>Period</span><div class="seg" role="group" aria-label="Period">${[[1, 'Next month'], [3, '3 months'], [6, '6 months']].map(([m, l]) => `<button type="button" class="${st.months === m ? 'on' : ''}" data-sz-m="${m}" aria-pressed="${st.months === m}">${l}</button>`).join('')}</div></div></div>
-      <div class="ct-sz-bar xs-t muted"><span class="grow" aria-live="polite">${free().length ? `${n()} of ${free().length} selected` : ''}</span>${free().length ? `<button type="button" class="btn ghost sm" data-sz-all="1">Select all</button><button type="button" class="btn ghost sm" data-sz-all="0">Clear</button>` : ''}</div>
-      <div class="ct-sz-list">${listHTML()}</div>
-      <label class="ct-sz-ai"><input type="checkbox" data-sz-ai ${st.ai ? 'checked' : ''}><span class="grow"><span class="sm-t">Draft the hook and caption with AI</span><small class="xs-t muted">In ${esc((brand() || {}).lang || 'English')}, in your brand voice. You review each post before it goes to Studio.</small></span></label>`;
+    const body = () => { const sg = suggestGroups(brand()), same = sg.length === st.groups.length && sg.every((g) => st.groups.includes(g)), f = free().length, all = f && n() === f;
+      return `<div class="ct-sz-top">
+        <div class="chips" role="group" aria-label="Occasion groups">${OCCASION_GROUPS.map(([k, l]) => `<button type="button" class="chip ${st.groups.includes(k) ? 'on' : ''}" data-sz-g="${k}" aria-pressed="${st.groups.includes(k)}">${esc(l)}</button>`).join('')}${same ? '' : `<button type="button" class="ct-sz-use" data-sz-sug title="Suggested for ${esc((brand() || {}).name || 'your brand')}: ${sg.map(gName).map(esc).join(', ')}">${ic('wand', 14)}Suggested</button>`}</div>
+        <div class="seg" role="group" aria-label="Period">${[[1, '1 month'], [3, '3 months'], [6, '6 months']].map(([m, l]) => `<button type="button" class="${st.months === m ? 'on' : ''}" data-sz-m="${m}" aria-pressed="${st.months === m}">${l}</button>`).join('')}</div></div>
+      <div class="ct-sz-list">${f ? `<div class="ct-sz-bar"><span aria-live="polite">${n()} selected</span><button type="button" data-sz-all="${all ? 0 : 1}">${all ? 'Clear' : 'Select all'}</button></div>` : ''}${listHTML()}</div>`; };
     modal(`<div class="mh"><h2>Seasonal posts</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
       <div class="mb ct-sz" data-sz>${body()}</div>
-      <div class="mf"><span class="xs-t muted grow ct-sz-hint">Each post lands on its day in the calendar.</span><button class="btn secondary" data-close>Cancel</button><button class="btn primary" data-sz-go ${n() ? '' : 'disabled'}>${goLabel()}</button></div>`, {
-      wide: true,
+      <div class="mf"><label class="ct-sz-ai grow" title="Hook and caption in ${esc((brand() || {}).lang || 'English')}, in your brand voice. You review each post before it goes to Studio."><input type="checkbox" data-sz-ai ${st.ai ? 'checked' : ''}><span>Draft with AI</span></label><button class="btn secondary" data-close>Cancel</button><button class="btn primary" data-sz-go ${n() ? '' : 'disabled'}>${goLabel()}</button></div>`, {
       onMount: (bg, close) => {
+        bg.querySelector('.modal').classList.add('ct-sz-modal');
         const box = bg.querySelector('[data-sz]'), go = bg.querySelector('[data-sz-go]');
-        const sync = () => { go.disabled = st.busy || !n(); if (!st.busy) go.textContent = goLabel(); const b = box.querySelector('.ct-sz-bar span'); if (b) b.textContent = free().length ? `${n()} of ${free().length} selected` : ''; };
+        const sync = () => { go.disabled = st.busy || !n(); if (!st.busy) go.textContent = goLabel(); const b = box.querySelector('.ct-sz-bar span'); if (b) b.textContent = `${n()} selected`; const t = box.querySelector('[data-sz-all]'), all = free().length && n() === free().length; if (t) { t.dataset.szAll = all ? '0' : '1'; t.textContent = all ? 'Clear' : 'Select all'; } };
         const redraw = () => { const y = box.querySelector('.ct-sz-list') ? box.querySelector('.ct-sz-list').scrollTop : 0; box.innerHTML = body(); const l = box.querySelector('.ct-sz-list'); if (l) l.scrollTop = y; sync(); };
         box.addEventListener('click', (e) => {
           if (st.busy) return;
@@ -1347,11 +1347,11 @@ export function installContent(ctx) {
         box.addEventListener('change', (e) => {
           const t = e.target;
           if (t.dataset.szO) { t.checked ? st.off.delete(t.dataset.szO) : st.off.add(t.dataset.szO); sync(); }
-          if ('szAi' in t.dataset) st.ai = t.checked;
         });
+        bg.querySelector('[data-sz-ai]').addEventListener('change', (e) => { st.ai = e.target.checked; });
         go.addEventListener('click', async () => {
           const todo = picked(); if (st.busy || !todo.length) return;
-          st.busy = true; go.disabled = true; box.querySelectorAll('input,button').forEach((x) => { x.disabled = true; });
+          st.busy = true; go.disabled = true; bg.querySelectorAll('[data-sz] input,[data-sz] button,[data-sz-ai]').forEach((x) => { x.disabled = true; });
           let ai = st.ai, aiFail = '', made = 0;
           for (const o of todo) {
             if (!bg.isConnected) break; // closed: what was made stays

@@ -45,7 +45,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     return (cache.current[days] = await api<Perf>("/gsc/performance?days=" + days));
   }, [s?.gsc.connected]);
 
-  if (err) return <div className="grid min-h-screen place-items-center text-center text-text-2">Could not reach the API ({err}).<br /><a href="/" className="text-accent">Retry</a> · <a href="/login" className="text-accent">Sign in</a></div>;
+  if (err) return <div className="grid min-h-screen place-items-center text-center text-text-2">Could not reach the API ({err}).<br /><a href="/blog" className="text-accent">Retry</a> · <a href="/login" className="text-accent">Sign in</a></div>;
   if (!s) return <AppSkeleton />;
   return <C.Provider value={{ ...s, perf, reload }}>{children}</C.Provider>;
 }

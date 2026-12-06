@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from "@nestjs/config";
 import { MongooseModule } from "@nestjs/mongoose";
 import { APP_GUARD } from "@nestjs/core";
 import { ArticlesModule } from "./articles/articles.module";
+import { CaseStudiesModule } from "./case-studies/case-studies.module";
 import { GscModule } from "./gsc/gsc.module";
 import { AuthModule } from "./auth/auth.module";
 import { ShareModule } from "./share/share.module";
@@ -26,6 +27,7 @@ import { JwtAuthGuard } from "./auth/jwt-auth.guard";
     AiModule,
     MediaModule,
     ArticlesModule,
+    CaseStudiesModule,
     GscModule,
     FramerModule,
     SocialModule,

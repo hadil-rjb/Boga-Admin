@@ -16,4 +16,6 @@ export type Perf = {
   previous: { clicks: number; impressions: number };
   series: GscRow[]; devices: { key: string; clicks: number; impressions: number }[];
   queries: GscRow[]; pages: GscRow[];
+  /** "Compare": the previous period of the same length, or the same period a year earlier */
+  compare?: { mode: "prev" | "year"; range: { start: string; end: string; days: number }; totals: { clicks: number; impressions: number; ctr: number; position: number }; series: GscRow[]; queries: GscRow[]; pages: GscRow[] };
 };

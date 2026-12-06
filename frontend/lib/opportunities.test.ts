@@ -42,12 +42,25 @@ describe("expected CTR from the site's own pages", () => {
 });
 
 describe("findOpportunities", () => {
-  it("finds striking-distance queries on known articles only, never on brand queries", () => {
+  it("finds striking-distance queries on every page, never on brand queries", () => {
     const o = findOpportunities(data({ rows: [row("ux-audit-guide", "ux audit checklist", 2, 120, 8.2), row("unknown", "x y", 1, 500, 9), row("onboarding", "uxboga onboarding", 0, 300, 9), row("onboarding", "onboarding", 3, 10, 9)] }), arts, { brand: ["UX Boğa", "uxboga"] });
     const s = o.filter((x) => x.kind === "striking");
-    expect(s).toHaveLength(1);
-    expect(s[0]).toMatchObject({ slug: "ux-audit-guide", query: "ux audit checklist", action: "refresh" });
-    expect(s[0].estClicks).toBeUndefined(); // no top-3 pages to estimate from: no invented number
+    expect(s).toHaveLength(2);
+    expect(s.find((x) => x.where === "article")).toMatchObject({ slug: "ux-audit-guide", query: "ux audit checklist", action: "refresh" });
+    expect(s.find((x) => x.where === "article")!.estClicks).toBeUndefined(); // no top-3 pages to estimate from: no invented number
+    // a blog URL with no article in the admin is still a page of the website
+    expect(s.find((x) => x.where === "page")).toMatchObject({ slug: "/blog/unknown", title: "/blog/unknown", action: "open" });
+  });
+
+  it("covers case studies and the other pages of the website, but not tracking URLs", () => {
+    const W = (p: string) => "https://www.uxboga.com" + p;
+    const rows = [
+      { page: W("/portfolio/hfm-morocco"), query: "brand localization", clicks: 0, impressions: 200, ctr: 0, position: 7 },
+      { page: W("/"), query: "fintech design agency", clicks: 1, impressions: 300, ctr: 1 / 300, position: 9 },
+      { page: W("/?utm_source=google"), query: "fintech ux agency", clicks: 0, impressions: 300, ctr: 0, position: 8 },
+    ];
+    const o = findOpportunities(data({ rows }), arts, { cases: [{ slug: "hfm-morocco", title: "HFM | Adapting a Global Brand" }] }).filter((x) => x.kind === "striking");
+    expect(o.map((x) => [x.where, x.title, x.action])).toEqual([["page", "Home page", "open"], ["case", "HFM | Adapting a Global Brand", "open"]]);
   });
 
   it("estimates extra clicks from the site's own top-3 CTR", () => {

@@ -111,7 +111,7 @@ export function SearchConsole() {
     <Widget className={short}>
       {head()}
       <EmptyState icon="search" title="Connect Search Console" text="See real clicks, impressions and rankings for your blog, right on the dashboard.">
-        {own ? <LinkBtn href="/settings?s=gsc" variant="primary">Connect Search Console</LinkBtn> : <span className="text-xs text-text-3">Ask the workspace owner to connect it.</span>}
+        {own ? <LinkBtn href="/blog/settings?s=gsc" variant="primary">Connect Search Console</LinkBtn> : <span className="text-xs text-text-3">Ask the workspace owner to connect it.</span>}
       </EmptyState>
       <Tips items={["Clicks and impressions trend, day by day", "Top queries and top-performing pages", "Device split and click-through rate"]} />
     </Widget>
@@ -164,7 +164,7 @@ export function SearchConsole() {
             })}
             {!rows.length && <p className="py-4 text-center text-xs text-text-3">No {pages ? "pages" : "queries"} for this period.</p>}
           </div>
-          <FullBtn href="/search"><span>{pages ? "View all pages" : "View all queries"}</span><Icon k="arrowR" /></FullBtn>
+          <FullBtn href="/blog/search"><span>{pages ? "View all pages" : "View all queries"}</span><Icon k="arrowR" /></FullBtn>
           <Divider />
           <div>
   <p className={`${label} mb-2.5`}>Device breakdown</p>
@@ -195,7 +195,7 @@ export function UpcomingContent() {
   const { openArticle, openNewArticle } = useArticleDrawer();
   const can = user.role === "admin" || user.role === "editor";
 
-  const head = <Head icon="cal" title="Upcoming Content" right={<Link href="/calendar" className={btn("ghost", "sm")}>Calendar<Icon k="arrowUR" /></Link>} />;
+  const head = <Head icon="cal" title="Upcoming Content" right={<Link href="/blog/calendar" className={btn("ghost", "sm")}>Calendar<Icon k="arrowUR" /></Link>} />;
   if (!upcoming.length) return (
     <Widget>{head}
       <EmptyState icon="calPlus" title="Nothing scheduled" text="Schedule an article and it will show up here with its publish date.">
@@ -222,7 +222,7 @@ export function UpcomingContent() {
           );
         })}
       </div>
-      <FullBtn href="/calendar"><span>{upcoming.length > 8 ? `View all ${upcoming.length} in calendar` : "Open calendar"}</span><Icon k="arrowUR" /></FullBtn>
+      <FullBtn href="/blog/calendar"><span>{upcoming.length > 8 ? `View all ${upcoming.length} in calendar` : "Open calendar"}</span><Icon k="arrowUR" /></FullBtn>
     </Widget>
   );
 }
@@ -249,13 +249,13 @@ export function NeedsAttention() {
     const L: Issue[] = [];
     SEO.forEach(([k, i, one, many]) => {
       const bad = A.filter((a) => !checks(a)[i][1]);
-      if (bad.length) L.push({ id: k, sev: bad.length / A.length >= 0.5 ? "high" : "medium", icon: "alert", title: bad.length === 1 ? `1 article ${one}` : `${bad.length} articles ${many}`, sample: sampleOf(bad), cta: "Review", href: `/articles?issue=${k}`, weight: bad.length });
+      if (bad.length) L.push({ id: k, sev: bad.length / A.length >= 0.5 ? "high" : "medium", icon: "alert", title: bad.length === 1 ? `1 article ${one}` : `${bad.length} articles ${many}`, sample: sampleOf(bad), cta: "Review", href: `/blog/articles?issue=${k}`, weight: bad.length });
     });
     const over = A.filter((a) => a.status === "Scheduled" && a.date && a.date < t);
-    if (over.length) L.push({ id: "overdue", sev: "high", icon: "cal", title: `${plural(over.length, "scheduled article")} ${over.length === 1 ? "is" : "are"} overdue`, sample: sampleOf(over), cta: "Review", href: "/articles?status=Scheduled", weight: 1000 });
+    if (over.length) L.push({ id: "overdue", sev: "high", icon: "cal", title: `${plural(over.length, "scheduled article")} ${over.length === 1 ? "is" : "are"} overdue`, sample: sampleOf(over), cta: "Review", href: "/blog/articles?status=Scheduled", weight: 1000 });
     const live = A.filter((a) => a.status === "Live" && a.date), last = live.length ? Math.min(...live.map(ago)) : 0;
-    if (last > 60) L.push({ id: "gap", sev: "medium", icon: "clock", title: `No article published in ${last} days`, sample: "A steady rhythm helps your rankings", cta: "Plan", href: "/calendar", weight: 500 });
-    if (!gsc.connected) L.push({ id: "gsc", sev: "medium", icon: "search", title: "Search Console isn’t connected", sample: "Connect it to track clicks and rankings", cta: "Connect", href: "/settings?s=gsc", weight: 600 });
+    if (last > 60) L.push({ id: "gap", sev: "medium", icon: "clock", title: `No article published in ${last} days`, sample: "A steady rhythm helps your rankings", cta: "Plan", href: "/blog/calendar", weight: 500 });
+    if (!gsc.connected) L.push({ id: "gsc", sev: "medium", icon: "search", title: "Search Console isn’t connected", sample: "Connect it to track clicks and rankings", cta: "Connect", href: "/blog/settings?s=gsc", weight: 600 });
     const rank = { high: 0, medium: 1, info: 2 };
     L.sort((a, b) => rank[a.sev] - rank[b.sev] || b.weight - a.weight);
     return { issues: L, avg: Math.round(A.reduce((n, a) => n + score(a), 0) / (A.length || 1)) };
@@ -263,11 +263,11 @@ export function NeedsAttention() {
 
   const count = <span className={`inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-1.5 text-[11px] font-semibold ${issues.length ? "bg-negative-bg text-negative" : "bg-positive-bg text-positive"}`}>{issues.length ? issues.length : <Icon k="check" size={13} />}</span>;
   const head = <Head icon="alert" title="Needs Attention" right={count} />;
-  if (!A.length) return <Widget>{head}<EmptyState icon="doc" title="Nothing to check yet" text="Once you add articles, SEO and publishing issues will be flagged here."><LinkBtn href="/articles?new=1" variant="primary"><Icon k="plus" />New article</LinkBtn></EmptyState><Tips icon="shield" items={["Meta descriptions, titles and slugs", "Image alt text, subtitles and tags", "Content length and publishing rhythm"]} /></Widget>;
+  if (!A.length) return <Widget>{head}<EmptyState icon="doc" title="Nothing to check yet" text="Once you add articles, SEO and publishing issues will be flagged here."><LinkBtn href="/blog/articles?new=1" variant="primary"><Icon k="plus" />New article</LinkBtn></EmptyState><Tips icon="shield" items={["Meta descriptions, titles and slugs", "Image alt text, subtitles and tags", "Content length and publishing rhythm"]} /></Widget>;
   if (!issues.length) return (
     <Widget>{head}
       <EmptyState icon="shield" tone="good" title="All clear" text={<>No SEO or publishing issues across your {plural(A.length, "article")}. Average SEO score: <b className="text-text-1">{avg}/100</b>.</>}>
-        <LinkBtn href="/articles">Browse articles</LinkBtn>
+        <LinkBtn href="/blog/articles">Browse articles</LinkBtn>
       </EmptyState>
       <ul className="grid shrink-0 grid-cols-2 gap-x-3 gap-y-2 rounded-12 bg-icon p-3.5 text-xs text-text-2 max-[420px]:grid-cols-1">
         {["Meta descriptions", "Image alt text", "Title length", "Subtitles", "3 tags per article", "Clean slugs", "Content length"].map((c) => <li key={c} className="flex items-center gap-1.5"><Icon k="checkCircle" size={15} className="shrink-0 text-positive" />{c}</li>)}
@@ -286,7 +286,7 @@ export function NeedsAttention() {
             <span className={btn("secondary", "sm")}>{x.cta}</span>
           </Link>
         )}
-        footer={(hidden) => <FullBtn href="/articles?issue=any"><span>{hidden ? `View all ${issues.length} issues` : "Review articles"}</span><Icon k="arrowR" /></FullBtn>}
+        footer={(hidden) => <FullBtn href="/blog/articles?issue=any"><span>{hidden ? `View all ${issues.length} issues` : "Review articles"}</span><Icon k="arrowR" /></FullBtn>}
       />
     </Widget>
   );

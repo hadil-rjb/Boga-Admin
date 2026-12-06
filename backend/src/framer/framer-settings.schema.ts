@@ -12,6 +12,7 @@ export class FramerSettings {
   @Prop({ type: Object, default: {} }) fieldMap: Record<string, string>; // clé article → id de champ Framer ("" = auto, "-" = ignorer)
   @Prop({ default: true }) publish: boolean;             // lancer framer.publish() après l'ajout
   @Prop({ default: true }) deploy: boolean;              // promouvoir en production (sinon : preview seulement)
+  @Prop({ type: String, default: "" }) portfolioCollectionId: string; // collection CMS « Portfolio » (Get from Framer des case studies)
   @Prop({ default: "Africa/Tunis" }) timezone: string;   // fuseau des heures de planification
 }
 export type FramerSettingsDocument = HydratedDocument<FramerSettings>;

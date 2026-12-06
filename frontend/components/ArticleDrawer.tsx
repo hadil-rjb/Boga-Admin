@@ -268,7 +268,7 @@ export default function ArticleDrawer({ slug, date, time, onClose, refresh, focu
         toast(`${n} rewrite${n === 1 ? "" : "s"} applied — review, then Save`);
       }} />}
       {lp && <LinkPopover a={lp} articles={articles} base={base} can={can} toast={toast} onClose={() => setLp(null)} onChange={() => set({ html: ct.current!.innerHTML })}
-        onView={async (slug) => { setLp(null); const t = articles.find((x) => x.slug === slug); if (!t) return; if (can && !(await ask({ t: `Open “${t.title}”?`, p: "Unsaved changes in the current article will be lost — save first if needed.", ok: "Open article" }))) return; router.push(`/articles?edit=${encodeURIComponent(slug)}`); }} />}
+        onView={async (slug) => { setLp(null); const t = articles.find((x) => x.slug === slug); if (!t) return; if (can && !(await ask({ t: `Open “${t.title}”?`, p: "Unsaved changes in the current article will be lost — save first if needed.", ok: "Open article" }))) return; router.push(`/blog/articles?edit=${encodeURIComponent(slug)}`); }} />}
     </>
   );
 }

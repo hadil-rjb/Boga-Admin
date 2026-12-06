@@ -30,9 +30,12 @@
   "include": [
     "**/*.ts",
     "**/*.tsx",
+    ".next-chatbot/types/**/*.ts",
     ".next-check/types/**/*.ts",
+    ".next-phase0/types/**/*.ts",
+    ".next-rag/types/**/*.ts",
     ".next/types/**/*.ts",
-    ".next-phase0/types/**/*.ts"
+    ".next-content/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

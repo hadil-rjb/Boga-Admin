@@ -11,7 +11,7 @@ export default function Login() {
   const [toast, setToast] = useState("");
 
   // Return to the page that asked for a sign-in (e.g. /social-media), same-origin paths only
-  const next = () => { const n = new URLSearchParams(location.search).get("next") || "/"; return /^\/(?!\/)/.test(n) ? n : "/"; };
+  const next = () => { const n = new URLSearchParams(location.search).get("next") || "/blog"; return /^\/(?!\/)/.test(n) ? n : "/blog"; };
   useEffect(() => { if (getToken()) location.replace(next()); }, []);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(""), 3000); return () => clearTimeout(t); }, [toast]);
 

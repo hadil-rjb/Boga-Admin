@@ -7,6 +7,7 @@ import NotificationBell from "@/components/NotificationBell";
 import { api } from "@/lib/api";
 import OAuthResult from "@/components/OAuthResult";
 import Sidebar from "@/components/Sidebar";
+import PageHeader from "@/components/shell/PageHeader";
 import { ArticleDrawerProvider } from "@/components/ArticleDrawerHost";
 import Icon from "@/components/Icon";
 import { IconBtn, btn } from "@/components/ui";
@@ -19,8 +20,9 @@ import { useArticleDrawer } from "@/components/ArticleDrawerHost";
 const BT: Record<string, string> = { overview: "Chatbot Overview", conversations: "Conversations", knowledge: "Knowledge base", settings: "Chatbot Settings" };
 const T: Record<string, [string, string]> = {
   "/articles": ["Articles", "Write, optimize and publish your blog content."],
+  "/portfolio": ["Portfolio", "Manage the case studies shown on your portfolio."],
   "/calendar": ["Editorial Calendar", "Plan what goes live and when. Drag an article to another day to reschedule it."],
-  "/search": ["Search Console", "How your blog articles perform on Google."],
+  "/search": ["Search Console", "How your whole website performs on Google."],
   "/settings": ["Settings", "Integrations and data."],
   "/profile": ["Profile", "Manage your account and notification preferences."],
 };
@@ -43,33 +45,36 @@ function Shell({ children }: { children: React.ReactNode }) {
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", vis); };
   }, []);
   const pn = usePathname();
-  const path = "/" + (pn.split("/")[1] || "");
-  const inBot = path === "/bot";
+  // blog pages live under /blog (/blog, /blog/articles, …); the chatbot under /bot/<page>
+  const inBot = /^\/bot(\/|$)/.test(pn);
+  const path = inBot ? "/bot" : "/" + (pn.split("/")[2] || "");
   const workspacePage = pn.split("/")[2];
   const [h, sub] = inBot
     ? [BT[workspacePage] || "Chatbot Admin", "Chatbot Admin workspace."]
     : T[path] || [`Welcome back, ${user.name.split(" ")[0]}`, "Here’s how your content and SEO performance are doing."];
   const can = user.role === "admin" || user.role === "editor";
   const others = viewers.filter((v) => !v.you);
-  useEffect(() => { if (link && !/^\/(articles|calendar)/.test(location.pathname)) router.replace("/articles"); }, [link, router, path]);
+  useEffect(() => { if (link && !/^\/blog\/(articles|calendar)/.test(location.pathname)) router.replace("/blog/articles"); }, [link, router, path]);
   return (
     <div className="flex min-h-screen max-w-[100vw]">
       <Sidebar open={open} onClose={() => setOpen(false)} user={user} />
       <div className="w-full max-w-full flex-1 lg:ml-[272px]">
-        {/* under lg (sidebar hidden): menu and actions on one row, the title below on its own full row */}
-        <div className="flex flex-wrap items-center gap-3 px-8 py-5 max-[1024px]:px-5 max-sm:gap-2 max-sm:px-4 max-sm:py-4">
-          <IconBtn title="Menu" onClick={() => setOpen(true)} className="lg:hidden"><Icon k="menu" /></IconBtn>
-          <div className="min-w-0 flex-1 max-lg:order-last max-lg:basis-full">
-            <p className="font-jakarta text-xl font-semibold max-sm:text-lg">{h}</p>
-            <p className="text-sm text-text-2">{sub}</p>
-          </div>
-          <div className="flex -space-x-2 max-lg:ml-auto max-sm:hidden">{others.slice(0, 4).map((v) => <span key={v.id} title={`${v.name} · online now`}><Pa name={v.name} id={v.id} online size={32} /></span>)}{others.length > 4 && <span className="flex size-8 items-center justify-center rounded-full bg-pill text-xs">+{others.length - 4}</span>}</div>
-          {!link && <IconBtn title="Version history" onClick={() => setHist(true)} className="max-sm:ml-auto"><Icon k="history" /></IconBtn>}
-          {!link && <button onClick={() => setShare(true)} className={btn("secondary")}><Icon k="users" /><span className="max-sm:hidden">Share</span></button>}
-          <IconBtn title="Toggle theme" onClick={toggleTheme}><Icon k="sun" className="hidden dark:block" /><Icon k="moon" className="dark:hidden" /></IconBtn>
-          {!link && <NotificationBell />}
-          {can && !inBot && <button onClick={() => openNewArticle()} className={btn("primary")} aria-label="New Article"><Icon k="plus" /><span className="max-sm:hidden">New Article</span></button>}
-        </div>
+        <PageHeader
+          title={h}
+          sub={sub}
+          onMenu={() => setOpen(true)}
+          onTheme={toggleTheme}
+          extras={<>
+            <div className="flex -space-x-2 max-lg:ml-auto max-sm:hidden">{others.slice(0, 4).map((v) => <span key={v.id} title={`${v.name} · online now`}><Pa name={v.name} id={v.id} online size={32} /></span>)}{others.length > 4 && <span className="flex size-8 items-center justify-center rounded-full bg-pill text-xs">+{others.length - 4}</span>}</div>
+            {!link && <IconBtn title="Version history" onClick={() => setHist(true)} className="max-sm:ml-auto"><Icon k="history" /></IconBtn>}
+            {!link && <button onClick={() => setShare(true)} className={btn("secondary")}><Icon k="users" /><span className="max-sm:hidden">Share</span></button>}
+          </>}
+          actions={<>
+            {!link && <NotificationBell />}
+            {can && !inBot && path === "/portfolio" && <button onClick={() => router.push("/blog/portfolio?new=1")} className={btn("primary")} aria-label="New Case Study"><Icon k="plus" /><span className="max-sm:hidden">New Case Study</span></button>}
+            {can && !inBot && path !== "/portfolio" && <button onClick={() => openNewArticle()} className={btn("primary")} aria-label="New Article"><Icon k="plus" /><span className="max-sm:hidden">New Article</span></button>}
+          </>}
+        />
         <Suspense><OAuthResult /></Suspense>
         {share && <ShareDialog onClose={() => setShare(false)} />}
         {hist && <HistoryDrawer onClose={() => setHist(false)} />}

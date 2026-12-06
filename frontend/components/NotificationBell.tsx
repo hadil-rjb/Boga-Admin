@@ -52,21 +52,21 @@ export default function NotificationBell() {
     const live = A.filter((a) => a.status === "Live");
     const last = live.length ? Math.min(...live.map(ago)) : 0;
     const dd = (d: string) => Math.round((new Date(d).getTime() - new Date(t).getTime()) / 864e5);
-    const edit = (s: string) => `/articles?edit=${encodeURIComponent(s)}`;
+    const edit = (s: string) => `/blog/articles?edit=${encodeURIComponent(s)}`;
     if (on("editorial")) {
       A.filter((a) => a.status === "Scheduled" && a.date >= t && dd(a.date) <= 7).forEach((a) => { const d = dd(a.date); L.push({ id: "s" + a.slug + a.date, k: "editorial", t: `“${a.title}” goes live ${d ? (d === 1 ? "tomorrow" : "in " + d + " days") : "today"}`, d: d ? "In " + d + " days" : "Today", href: edit(a.slug) }); });
       live.filter((a) => ago(a) <= 14).forEach((a) => L.push({ id: "p" + a.slug, k: "editorial", t: `“${a.title}” was published`, d: ago(a) + " days ago", href: edit(a.slug) }));
-      if (last > 60) L.push({ id: "g" + Math.floor(last / 30), k: "editorial", t: `No article published in ${last} days`, d: "Publishing", href: "/calendar" });
+      if (last > 60) L.push({ id: "g" + Math.floor(last / 30), k: "editorial", t: `No article published in ${last} days`, d: "Publishing", href: "/blog/calendar" });
     }
     if (on("seo")) ([["meta", 1, "articles have a meta description outside 120–160 characters"], ["alt", 2, "articles are missing cover image alt text"], ["title", 0, "titles are longer than 60 characters"]] as const).forEach(([k, i, x]) => {
       const c = A.filter((a) => !checks(a)[i][1]).length;
-      if (c) L.push({ id: k + c, k: "seo", t: `${c} ${x}`, d: "SEO", href: `/articles?issue=${k}` });
+      if (c) L.push({ id: k + c, k: "seo", t: `${c} ${x}`, d: "SEO", href: `/blog/articles?issue=${k}` });
     });
     if (on("gsc") && mon?.week) {
       const wk = "Search Console · week to " + new Date(mon.week.end + "T00:00:00").toLocaleDateString("en", { month: "short", day: "numeric" });
       mon.alerts.forEach((a) => L.push({ id: "w" + a.id, k: a.tone === "pos" ? "gscUp" : "gscDown", t: a.text, d: wk, href: a.href }));
     }
-    if (on("gsc") && !gsc.connected) L.push({ id: "gsc", k: "gsc", t: "Search Console is not connected — no performance data yet", d: "Search Console", href: "/settings?s=gsc" });
+    if (on("gsc") && !gsc.connected) L.push({ id: "gsc", k: "gsc", t: "Search Console is not connected — no performance data yet", d: "Search Console", href: "/blog/settings?s=gsc" });
     L.push(...strategyAlerts(strat, { strategy: pr.strategy, role: user.role }));
     return L;
   }, [A, gsc.connected, user.notifications, user.role, mon, strat]);
@@ -114,7 +114,7 @@ export default function NotificationBell() {
               </div>
             )}
           </div>
-          <button onClick={() => { setOpen(false); router.push("/profile?s=notif"); }} className="flex cursor-pointer items-center gap-2 border-t border-border px-4 py-3 text-[13px] text-text-2 hover:bg-icon"><Icon k="settings" size={16} />Notification settings</button>
+          <button onClick={() => { setOpen(false); router.push("/blog/profile?s=notif"); }} className="flex cursor-pointer items-center gap-2 border-t border-border px-4 py-3 text-[13px] text-text-2 hover:bg-icon"><Icon k="settings" size={16} />Notification settings</button>
         </div>
       )}
     </div>

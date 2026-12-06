@@ -161,9 +161,9 @@ export class GscService {
   }
 
   /** Performance sur N jours (les données GSC ont ~2 jours de retard). Cache 10 min. */
-  async performance(days: number) {
+  async performance(days: number, compare?: "prev" | "year") {
     if (![7, 28, 90, 365].includes(days)) throw new BadRequestException("days doit valoir 7, 28, 90 ou 365");
-    const key = `perf:${days}`; const hit = this.cache.get(key);
+    const key = `perf:${days}:${compare ?? ""}`; const hit = this.cache.get(key);
     if (hit && hit.exp > Date.now()) return hit.data;
     const c = await this.conn.findOne();
     if (!c) throw new UnauthorizedException("Search Console n'est pas connecté");
@@ -186,7 +186,24 @@ export class GscService {
       totals: tot[0] ? { clicks: tot[0].clicks, impressions: tot[0].impressions, ctr: tot[0].ctr, position: tot[0].position } : { clicks: 0, impressions: 0, ctr: 0, position: 0 },
       series: series.map(map), queries: queries.map(map), pages: pages.map(map), devices: devices.map(map),
       previous: { clicks: prev[0]?.clicks ?? 0, impressions: prev[0]?.impressions ?? 0 },
-    };
+    } as Record<string, unknown>;
+    // « Compare » (comme Search Console) : la période précédente de même durée, ou la même période un an plus tôt
+    if (compare) {
+      const shift = (d: Date) => { const x = new Date(d); x.setFullYear(x.getFullYear() - 1); return x; };
+      const cs = compare === "year" ? shift(start) : pStart, ce = compare === "year" ? shift(end) : pEnd;
+      const cb = { ...base, startDate: day(cs), endDate: day(ce) };
+      const [ct, cser, cq, cp] = await Promise.all([
+        this.query(c.site, cb),
+        this.query(c.site, { ...cb, dimensions: ["date"], rowLimit: 400 }),
+        this.query(c.site, { ...cb, dimensions: ["query"], rowLimit: 250 }),
+        this.query(c.site, { ...cb, dimensions: ["page"], rowLimit: 250 }),
+      ]);
+      data.compare = {
+        mode: compare, range: { start: cb.startDate, end: cb.endDate, days },
+        totals: ct[0] ? { clicks: ct[0].clicks, impressions: ct[0].impressions, ctr: ct[0].ctr, position: ct[0].position } : { clicks: 0, impressions: 0, ctr: 0, position: 0 },
+        series: cser.map(map), queries: cq.map(map), pages: cp.map(map),
+      };
+    }
     this.cache.set(key, { exp: Date.now() + 10 * 60_000, data });
     return data;
   }
