@@ -18,7 +18,7 @@ import { reconcile, pillarIndex, withPillarIds } from './strategy-view.js';
 import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, slideWords, SLIDE_LABELS, migrateSlides, CONTENT_TYPES, FORMATS, formatOf, formatLabel, verticalFormat, formulaPlan, applyPlan, sourceOk, Q_TYPES, coverRotation, captionWithQ, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
 
 export function installContent(ctx) {
-  const { agentDesign, makeLangVersion, S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, save: saveAll, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV = {} } = ctx;
+  const { getDesign, agentDesign, makeLangVersion, S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, save: saveAll, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV = {} } = ctx;
   // the tracked page globals (runtime.js): destroy() removes these listeners and timers when the studio unmounts
   const { document, addEventListener, setTimeout, clearTimeout } = ctx.scope;
   /** Saves one content; with the content modal open, the calendar behind it shows the change too */
@@ -585,7 +585,7 @@ export function installContent(ctx) {
         ${M.id ? `<span class="ct-mx">${canPlan() && canEdit(c) ? `<button type="button" class="btn ghost icon sm" data-act="ctDelete" data-cid="${esc(c.id)}" title="Delete" aria-label="Delete this content">${ic('trash', 16)}</button>` : ''}<button type="button" class="btn ghost icon sm" data-ct-close title="Close (Esc)" aria-label="Close">${ic('x', 18)}</button></span>` : ''}
         <div class="ct-hact"><span class="ct-saved xs-t muted" data-ct-saved aria-live="polite">${P.dirty ? 'Saving…' : 'Saved'}</span>${scoreBtn(c)}${sendBtn(c)}</div></header>
       ${banners(c)}
-      <div class="ct-wrap${K.open && K.cid === c.id ? '' : ' one'}"><div class="ct-main"><input class="ct-title" data-ctf="title" value="${esc(c.title)}" placeholder="Untitled" aria-label="Title" maxlength="140" ${ro(c)}>${propsSec(c)}${copySec(c)}${carousel ? slidesSec(c) : ''}${extras(c)}</div>
+      <div class="ct-wrap${(K.open && K.cid === c.id) || contentDesign(c) ? '' : ' one'}"><div class="ct-main"><input class="ct-title" data-ctf="title" value="${esc(c.title)}" placeholder="Untitled" aria-label="Title" maxlength="140" ${ro(c)}>${propsSec(c)}${copySec(c)}${carousel ? slidesSec(c) : ''}${extras(c)}</div>
         <aside class="ct-rail" data-ct-rail data-cid="${esc(c.id)}" aria-label="Formula checks"></aside></div></div>`;
   }
   function mounted(el) { const c = el && el.dataset.cid ? find(el.dataset.cid) : null; if (c) P.mounted.forEach((f) => { try { f(el, c); } catch (e) { console.error(e); } }); }
@@ -1126,9 +1126,9 @@ export function installContent(ctx) {
   /** Fills the Checks column (one centered column while it is closed) and the AI buttons' state; runs after every render */
   function railPaint() {
     const el = pageEl(), c = el && find(el.dataset.cid); if (!el || !c) return;
-    if (K.cid !== c.id) { Object.assign(K, { cid: c.id, open: true, all: false }); const sc = el.querySelector('[data-ct-score]'); if (sc) sc.outerHTML = scoreBtn(c); }
-    const rail = el.querySelector('[data-ct-rail]'); if (rail) rail.innerHTML = K.open ? checksHTML(c) : '';
-    const wrap = el.querySelector('.ct-wrap'); if (wrap) wrap.classList.toggle('one', !K.open);
+    if (K.cid !== c.id) { Object.assign(K, { cid: c.id, open: true, all: false }); DP.id = null; DP.pi = 0; const sc = el.querySelector('[data-ct-score]'); if (sc) sc.outerHTML = scoreBtn(c); }
+    const pv = previewHTML(c), rail = el.querySelector('[data-ct-rail]'); if (rail) rail.innerHTML = pv + (K.open ? checksHTML(c) : '');
+    const wrap = el.querySelector('.ct-wrap'); if (wrap) wrap.classList.toggle('one', !K.open && !pv);
     el.querySelectorAll('[data-ct-qsug]').forEach((b) => {
       const on = AIG.get(c.id) === 'q:' + b.dataset.f; b.hidden = !aiOn(c); b.disabled = aiBusy(c);
       b.innerHTML = on ? '<i class="spin"></i>Suggesting…' : ic('wand', 14) + 'Suggest'; b.toggleAttribute('aria-busy', on);
@@ -1136,6 +1136,24 @@ export function installContent(ctx) {
     swapGen(el, c);
   }
   const railRefresh = () => { if (pageEl()) railPaint(); };
+  /* ---------- the design preview: content sent to Studio shows its design (and its language versions) in the rail ---------- */
+  const DP = { id: null, pi: 0 }; // the version shown, and its page
+  /** The content's design in Studio (pages built), or null when it has none or it was deleted */
+  const contentDesign = (c) => { const x = findReal(c.id) || c; if (!x.designId || designGone(x, S.designs)) return null; const d = getDesign ? getDesign(x.designId) : null; return d && (d.pages || []).length ? d : null; };
+  function previewHTML(c) {
+    const d0 = contentDesign(c); if (!d0) return '';
+    const fam = [d0, ...(S.designs || []).filter((x) => x.vOf === d0.id)].map((x) => (getDesign ? getDesign(x.id) : x)).filter((x) => x && (x.pages || []).length);
+    const d = fam.find((x) => x.id === DP.id) || fam[0], n = d.pages.length, pi = Math.min(DP.pi, n - 1), ratio = d.ratio || '4:5';
+    const langOf = (x) => ((x.vChange && x.vChange.lang) || (x.pages || []).flatMap((pg) => pg.layers || []).some((l) => l.type === 'text' && /[\u0600-\u06FF]/.test(l.text || '')) ? 'ar' : 'en');
+    const tabs = fam.length > 1 ? `<div class="ct-lseg ct-dpv" role="group" aria-label="Versions">${fam.map((x) => { const on = x.id === d.id, l = langOf(x); return `<button type="button" class="${on ? 'on' : ''}" data-act="ctDpV" data-id="${esc(x.id)}" aria-pressed="${on}"><span lang="${l}">${l === 'ar' ? 'العربية' : 'English'}</span></button>`; }).join('')}</div>` : '';
+    const strip = n > 1 ? `<div class="ct-dps">${d.pages.slice(0, 10).map((pg, i) => `<button type="button" class="ct-dpt${i === pi ? ' on' : ''}" data-act="ctDpP" data-i="${i}" aria-label="Page ${i + 1}" aria-pressed="${i === pi}">${thumb(pg, ratio, 44, 55)}</button>`).join('')}</div>` : '';
+    return `<section class="card ct-dp" aria-label="Design preview">
+      <div class="ct-dph"><b>Design</b>${n > 1 ? `<span class="xs-t muted">${pi + 1} / ${n}</span>` : ''}<span class="grow"></span><a class="btn ghost sm" href="#/editor/${esc(d.id)}" title="Open in Studio">${ic('ext', 14)}Open</a></div>
+      ${tabs}<a class="ct-dpimg" href="#/editor/${esc(d.id)}" title="Open “${esc(d.name || 'Design')}” in Studio">${thumb(d.pages[pi], ratio, 268, 335)}</a>${strip}
+      <p class="ct-dpn xs-t muted">${esc(d.name || 'Untitled design')}</p></section>`;
+  }
+  ACT.ctDpV = (a) => { DP.id = a.dataset.id; DP.pi = 0; railRefresh(); };
+  ACT.ctDpP = (a) => { DP.pi = +a.dataset.i || 0; railRefresh(); };
   ctx.ct.onMount(railPaint);
   ctx.ct.onMount((el) => {
     if (!P.focusMsg) return; P.focusMsg = false;

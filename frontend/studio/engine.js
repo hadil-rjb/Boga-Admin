@@ -13792,7 +13792,7 @@ const edApi = { all: () => edAll(), stage: () => edStage(), panel: () => edPanel
 /* the Content calendar (#/content); the content page, AI rail and Send to Studio extend this ctx */
 /* STV: the post ideas' hooks shared by both (content-ui adds undoToast, changed, draft and showIdeas; strategy-ui the cache, ✦ Plan, the Ideas tab and the idea popover) */
 const STV = {};
-installContent({ agentDesign: () => AGENT_DESIGN, makeLangVersion: (id, lang) => (MAKE_LANG_VERSION ? MAKE_LANG_VERSION(id, lang) : Promise.resolve(null)), S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, save: () => save(), persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV, scope: runtime.scope });
+installContent({ getDesign: (id) => getD(id), agentDesign: () => AGENT_DESIGN, makeLangVersion: (id, lang) => (MAKE_LANG_VERSION ? MAKE_LANG_VERSION(id, lang) : Promise.resolve(null)), S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, save: () => save(), persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV, scope: runtime.scope });
 installStrategy({ ACT, BKP, ic, esc, toast, user, brand, save: () => save(), persist, api, rerender, scope: runtime.scope });
 installStrategyView({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, route, STV, paintPending,
   openSettings: () => { BK.tab = 'strategy'; if (location.hash === '#/brand') route(); else location.hash = '#/brand'; }, scope: runtime.scope });
