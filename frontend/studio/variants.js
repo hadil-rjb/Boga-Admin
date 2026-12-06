@@ -317,3 +317,51 @@ export function mergeLook(page, base, theirs, newId = () => 'l' + Math.random().
   out.layers = L;
   return { page: out, score };
 }
+
+/* ---------- right to left for designs written in Arabic (the agent's designs, made from content) ---------- */
+const arCount = (t) => (String(t || '').match(/[؀-ۿ]/g) || []).length;
+const latCount = (t) => (String(t || '').match(/[A-Za-z]/g) || []).length;
+/** A text layer written mostly in Arabic letters */
+export const isArabicText = (l) => !!l && l.type === 'text' && arCount(l.text) > 0 && arCount(l.text) >= latCount(l.text);
+/** A text layer in Latin letters only (a link, a handle, a brand name) */
+const isLatinText = (l) => !!l && l.type === 'text' && arCount(l.text) === 0 && latCount(l.text) > 0;
+
+/**
+ * One text layer in Arabic: right to left, right aligned (centred stays centred), an Arabic font where its font has no
+ * Arabic letters, no letter spacing and taller lines; a small multi-sentence line (a disclaimer) breaks after each
+ * sentence. Returns true when it changed something. Live data texts are left alone.
+ */
+export function rtlText(l, fonts = {}) {
+  if (!isArabicText(l) || l.feed) return false;
+  const before = JSON.stringify([l.dir, l.align, l.font, l.ls, l.lh, l.text]);
+  l.dir = 'rtl';
+  if (l.align !== 'center' && l.align !== 'justify') l.align = 'right';
+  if (!AR_FONTS.test(String(l.font || ''))) l.font = fonts.arabic || 'Cairo';
+  delete l.runs; // styled ranges measured left to right
+  if ((l.size || 16) <= 26 && !/\n/.test(String(l.text)) && String(l.text).length > 60) l.text = String(l.text).replace(/([.!؟?])\s+(?=\S)/g, '$1\n');
+  arabicType(l, true);
+  return JSON.stringify([l.dir, l.align, l.font, l.ls, l.lh, l.text]) !== before;
+}
+
+/**
+ * A page written in Arabic, fixed for right to left: every Arabic text (rtlText), and each row where an Arabic text
+ * sits left of a Latin one (the disclaimer and the link in a footer) mirrored, so the Arabic text starts on the right.
+ * Returns what it changed, as short notes ([] when the page has no Arabic text).
+ */
+export function fixRtl(pg, W, fonts = {}) {
+  const L = (pg && pg.layers) || [], notes = [];
+  const texts = L.filter((l) => l.type === 'text' && !l.hidden && !l.bgOf);
+  if (!texts.some(isArabicText)) return notes;
+  const fixed = texts.filter((l) => rtlText(l, fonts));
+  if (fixed.length) notes.push(`${fixed.length} Arabic text${fixed.length > 1 ? 's' : ''} set right to left and right aligned`);
+  const cx = (l) => l.x + (l.w || 0) / 2, overlap = (a, b) => a.y < b.y + (b.h || 40) && b.y < a.y + (a.h || 40);
+  const moved = new Set();
+  texts.filter((a) => isArabicText(a) && !a.locked).forEach((a) => {
+    const b = texts.find((x) => x !== a && isLatinText(x) && !x.locked && !x.feed && !moved.has(x) && overlap(a, x) && cx(a) < cx(x));
+    if (!b || moved.has(a)) return;
+    [a, b].forEach((l) => { l.x = Math.round(W - l.x - (l.w || 0)); moved.add(l); });
+    if (b.align === 'right') b.align = 'left';
+    notes.push(`“${String(a.text).slice(0, 24)}…” moved to the right, “${String(b.text).slice(0, 24)}” to the left`);
+  });
+  return notes;
+}

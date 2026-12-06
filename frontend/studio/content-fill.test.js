@@ -156,3 +156,15 @@ describe('content-fill', () => {
     });
   });
 });
+
+describe('risk line', () => {
+  it('goes word for word into a disclaimer layer, and stays out when empty', async () => {
+    const { fillDesign } = await import('./content-fill.js');
+    const mk = () => ({ pages: [{ layers: [{ id: 'h', type: 'text', role: 'hook', text: '' }, { id: 'r', type: 'text', name: 'Disclaimer', text: 'Old disclaimer' }] }] });
+    const content = { brief: { format: 'single', risk: 'CFDs are complex. Licensed by the CMA.' }, copy: { hook: 'Hi?' } };
+    const d = mk(); fillDesign(d, content);
+    expect(d.pages[0].layers[1].text).toBe('CFDs are complex. Licensed by the CMA.');
+    const d2 = mk(); fillDesign(d2, { ...content, brief: { format: 'single' } });
+    expect(d2.pages[0].layers[1].text).toBe('Old disclaimer');
+  });
+});

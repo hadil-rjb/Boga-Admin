@@ -5,6 +5,7 @@
    ============================================================ */
 import { carouselSlides, newSlide, migrateSlideType, Q_TYPES } from './content-model.js';
 import { coverQuestion, captionStartsWithQ, hasGemDetail } from './formula-check.js';
+import { LANG_NAME } from './content-lang.js';
 
 const str = (v) => (v == null ? '' : String(v));
 const clip = (v, n) => str(v).slice(0, n);
@@ -23,15 +24,23 @@ export function aiRequest(action, content, brand = {}, extra = {}) {
     action,
     // clipped to the server's SocialContentDto limits so long content never fails validation
     brand: clip(b.name, 120).trim() || 'Brand', voice: clip(b.voice, 2000), dos: clip(b.dos, 1000), donts: clip(b.donts, 1000),
-    lang: clip(b.lang, 40) || 'English', audience: clip(b.audience, 300), cta: clip(b.cta, 200), hashtags: clip(b.hashtags, 400),
+    lang: LANG_NAME[c.__lang] || LANG_NAME[c.lang] || clip(b.lang, 40) || 'English', audience: clip(b.audience, 300), cta: clip(b.cta, 200), hashtags: clip(b.hashtags, 400),
     networks: ((c.brief || {}).pf || []).filter((k) => NETS.includes(k)).slice(0, 7),
-    brief: { ...Object.fromEntries(['idea', 'objective', 'audience', 'message', 'format'].map((k) => [k, clip((c.brief || {})[k], 2000)])), type: clip((c.formula || {}).type, 20) },
+    brief: { ...Object.fromEntries(['idea', 'objective', 'audience', 'message', 'format', 'inspo', 'risk'].map((k) => [k, clip((c.brief || {})[k], 2000)])), type: clip((c.formula || {}).type, 20) },
     copy: Object.fromEntries(['hook', 'body', 'cta', 'caption'].map((k) => [k, clip((c.copy || {})[k], 2200)])),
     slides: carouselSlides(c).slice(0, 30).map((s) => ({ type: str(s.type), title: clip(s.title, 300), body: clip(s.body, 1000) })),
   };
   if (extra.field) body.field = extra.field;
   if (extra.text != null) body.text = clip(extra.text, 2200);
   if (extra.style) body.style = extra.style;
+  return body;
+}
+
+/** Translate: the main copy (with its cover and closing questions) and slide texts, to be written in language `to` */
+export function translateRequest(content, brand = {}, to = 'ar') {
+  const c = { ...(content || {}), __lang: to }; // the language the answer is written in
+  const body = aiRequest('translate', c, brand || {}), f = c.formula || {};
+  body.copy = { ...body.copy, coverQ: clip(f.coverQ, 200), closeQ: clip(f.closeQ, 200) };
   return body;
 }
 
@@ -204,29 +213,73 @@ export function formulaToast(regen, r) {
  * What the Studio Agent is asked when content is sent to Studio with AI: design the post from scratch on a blank
  * canvas, in the brand's style, with the content's words exactly (the caption stays out: it is the post text).
  */
-export function agentDesignPrompt(content, brand = {}, { ratio = '4:5', note = '' } = {}) {
+/**
+ * Creative directions for a design the agent makes from content: one is picked per send (pickDirection), never one of
+ * the last ones, so two posts in a row never share a layout. Each fits inside any brand's rules.
+ */
+export const DIRECTIONS = [
+  { id: 'poster', text: 'Poster: the focal visual fills the top two thirds; headline and supporting line stacked at the bottom, big and tight.' },
+  { id: 'split', text: 'Split: the text on one side, a bold visual (a chart, a card, an icon cluster or a picture) on the other, filling its half.' },
+  { id: 'giant', text: 'Giant word or number: one oversized figure or word from the message as the focal point, the headline beside or under it.' },
+  { id: 'card', text: 'Floating card: the message inside a card or panel over the background, with depth (shadow, a slight angle or a crop off the edge).' },
+  { id: 'chart', text: 'Chart story: a simple drawn chart (bars, a line or candles) that shows the hook at a glance, the headline above it.' },
+  { id: 'type', text: 'Type poster: no illustration; a very large headline set in two weights or sizes, one key word in the accent colour, strong negative space.' },
+  { id: 'diagonal', text: 'Diagonal: the focal visual and the text on a diagonal, an angled crop or band that gives motion.' },
+  { id: 'frame', text: 'Framed: a thin frame, bracket or highlight shape around the key visual or word, the headline under it, centred.' },
+];
+/** A direction not among the recent ones (ids, newest first); `rand` in [0, 1) */
+export function pickDirection(recent = [], rand = Math.random) {
+  const used = new Set((recent || []).slice(0, 4)), pool = DIRECTIONS.filter((d) => !used.has(d.id));
+  const list = pool.length ? pool : DIRECTIONS;
+  return list[Math.min(list.length - 1, Math.floor(rand() * list.length))];
+}
+
+/** How a design in Arabic is laid out: right to left, like a native Arabic post (not an English layout with Arabic words) */
+export const ARABIC_LAYOUT = [
+  'This post is in Arabic: lay it out right to left, like a native Arabic post.',
+  '- Every Arabic text layer: dir "rtl", align "right" (or "center" for a centred composition), anchored on the right margin; the eye starts top right.',
+  '- Use the brand\'s Arabic font (or Cairo / Tajawal), letter spacing 0, line height about 1.3 for headlines and 1.5 for small text. Arabic needs a slightly larger size than Latin to read the same.',
+  '- Mirror the layout: the headline block and the visual focus sit on the right; the risk line (disclaimer) at the bottom right, right aligned, with a line break after each sentence; the link or handle at the bottom left, left aligned.',
+  '- Keep Latin words (brand names, tickers, links) inside the Arabic text as they are; never put the period of an Arabic sentence at the start of a line.',
+].join('\n');
+
+/**
+ * The Studio Agent's brief for a design from content. The texts that go on the image are given word for word: the
+ * headline (the hook), the supporting line (the body), a small call to action, and the risk line exactly as written as
+ * the disclaimer. `direction` (from DIRECTIONS) and `avoid` (background ids used lately) keep every design different.
+ */
+export function agentDesignPrompt(content, brand = {}, { ratio = '4:5', note = '', direction = null, avoid = [] } = {}) {
   const c = content || {}, b = (c.brief || {}), cp = (c.copy || {}), q = (v) => `“${str(v).trim()}”`;
   const words = (v) => str(v).trim().split(/\s+/).filter(Boolean).length;
   const carousel = b.format === 'carousel', slides = carousel ? carouselSlides(c).filter((s) => str(s.title).trim() || str(s.body).trim()) : [];
   const what = carousel && slides.length > 1 ? `a ${slides.length}-slide carousel` : 'a single post';
+  const risk = str(b.risk).trim();
   const lines = [
     `Design ${what} (${ratio}) for ${str(brand.name).trim() || 'our brand'} from scratch on this blank canvas: no template.`,
-    'Use our brand style: the brand background, colours, fonts and logo from the design system.',
-    'Keep the image simple and bold: one focal visual, one big headline (8 words or fewer), lots of empty space. At most 3 text blocks (headline, one short line, a small call to action) plus the logo. No paragraphs on the image.',
+    'Use our brand style: the brand colours, fonts and logo from the design system. Write every text in the language it is given in (Arabic reads right to left).',
+    'Keep the image simple and bold: one focal visual, one big headline, lots of empty space. No paragraphs on the image.',
   ];
   if (slides.length > 1) {
     lines.push('Slide text (one idea per slide; a title of 8 words or fewer and at most 20 words in all per slide — shorten longer text, keep the meaning, add no claims):');
     slides.forEach((s, i) => lines.push(`Slide ${i + 1}${s.type ? ` (${s.type})` : ''}: ${q(s.title)}${str(s.body).trim() ? ` — ${q(s.body)}` : ''}${words(s.title) + words(s.body) > 20 ? ' (shorten)' : ''}`));
   } else {
-    const hook = str(cp.hook).trim();
-    if (hook) lines.push(words(hook) <= 8 ? `Headline: ${q(hook)}` : `Headline: shorten this to 8 words or fewer for the image, keep the meaning and the brand voice, add no claims: ${q(hook)}`);
-    if (str(b.message).trim() || str(cp.body).trim()) lines.push('Optional supporting line (12 words or fewer), only if it helps: take it from the key message, not the whole body.');
-    if (str(cp.cta).trim()) lines.push(`Call to action (small, optional): ${q(cp.cta)}`);
-    if (str(cp.body).trim()) lines.push(`Context only, not on the image (it goes in the caption): ${q(str(cp.body).slice(0, 600))}`);
+    const hook = str(cp.hook).trim(), body = str(cp.body).trim();
+    if (hook) lines.push(words(hook) <= 10 ? `Headline (word for word): ${q(hook)}` : `Headline: shorten this to 10 words or fewer for the image, keep the meaning and the brand voice, add no claims: ${q(hook)}`);
+    if (body) lines.push(words(body) <= 16 ? `Supporting line under the headline, smaller and lighter (word for word): ${q(body)}` : `Supporting line under the headline, smaller and lighter: shorten this to 16 words or fewer, keep the meaning: ${q(body.slice(0, 600))}`);
+    else if (str(b.message).trim()) lines.push(`Supporting line under the headline, 12 words or fewer, from the key message: ${q(str(b.message).slice(0, 200))}`);
+    if (hook && words(hook) >= 3) lines.push('Put the one key word of the headline in the brand accent colour.');
+    if (str(cp.cta).trim()) lines.push(`Call to action or link (small, in a corner): ${q(cp.cta)}`);
   }
+  if (risk) lines.push(`Risk line (the disclaimer), small and readable at the bottom of ${slides.length > 1 ? 'every slide' : 'the image'}, exactly as written — no other disclaimer text, replace any the brand usually shows: ${q(risk.slice(0, 300))}`);
+  const onImage = [cp.hook, cp.body, cp.cta, b.risk, ...slides.flatMap((x) => [x.title, x.body])].map(str).join(' ');
+  if ((onImage.match(/[\u0600-\u06FF]/g) || []).length > (onImage.match(/[A-Za-z]/g) || []).length) lines.push(ARABIC_LAYOUT);
   const ctx = [b.objective && `Goal: ${str(b.objective)}`, b.audience && `Audience: ${str(b.audience).slice(0, 200)}`, b.message && `Key message: ${str(b.message).slice(0, 200)}`].filter(Boolean);
   if (ctx.length) lines.push(ctx.join('. ') + '.');
+  if (str(b.inspo).trim()) lines.push(`Inspiration (composition and mood only): ${str(b.inspo).trim().slice(0, 300)}`);
+  if (direction && direction.text) lines.push(`Creative direction for this design (it wins over the brand's usual layout pattern, inside its colours, fonts and rules): ${direction.text}`);
+  const av = (avoid || []).filter(Boolean).slice(0, 4);
+  if (av.length) lines.push(`Recent designs used these brand backgrounds: ${av.join(', ')}. Pick a different one (another theme if the brand has one) so this post looks new.`);
   if (str(note).trim()) lines.push(`Style note: ${str(note).trim().slice(0, 300)}`);
-  lines.push('When done, look at each slide (view_slide) and run check_design, then fix anything that is cut off, too small, crowded, low in contrast or off-brand. If a slide feels busy, remove text rather than shrinking it.');
+  lines.push('When done, look at each slide (view_slide) and run check_design, then fix anything that is cut off, too small, crowded, low in contrast or off-brand. If a slide feels busy, remove decoration rather than shrinking the text.');
   return lines.join('\n');
 }

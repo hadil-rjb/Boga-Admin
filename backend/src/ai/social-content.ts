@@ -1,7 +1,7 @@
 import { BadGatewayException } from "@nestjs/common";
 
 /** Pure prompt + parser for POST /ai/social-content: suggestions for a post's copy and carousel slides */
-export type ContentAction = "hooks" | "body" | "cta" | "caption" | "slides" | "improve" | "check" | "draft" | "pillars" | "gems" | "questions";
+export type ContentAction = "hooks" | "body" | "cta" | "caption" | "slides" | "improve" | "check" | "draft" | "pillars" | "gems" | "questions" | "translate";
 export type ContentField = "hook" | "body" | "cta" | "caption";
 /** The question helper: the cover (slide 1) or closing (last slide) question and its hook type */
 export type QuestionField = "cover" | "close";
@@ -12,18 +12,19 @@ export type Slide = { type: SlideType; title: string; body: string };
 export type ContentInput = {
   action: ContentAction; brand: string; voice?: string; dos?: string; donts?: string; lang?: string; audience?: string; cta?: string; hashtags?: string;
   networks?: string[];
-  brief?: { idea?: string; objective?: string; audience?: string; message?: string; format?: string; type?: string };
-  copy?: { hook?: string; body?: string; cta?: string; caption?: string };
+  brief?: { idea?: string; objective?: string; audience?: string; message?: string; format?: string; type?: string; inspo?: string; risk?: string };
+  copy?: { hook?: string; body?: string; cta?: string; caption?: string; coverQ?: string; closeQ?: string };
   slides?: { type?: string; title?: string; body?: string }[];
   /** Strategy draft: why this post, the angle, and the sources behind it */
   angle?: string; why?: string; sources?: string[];
   field?: ContentField | QuestionField; qtype?: QuestionType; text?: string; style?: "improve" | "shorter" | "punchier" | "voice";
 };
 export type Draft = { brief: { audience: string; message: string }; copy: { hook: string; body: string; cta: string; caption: string }; slides: Slide[] };
+export type Translation = { copy: { hook: string; body: string; cta: string; caption: string; coverQ: string; closeQ: string }; slides: { title: string; body: string }[] };
 export type PillarDraft = { name: string; desc: string; share: number };
 export type GemPattern = "last" | "number" | "daily" | "why" | "turn" | "who";
 export type Gem = { pattern: GemPattern; text: string };
-export type ContentAnswer = { gems: Gem[] } | { suggestions: string[] } | { slides: Slide[] } | { draft: Draft } | { pillars: PillarDraft[] } | { issues: { field: string; problem: string; fix: string }[] };
+export type ContentAnswer = { gems: Gem[] } | { suggestions: string[] } | { slides: Slide[] } | { draft: Draft } | { pillars: PillarDraft[] } | { issues: { field: string; problem: string; fix: string }[] } | { translation: Translation };
 
 export const clip = (s: unknown, n: number) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 const NET: Record<string, string> = { ig: "Instagram", li: "LinkedIn", x: "X (280 characters max)", fb: "Facebook", tt: "TikTok", tg: "Telegram", yt: "YouTube" };
@@ -70,7 +71,7 @@ export function buildContentPrompt(d: ContentInput): { system: string; user: str
 Objective: ${clip(b.objective, 200) || "(none)"}
 Audience: ${aud || "(none)"}
 Key message: ${clip(b.message, 400) || "(none)"}
-Format: ${b.format === "carousel" ? "carousel" : "single image"}${b.type && CONTENT_TYPES[b.type] ? `\nContent type: ${b.type}` : ""}
+${b.inspo ? `Inspiration (the look or post to take after, never copy): ${clip(b.inspo, 400)}\n` : ""}${b.risk ? `Risk line (never say, imply or promise this): ${clip(b.risk, 300)}\n` : ""}Format: ${b.format === "carousel" ? "carousel" : b.format === "story" ? "story (vertical 9:16, seen for 24 hours)" : b.format === "reel" ? "reel (short vertical video, 9:16)" : "single image"}${b.type && CONTENT_TYPES[b.type] ? `\nContent type: ${b.type}` : ""}
 Current copy:
 - Hook: ${clip(c.hook, 150) || "(empty)"}
 - Body: ${clip(c.body, 400) || "(empty)"}
@@ -105,6 +106,13 @@ Current copy:
 Ask about the story, never the reader's trades. Never: trading intent ("Would you buy gold now?"), price prediction ("Will gold hit a record?"), engagement bait ("Comment YES"). For sensitive news (war, sanctions, elections) ask about a date, a number or a historical parallel, never take a side. One question each, 200 characters max, ending with "?" (a guess may add where the answer is). ${json('["question 1", "question 2", "question 3"]')}`, user: `${ctx}\nSlides:\n${sl}`, maxTokens: 1000 };
     }
     case "pillars": return { system: `${common}\nPropose 3 to 6 content pillars for this brand: the recurring themes its posts will rotate through. Each has a short name (40 characters max), a one-sentence description (200 characters max) and a share: the percentage of posts it gets (whole numbers, adding up to 100). ${json('{"pillars":[{"name":"...","desc":"...","share":40}]}')}`, user: `Industry and brand notes: ${clip(b.idea, 400) || "(none)"}\nAudience: ${aud || "(none)"}`, maxTokens: 1500 };
+    case "translate": {
+      // the copy (and the slides' texts) in the target language d.lang, in the brand voice: natural, never word for word
+      const cp = d.copy ?? {}, sl = (Array.isArray(d.slides) ? d.slides : []).filter((s) => s && typeof s === "object").slice(0, 12);
+      const src = JSON.stringify({ copy: { hook: clip(cp.hook, 150), body: clip(cp.body, 400), cta: clip(cp.cta, 150), caption: clip(cp.caption, 2200), coverQ: clip(cp.coverQ, 200), closeQ: clip(cp.closeQ, 200) }, slides: sl.map((s) => ({ title: clip(s.title, 120), body: clip(s.body, 400) })) });
+      const ar = /arab/i.test(lang) ? " Use Modern Standard Arabic as social media posts in the region write it: short, natural sentences; use the Arabic question mark (؟); keep numbers, brand and product names, tickers and URLs as they are." : "";
+      return { system: `${common}\nTranslate this post into ${lang}. Keep the meaning, the facts and the figures; rewrite it the way a native copywriter of the brand would say it, not word for word. Keep each field about as long as the original and within its limit (hook 150, body 400, CTA 150, caption 2200, questions 200, slide title 120, slide body 400 characters). Keep empty fields empty, and the same number of slides in the same order. Hashtags: translate them when a ${lang} hashtag is common, else keep them.${ar} ${json('{"copy":{"hook":"...","body":"...","cta":"...","caption":"...","coverQ":"...","closeQ":"..."},"slides":[{"title":"...","body":"..."}]}')}`, user: `${ctx}\n\nThe post to translate (JSON):\n${src}`, maxTokens: 6000 };
+    }
     case "improve": {
       const f = (d.field && d.field in LIMIT ? d.field : "hook") as ContentField;
       return { system: `${common}\nRewrite the ${f} of the post. ${STYLE[d.style ?? "improve"] ?? STYLE.improve} ${LIMIT[f]} characters max each. Give 3 different versions. ${json('["version 1", "version 2", "version 3"]')}`, user: `${ctx}\n\nText to rewrite (${f}): "${clip(d.text, 2200)}"`, maxTokens: 1500 };
@@ -169,6 +177,16 @@ export function parseContentAnswer(action: ContentAction, text: string, format?:
       draft.slides = s8;
     }
     return { draft };
+  }
+  if (action === "translate") {
+    const o = j && typeof j === "object" ? j : null, c = o?.copy && typeof o.copy === "object" ? o.copy : null;
+    if (!c) throw new BadGatewayException(ERR);
+    const translation = {
+      copy: { hook: clip(c.hook, 150), body: clip(c.body, 400), cta: clip(c.cta, 150), caption: String(c.caption ?? "").trim().slice(0, 2200), coverQ: clip(c.coverQ, 200), closeQ: clip(c.closeQ, 200) },
+      slides: (Array.isArray(o.slides) ? o.slides : []).slice(0, 12).map((x: any) => ({ title: clip(x?.title, 120), body: clip(x?.body, 400) })),
+    };
+    if (!Object.values(translation.copy).some(Boolean) && !translation.slides.some((x: { title: string; body: string }) => x.title || x.body)) throw new BadGatewayException(ERR);
+    return { translation };
   }
   if (action === "pillars") {
     const arr = Array.isArray(j) ? j : j?.pillars;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiRequest, cleanSuggestions, cleanSlides, aiError, draftRequest, applyDraft, agentDesignPrompt, questionsRequest, Q_FIELDS, fixRequest, copyEmpty, applyGenerated, copySnapshot, restoreCopy, autoFormula, applyFix, nextFix, formulaToast } from './content-ai.js';
+import { aiRequest, cleanSuggestions, cleanSlides, aiError, draftRequest, applyDraft, agentDesignPrompt, DIRECTIONS, pickDirection, questionsRequest, Q_FIELDS, fixRequest, copyEmpty, applyGenerated, copySnapshot, restoreCopy, autoFormula, applyFix, nextFix, formulaToast } from './content-ai.js';
 import { checkContent } from './formula-check.js';
 
 const c = { brief: { idea: 'i', pf: ['ig'], format: 'carousel' }, copy: { hook: 'Hook', body: 'B', cta: 'Buy', caption: 'C' },
@@ -71,34 +71,36 @@ describe('draft', () => {
 });
 
 describe('agentDesignPrompt', () => {
-  const single = { title: 'New Year', brief: { format: 'single', objective: 'Engagement', audience: 'Fintech founders', message: 'Wish a happy new year' }, copy: { hook: 'Happy New Year from UX Boğa', body: 'Thanks for a great year. We helped twelve fintech teams ship clearer products and we cannot wait for what comes next.', cta: 'Book a call', caption: 'long caption…' }, slides: [] };
-  it('keeps the image short: a headline of 8 words or fewer, the body only as context, brand style and a self-check', () => {
+  const single = { title: 'New Year', brief: { format: 'single', objective: 'Engagement', audience: 'Fintech founders', message: 'Wish a happy new year', risk: 'CFDs are complex. NeoMarkets is licensed by the CMA.' }, copy: { hook: 'Happy New Year from UX Boğa', body: 'Thanks for a great year with you.', cta: 'Book a call', caption: 'long caption…' }, slides: [] };
+  it('puts the headline, the body as supporting line, the CTA and the exact risk line on the image', () => {
     const t = agentDesignPrompt(single, { name: 'UX Boğa' }, { ratio: '4:5' });
-    expect(t).toContain('single post');
-    expect(t).toContain('4:5');
-    expect(t).toContain('Headline: “Happy New Year from UX Boğa”'); // short enough: used as written
-    expect(t).toMatch(/8 words/);
-    expect(t).toMatch(/not on the image|caption/i);
-    expect(t).not.toMatch(/^Body: /m); // the body is never listed as on-image text
+    expect(t).toContain('single post'); expect(t).toContain('4:5');
+    expect(t).toContain('Headline (word for word): “Happy New Year from UX Boğa”');
+    expect(t).toContain('Supporting line under the headline, smaller and lighter (word for word): “Thanks for a great year with you.”');
     expect(t).toContain('“Book a call”');
-    expect(t).toMatch(/from scratch/i);
-    expect(t).toMatch(/check_design/);
+    expect(t).toMatch(/Risk line .*exactly as written.*“CFDs are complex\. NeoMarkets is licensed by the CMA\.”/);
+    expect(t).toMatch(/from scratch/i); expect(t).toMatch(/check_design/);
     expect(t).not.toContain('long caption');
   });
-  it('asks to shorten a long hook for the image instead of printing it whole', () => {
-    const long = { ...single, copy: { ...single.copy, hook: 'New year, new money goals. Does your fintech product make them easy to set?' } };
+  it('asks to shorten a long hook or body instead of printing it whole', () => {
+    const long = { ...single, copy: { ...single.copy, hook: 'New year, new money goals. Does your fintech product make them easy to set this year?', body: 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen' } };
     const t = agentDesignPrompt(long, { name: 'B' }, {});
-    expect(t).toMatch(/shorten/i);
-    expect(t).not.toContain('Headline: “New year, new money goals. Does your fintech product make them easy to set?”');
+    expect(t).toMatch(/Headline: shorten/); expect(t).toMatch(/Supporting line .*shorten this to 16 words/);
   });
-  it('lists every carousel slide in order, short, with the style note', () => {
+  it('gives the creative direction and the backgrounds to avoid', () => {
+    const t = agentDesignPrompt(single, { name: 'B' }, { direction: DIRECTIONS[1], avoid: ['bg1', 'bg2'] });
+    expect(t).toContain(DIRECTIONS[1].text); expect(t).toMatch(/bg1, bg2.*different/);
+  });
+  it('lists every carousel slide in order with the risk line on every slide', () => {
     const c = { ...single, brief: { ...single.brief, format: 'carousel' }, slides: [{ type: 'hook', title: 'One', body: '' }, { type: 'why', title: 'Two', body: 'Detail' }, { type: 'take', title: 'Three', body: '' }] };
     const t = agentDesignPrompt(c, { name: 'B' }, { ratio: '1:1', note: 'dark and calm' });
-    expect(t).toContain('3-slide carousel');
-    expect(t.indexOf('“One”')).toBeLessThan(t.indexOf('“Two”'));
-    expect(t).toContain('“Detail”');
-    expect(t).toContain('dark and calm');
-    expect(t).toMatch(/20 words/);
+    expect(t).toContain('3-slide carousel'); expect(t.indexOf('“One”')).toBeLessThan(t.indexOf('“Two”'));
+    expect(t).toContain('“Detail”'); expect(t).toContain('dark and calm'); expect(t).toMatch(/20 words/); expect(t).toMatch(/every slide/);
+  });
+  it('never picks a recent direction', () => {
+    const recent = DIRECTIONS.slice(0, 4).map((d) => d.id);
+    for (let i = 0; i < 20; i++) expect(recent).not.toContain(pickDirection(recent, () => i / 20).id);
+    expect(pickDirection([], () => 0)).toBe(DIRECTIONS[0]);
   });
 });
 
@@ -225,5 +227,14 @@ describe('generate to the formula', () => {
     const after = applyFix(applyFix(before, 'coverQ', 'New?'), 'closeQ', 'X?');
     const back = restoreCopy({ ...after, formula: { ...after.formula, coverType: 'side' } }, snap);
     expect(back.formula).toEqual({ coverQ: '', closeQ: 'Old?', coverType: 'side' });
+  });
+});
+
+describe('agentDesignPrompt in Arabic', () => {
+  it('adds the right-to-left layout rules only for Arabic copy', () => {
+    const ar = { brief: { format: 'single', risk: 'تداول الفوركس ينطوي على مخاطر.' }, copy: { hook: 'آخر ثلاث صفقات ليست القصة كاملة', body: 'الأحداث القريبة تبدو أهم مما هي عليه', cta: 'neomarkets.ae' }, slides: [] };
+    const t = agentDesignPrompt(ar, { name: 'Neomarkets' }, {});
+    expect(t).toMatch(/right to left, like a native Arabic post/); expect(t).toMatch(/dir "rtl", align "right"/); expect(t).toMatch(/bottom right/);
+    expect(agentDesignPrompt({ brief: {}, copy: { hook: 'Hello world' }, slides: [] }, {}, {})).not.toMatch(/native Arabic post/);
   });
 });

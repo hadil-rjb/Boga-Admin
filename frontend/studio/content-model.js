@@ -257,6 +257,13 @@ export function planDate(c, date) {
 
 /* ---------- The Content Formula: content type → format and slide plan, sources ---------- */
 
+/** Post formats on the brief (brief.format): a static image, a carousel, a story or a reel (both vertical, 9:16) */
+export const FORMATS = [['single', 'Static'], ['carousel', 'Carousel'], ['story', 'Story'], ['reel', 'Reel']];
+export const formatOf = (b) => (FORMATS.some(([k]) => k === (b && b.format)) ? b.format : 'single');
+export const formatLabel = (f) => (FORMATS.find(([k]) => k === f) || FORMATS[0])[1];
+/** Story and reel are vertical: their Studio size is 9:16 */
+export const verticalFormat = (f) => f === 'story' || f === 'reel';
+
 /** Content types on the brief (formula.type) */
 export const CONTENT_TYPES = [['news', 'News'], ['education', 'Education'], ['recap', 'Recap'], ['greeting', 'Greeting/quote'], ['calendar', 'Calendar/price alert']];
 
@@ -268,7 +275,7 @@ export const CONTENT_TYPES = [['news', 'News'], ['education', 'Education'], ['re
 export function briefSummary(content, platforms = {}, max = 40) {
   const b = (content && content.brief) || {}, f = (content && content.formula) || {}, P = platforms || {}, out = [];
   const obj = str(b.objective).trim(); if (obj) out.push({ k: 'objective', label: obj });
-  out.push({ k: 'format', label: b.format === 'carousel' ? 'Carousel' : 'Single' });
+  out.push({ k: 'format', label: formatLabel(formatOf(b)) });
   const nets = (Array.isArray(b.pf) ? b.pf : []).filter((k) => Object.hasOwn(P, k));
   if (nets.length) out.push({ k: 'networks', nets, label: nets.map((k) => str((P[k] || {}).n) || k).join(', ') });
   const a = str(b.audience).replace(/\s+/g, ' ').trim();

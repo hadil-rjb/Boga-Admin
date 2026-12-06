@@ -52,7 +52,8 @@ import { chatTitle, archiveChat, restoreChat, dropChat, addRefs, refsNote, refsS
 import { agentCopy, agentMode, allowed, videoStep, animPatch, fitAnims, scenePatch, animOut, videoCtx, frameTime, starterFor, sec, MAX_SCENES } from './agent-motion.js';
 import { installCaptionPanels, captionsOn, captionFrame, toggleCaptions } from './caption-panels.js';
 import { installCaptionInspector } from './caption-inspector.js';
-import { SIZES as V_SIZES, resizePage as vResize, swapTheme as vTheme, themeOf as vThemeOf, swapColor as vSwapColor, langOf as vLangOf, textsToTranslate as vTexts, swapLanguage as vLanguage, mirrorLayout as vMirror, versionName as vName, lumOf as vLum, mergeLook as vMergeLook } from './variants.js';
+import { contentPairs, pairKey } from './content-lang.js';
+import { SIZES as V_SIZES, resizePage as vResize, swapTheme as vTheme, themeOf as vThemeOf, swapColor as vSwapColor, langOf as vLangOf, textsToTranslate as vTexts, swapLanguage as vLanguage, mirrorLayout as vMirror, rtlText as vRtlText, fixRtl as vFixRtl, versionName as vName, lumOf as vLum, mergeLook as vMergeLook } from './variants.js';
 import { draw as drawCaptionLines, DEFAULT_STYLE as CAPTION_STYLE } from './captions.js';
 import { installCanvas } from './canvas.js';
 import { extractBackgrounds, coverLayers, backgroundOf, learnThemeMap, pickThemeBackground, mapColors, kindOf as bgKind } from './brand-elements.js';
@@ -126,6 +127,8 @@ let LIVE = null;
 let FEEDS = null;
 /** Send to Studio with AI (Content): { ready(): Promise<boolean>, start(designId, prompt) } — set by the agent block */
 let AGENT_DESIGN = null;
+/** Makes a language version of a design (set by the Versions code below; Send to Studio · EN + AR uses it) */
+let MAKE_LANG_VERSION = null;
 let IMPORT_FILE = null; // importDesign(file): an image, SVG or HTML file becomes layers of the open design (set by the live-data block), for the top bar's Import menu
 let AGAPI = null; // the Studio Agent's models and loop, for the Overview's prompt box (set by the v25 block)
 let GENERATE = null; // generate({ text, note, ratio, slides, name, layers, post }): a new design built by the Studio Agent (set by the prompt box block, used by the Creative Canvas)
@@ -9401,7 +9404,7 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
   const T = {
     async update_layers(a) {
       const pi = pageIx(a.page), pg = ED.d.pages[pi], done = [], notes = [];
-      mutate(() => (a.updates || []).forEach((u) => { try { const l = layerIn(pg, u.id), bad = setProps(l, u.props); done.push(l); if (bad.length) notes.push(`${u.id}: ignored ${bad.join(', ')}`); } catch (e) { notes.push(e.message); } }));
+      mutate(() => (a.updates || []).forEach((u) => { try { const l = layerIn(pg, u.id), bad = setProps(l, u.props); vRtlText(l, brand().fonts || {}); done.push(l); if (bad.length) notes.push(`${u.id}: ignored ${bad.join(', ')}`); } catch (e) { notes.push(e.message); } }));
       refit(pi, done);
       return `Updated ${done.length} layer(s).${notes.length ? ' ' + notes.join('; ') : ''}`;
     },
@@ -9419,6 +9422,7 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
           else if (it.kind === 'image') { const im = await imageSrc(it.image), fit = it.fit === 'cover' || it.fit === 'contain' ? it.fit : im.fit, w = +p.w || 400, k = p.h ? null : await loadSize(im.src); l = Im(x, y, w, +p.h || Math.round(w * k), `url(${im.src}) center/${fit} no-repeat`, { name: im.name.slice(0, 30) }); }
           else { notes.push(`unknown kind ${it.kind}`); continue; }
           const bad = setProps(l, { ...p, ...(it.kind === 'image' ? { fill: undefined } : {}) }); if (bad.length) notes.push(`ignored ${bad.join(', ')}`);
+          if (vRtlText(l, b.fonts || {})) notes.push(`${l.name}: Arabic, set right to left and right aligned`);
           made.push(l);
         } catch (e) { notes.push(e.message); }
       }
@@ -9722,7 +9726,9 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
     },
     async check_design(a) {
       const i = a && a.page != null ? pageIx(a.page) : ED.pi, pg = ED.d.pages[i], [w, h] = dim(), b = brand(), sys = b.designSystem ? tidySystem(b.designSystem, dsSourceIds(b.designSystem)) : null;
-      return `Slide ${i + 1}: ` + lintText(lintSlide(pg, { w, h }, b, sys), (id) => (pg.layers.find((l) => l.id === id) || {}).name || '');
+      // a slide in Arabic reads right to left: fixed here, so the check below sees the result
+      let rtl = []; mutate(() => { rtl = vFixRtl(pg, w, b.fonts || {}); }); if (rtl.length) refit(i, pg.layers.filter((l) => l.type === 'text'));
+      return (rtl.length ? `Right to left fixed on slide ${i + 1}: ${rtl.join('; ')}. Look again (view_slide) and adjust the spacing if needed.\n` : '') + `Slide ${i + 1}: ` + lintText(lintSlide(pg, { w, h }, b, sys), (id) => (pg.layers.find((l) => l.id === id) || {}).name || '');
     },
   };
   const n = (a, k) => ((a && a[k]) || []).length;
@@ -9825,12 +9831,14 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
   /* Send to Studio (Content): once the new design is open, the agent panel opens and designs it from the content */
   AGENT_DESIGN = {
     ready: async () => { await loadModels(); return aiOn(); },
-    start: (id, text) => {
+    /** then: runs once the agent's run is over (Send to Studio makes the other language version then) */
+    start: (id, text, then) => {
       let n = 0;
       const go = () => {
         if (!ED.d || ED.d.id !== id || !$('#edPanel')) { if (++n < 80) setTimeout(go, 100); return; }
         ED.tab = 'agent'; $('#edPanel').classList.add('open'); edRail(); edPanel();
-        setTimeout(() => { if (ED.d && ED.d.id === id) agRun(text); }, 150);
+        const rtlAll = () => { const d = ED.d; if (!d || d.id !== id) return; const [w] = dim(); let n = 0; mutate(() => d.pages.forEach((pg) => { n += vFixRtl(pg, w, brand().fonts || {}).length; })); if (n) { requestAnimationFrame(() => (d.pages[ED.pi] || { layers: [] }).layers.forEach((l) => l.type === 'text' && fitText(l))); save(); } };
+        setTimeout(() => { if (ED.d && ED.d.id === id) Promise.resolve(agRun(text)).catch(() => {}).finally(() => { rtlAll(); if (then) then(); }); else if (then) then(); }, 150);
       };
       go();
     },
@@ -13784,7 +13792,7 @@ const edApi = { all: () => edAll(), stage: () => edStage(), panel: () => edPanel
 /* the Content calendar (#/content); the content page, AI rail and Send to Studio extend this ctx */
 /* STV: the post ideas' hooks shared by both (content-ui adds undoToast, changed, draft and showIdeas; strategy-ui the cache, ✦ Plan, the Ideas tab and the idea popover) */
 const STV = {};
-installContent({ agentDesign: () => AGENT_DESIGN, S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, save: () => save(), persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV, scope: runtime.scope });
+installContent({ agentDesign: () => AGENT_DESIGN, makeLangVersion: (id, lang) => (MAKE_LANG_VERSION ? MAKE_LANG_VERSION(id, lang) : Promise.resolve(null)), S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, save: () => save(), persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV, scope: runtime.scope });
 installStrategy({ ACT, BKP, ic, esc, toast, user, brand, save: () => save(), persist, api, rerender, scope: runtime.scope });
 installStrategyView({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, route, STV, paintPending,
   openSettings: () => { BK.tab = 'strategy'; if (location.hash === '#/brand') route(); else location.hash = '#/brand'; }, scope: runtime.scope });
@@ -13807,7 +13815,7 @@ installRadar({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: ()
 function fillNoticePanel(d, list) {
   const old = $('#fillNt'); if (old) old.remove();
   const stage = $('.ed-stage'); if (!stage) return;
-  const many = d.pages.length > 1, FL = { hook: 'hook', title: 'title', body: 'body', cta: 'call to action', kicker: 'kicker', handle: 'handle' };
+  const many = d.pages.length > 1, FL = { hook: 'hook', title: 'title', body: 'body', cta: 'call to action', kicker: 'kicker', handle: 'handle', risk: 'risk line' };
   const where = (x) => (many ? `Slide ${x.slide + 1} ` : 'The ') + (FL[x.field] || 'text');
   const un = list.filter((x) => !x.layerId && x.text), ov = list.filter((x) => x.layerId);
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -14085,7 +14093,14 @@ document.addEventListener('pointerdown', (e) => {
   /** Translates the design's fixed texts into `to` (what isn't cached yet); returns "claude", "none" or "error" */
   /** The texts live data wrote (headlines, summaries): translated for the preview, until the feed sends its own */
   const liveTexts = (d) => { const out = []; d.pages.forEach((pg) => pg.layers.forEach((l) => { if (l.type === 'text' && l.feed && l.feed !== '@image' && /\p{L}{2}/u.test(l.text || '')) out.push({ id: 'L' + out.length, text: l.text }); })); return out; };
+  /** A design made from a content that has this language: its texts take the content's own translation (written or reviewed there) */
+  function seedFromContent(d, to) {
+    const root = getD(d.vOf || d.id) || d, cid = root.contentId || d.contentId, c = cid && (S.contents || []).find((x) => x.id === cid); if (!c) return;
+    const map = new Map(contentPairs(c, to).map(([a, b]) => [pairKey(a), b])); if (!map.size) return;
+    vTexts(d.pages, to).forEach((t) => { const v = map.get(pairKey(t.text)); if (v != null) TRC.set(to + '|' + t.text, v); });
+  }
   async function translate(d, to, live) {
+    seedFromContent(d, to);
     const todo = [...vTexts(d.pages, to), ...(live ? liveTexts(d) : [])].filter((x, i, a) => !TRC.has(to + '|' + x.text) && a.findIndex((y) => y.text === x.text) === i); if (!todo.length) return 'claude';
     let engine = 'claude';
     for (let i = 0; i < todo.length; i += 100) {
@@ -14343,6 +14358,17 @@ document.addEventListener('pointerdown', (e) => {
     });
   }
   ACT.vrOpen = () => ED.d && openVersions(ED.d);
+  /** A linked version of design `id` in language `lang` (same size and theme); the existing one when there is one */
+  MAKE_LANG_VERSION = async (id, lang) => {
+    const d = getD(id); if (!d || !(d.pages || []).length || d.pages.some((pg) => pg.poster)) return null;
+    const r = rootId(d), rootD = getD(r) || d, rs = specOf(rootD); if (rs.lang === lang) return null;
+    const ex = family(rootD).find((x) => { const sp = specOf(x); return sp.lang === lang && sp.size === rs.size && sp.theme === rs.theme; }); if (ex) return ex;
+    await translate(rootD, lang).catch(() => {});
+    const v = build(rootD, { lang });
+    const nd = createDesign({ name: vName(rootD.name, { lang }), tpl: rootD.tpl || 'blank', ratio: v.ratio, source: rootD.source === 'Figma' ? 'Template' : rootD.source || 'Template', mutate: (x) => { x.pages = v.pages; x.vOf = r; x.vAt = Date.now(); x.vChange = { lang }; x.vSync = true; x.vTr = trFor(rootD, lang); } });
+    SIG.set(r, sigOf(rootD)); save(); drawBar();
+    return nd;
+  };
   /* a version made with "Re-layout with AI": once it is open, the agent composes it (on the Agent tab, its work undoable) */
   const VR_AI = { pending: null };
   { const _oeVr = openEditor; openEditor = function () { const r = _oeVr.apply(this, arguments), p = VR_AI.pending; if (p && ED.d && ED.d.id === p.id && $('.ed')) { VR_AI.pending = null; ACT.edTab({ dataset: { k: 'agent' } }); AGAPI.run(p.text, p.note, []); } return r; }; }

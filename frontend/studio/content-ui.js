@@ -9,22 +9,35 @@
    ============================================================ */
 import { AI_FIELDS, AI_FIELD_LABEL, cleanSuggestions, aiError, draftRequest, applyDraft, agentDesignPrompt, questionsRequest, Q_FIELDS, fixRequest, copyEmpty, applyGenerated, copySnapshot, restoreCopy, autoFormula, applyFix, nextFix, formulaToast } from './content-ai.js';
 import { checkContent, scoreLevel, failCount } from './formula-check.js';
+import { contentLang, otherOf, langMode, setLangMode, LANG_SHORT, LANG_NAME, mainLang, bothByDefault, hasLang, langStale, langFilled, applyTranslation, langView, fromView, markCurrent } from './content-lang.js';
+import { translateRequest, pickDirection } from './content-ai.js';
 import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './content-fill.js';
 import { OCCASION_GROUPS, occasionsIn, brandGroups, suggestGroups, isFintech, hasOccasion, seasonalContent } from './occasions.js';
 import { PILLAR_COLORS, normalizeStrategy, isSetUp, calendarSlots, weekProgress, pillarDeficits } from './strategy-model.js';
 import { reconcile, pillarIndex, withPillarIds } from './strategy-view.js';
-import { STATUSES, SLIDE_TYPES, OBJECTIVES, briefSummary, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, slideWords, SLIDE_LABELS, migrateSlides, CONTENT_TYPES, formulaPlan, applyPlan, sourceOk, Q_TYPES, coverRotation, captionWithQ, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
+import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, slideWords, SLIDE_LABELS, migrateSlides, CONTENT_TYPES, FORMATS, formatOf, formatLabel, verticalFormat, formulaPlan, applyPlan, sourceOk, Q_TYPES, coverRotation, captionWithQ, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
 
 export function installContent(ctx) {
-  const { agentDesign, S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, save: saveAll, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV = {} } = ctx;
+  const { agentDesign, makeLangVersion, S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, save: saveAll, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV = {} } = ctx;
   // the tracked page globals (runtime.js): destroy() removes these listeners and timers when the studio unmounts
   const { document, addEventListener, setTimeout, clearTimeout } = ctx.scope;
   /** Saves one content; with the content modal open, the calendar behind it shows the change too */
-  const saveContent = (c) => { const r = saveRaw(c); if (M.id) calSync(); return r; };
+  const saveContent = (c) => { const r = saveRaw(real(c)); if (M.id) calSync(); return r; };
   const approveOn = () => !!(brand() || {}).approveContent;
   const role = () => (persist.readOnly ? 'viewer' : user.role);
   const list = () => S.contents || [];
-  const find = (id) => list().find((c) => c.id === id);
+  const findReal = (id) => list().find((c) => c.id === id);
+  /**
+   * The modal's language: null = the main copy; else the open content (L.cid) is edited in that language through a view
+   * (content-lang.js): find() gives the view, so every field, check and AI action works on that language, and
+   * saveContent writes the view back into the real content (real()).
+   */
+  const L = { lang: null, cid: null };
+  const find = (id) => { const c = findReal(id); return c && L.lang && id === L.cid && hasLang(c, L.lang) ? langView(c, L.lang) : c; };
+  const real = (c) => (c && c.__lang ? fromView(c, findReal(c.id) || {}) : c);
+  /** The content's main language and the one it can add (per content: English, Arabic or both) */
+  const mainOf = (c) => contentLang(findReal(c.id) || real(c), brand());
+  const otherOfC = (c) => otherOf(mainOf(c));
   const initials = (n) => { const w = String(n || '').trim().split(/\s+/).filter(Boolean); return w.length ? (w[0][0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase() : '?'; };
   const netIc = (k) => PLATFORMS[k] ? `<span class="pf" title="${esc(PLATFORMS[k].n)}" style="background:${PLATFORMS[k].c}">${ic('net_' + k, 12)}</span>` : '';
   /** Content only opens as a modal over the calendar */
@@ -58,7 +71,7 @@ export function installContent(ctx) {
   const stColor = (s) => CONTENT_COLORS[s] || '#94a3b8';
   const vis = (c) => matches(c, { q: C.q, statuses: C.st, pillars: plSet() });
   const shown = () => list().filter(vis);
-  const fmtOf = (c) => { const b = c.brief || {}, n = (c.slides || []).length; return b.format === 'carousel' ? 'Carousel' + (n ? ' · ' + n : '') : ''; }; // a single post says nothing: it is the default
+  const fmtOf = (c) => { const b = c.brief || {}, n = (c.slides || []).length, f = formatOf(b); return f === 'carousel' ? 'Carousel' + (n ? ' · ' + n : '') : f === 'single' ? '' : formatLabel(f); }; // a single post says nothing: it is the default
   const nets = (c) => ((c.brief || {}).pf || []).filter((k) => PLATFORMS[k]);
   const badges = (c) => (c.status === 'Writing' && c.review && c.review.note ? '<span class="ct-badge warn">Changes requested</span>' : '') + (designGone(c, S.designs) ? '<span class="ct-badge off">Design deleted</span>' : '');
   const drag = (c) => (canPlan() ? `draggable="true" data-ctdrag="${esc(c.id)}"` : '');
@@ -272,7 +285,7 @@ export function installContent(ctx) {
      ============================================================ */
   const P = { id: null, t: 0, dirty: null, open: {}, mounted: [] };
   const LIMITS = ctx.CAPTION_LIMITS || {};
-  const FIELDS = new Set(['title', 'brief.idea', 'brief.audience', 'brief.message', 'copy.hook', 'copy.body', 'copy.cta', 'copy.caption', 'formula.coverQ', 'formula.closeQ']);
+  const FIELDS = new Set(['title', 'brief.idea', 'brief.audience', 'brief.message', 'brief.inspo', 'brief.risk', 'copy.hook', 'copy.body', 'copy.cta', 'copy.caption', 'formula.coverQ', 'formula.closeQ']);
   const label = (s) => (!approveOn() && s === 'Approved' ? 'Ready' : s);
   const getP = (o, path) => path.split('.').reduce((x, k) => (x == null ? x : x[k]), o);
   const setP = (o, path, v) => { const ks = path.split('.'), last = ks.pop(); ks.reduce((x, k) => (x[k] = x[k] && typeof x[k] === 'object' ? x[k] : {}), o)[last] = v; };
@@ -301,7 +314,9 @@ export function installContent(ctx) {
     clearTimeout(P.t); P.t = 0; if (!P.dirty) return;
     const c = find(P.dirty); P.dirty = null; if (c) saveContent(c); setSaved('Saved');
   }
-  function queue(c) { P.dirty = c.id; setSaved('Saving…'); clearTimeout(P.t); P.t = setTimeout(flush, 600); }
+  /** A language view's typed change, into the real content in memory now (the save follows); fields like the title live on the view's own object */
+  function keep(c) { const r0 = findReal(c.id), L0 = list(), i = L0.indexOf(r0); if (r0 && i >= 0) L0[i] = fromView(c, r0); }
+  function queue(c) { if (c.__lang) keep(c); P.dirty = c.id; setSaved('Saving…'); clearTimeout(P.t); P.t = setTimeout(flush, 600); }
   function commit(c) { clearTimeout(P.t); P.t = 0; P.dirty = null; saveContent(c); setSaved('Saved'); }
   addEventListener('hashchange', flush); addEventListener('pagehide', flush);
 
@@ -310,14 +325,17 @@ export function installContent(ctx) {
     const moves = statusMoves(c, opts()), now = `<span class="ct-dot" data-s="${esc(c.status)}"></span>${esc(label(c.status))}`;
     // an Owner reviewing: Approve (a move) or Request changes (a note, then Writing), nothing that skips the note
     const reviewing = approveOn() && c.status === 'In review' && role() === 'admin';
-    if (!moves.length && !reviewing) return `<span class="chip ct-stat">${now}</span>`;
-    return `<div class="dd ct-st"><button type="button" class="ddb" data-act="ddt" aria-haspopup="true" aria-label="Status: ${esc(label(c.status))}. Change status"><span class="grow">${now}</span>${ic('chevD', 16)}</button>
-      <div class="ddm" hidden>${moves.map((s) => `<button type="button" data-act="ctSetStatus" data-to="${esc(s)}">${c.status === 'In review' && s === 'Approved' ? 'Approve' : 'Move to ' + esc(label(s))}</button>`).join('')}${reviewing ? '<button type="button" data-act="ctReqChanges">Request changes</button>' : ''}</div></div>`;
+    if (!moves.length && !reviewing) return `<span class="ct-pill">${now}</span>`;
+    const shown = STATUSES.filter((s) => s !== 'In review' || approveOn());
+    const item = (s) => { const on = s === c.status, ok = moves.includes(s), why = on || ok ? '' : (canMove(c, s, opts()).reason || '');
+      return `<button type="button" ${ok ? `data-act="ctSetStatus" data-to="${esc(s)}"` : 'disabled'} class="ct-opt ${on ? 'on' : ''}" ${why ? `title="${esc(why)}"` : ''}><span class="ct-dot" data-s="${esc(s)}"></span><span class="grow">${esc(c.status === 'In review' && s === 'Approved' ? 'Approve' : label(s))}</span>${on ? ic('check', 14) : ''}</button>`; };
+    return `<div class="dd ct-st"><button type="button" class="ddb ct-pill" data-act="ddt" aria-haspopup="true" aria-label="Status: ${esc(label(c.status))}. Change status">${now}</button>
+      <div class="ddm ct-pmenu" hidden>${shown.map(item).join('')}${reviewing ? `<div class="ct-msep"></div><button type="button" class="ct-opt" data-act="ctReqChanges">${ic('pencil', 14)}<span class="grow">Request changes</span></button>` : ''}</div></div>`;
   }
   /** The planned date: planning metadata, so approved content keeps its approval (only viewers and In review lock it) */
   function dateField(c) {
     const d = canEdit(c) ? '' : 'disabled';
-    return `<span class="ct-date"><label for="ctDate">Planned</label><input type="date" class="inp" id="ctDate" data-ct-date value="${validDate(c.date) ? esc(c.date) : ''}" aria-label="Planned date" ${d ? d : `min="${iso(new Date())}"`}>${validDate(c.date) && !d ? `<button type="button" class="btn ghost icon sm" data-act="ctDateClear" title="Clear the date" aria-label="Clear the planned date">${ic('x', 14)}</button>` : ''}</span>`;
+    return `<span class="ct-date"><input type="date" class="ct-ptx" id="ctDate" data-ct-date value="${validDate(c.date) ? esc(c.date) : ''}" aria-label="Planned date" ${d ? d : `min="${iso(new Date())}"`}>${validDate(c.date) && !d ? `<button type="button" class="btn ghost icon sm" data-act="ctDateClear" title="Clear the date" aria-label="Clear the planned date">${ic('x', 14)}</button>` : ''}</span>`;
   }
   function setDate(c, v) {
     if (!c || !canEdit(c)) { paint(); return toast(role() === 'viewer' ? 'View only' : 'In review: only an Owner can change it now'); }
@@ -342,12 +360,14 @@ export function installContent(ctx) {
     return `<span class="ct-gen" data-act="ctGen" data-ct-gen title="${esc(tip)}"><button type="button" class="btn secondary sm" data-ct-key="gen" ${off ? 'disabled' : ''} ${on ? 'aria-busy="true"' : ''}>${on ? `<i class="spin" aria-hidden="true"></i>${AIG.get(c.id) === 'chk' ? 'Checking…' : 'Generating…'}` : empty ? `${ic('wand', 14)}Generate` : `${ic('refresh', 14)}Regenerate`}</button></span>`;
   }
   function sendBtn(c) {
+    c = findReal(c.id) || real(c);
+    const both = langFilled(c, otherOfC(c)), tag = both ? ` <small class="ct-sendl">${LANG_SHORT[mainOf(c)]} + ${LANG_SHORT[otherOfC(c)]}</small>` : '';
     const r = readyToSend(c, approveOn()), why = role() === 'viewer' ? 'View only' : r.ok ? '' : r.missing;
-    return `<span class="ct-send" data-ct-send-wrap title="${esc(why)}"><button type="button" class="btn primary sm" data-act="ctSend" data-ct-send data-cid="${esc(c.id)}" ${why ? 'disabled aria-disabled="true"' : ''}>Send to Studio${ic('chevR', 16)}</button></span>`;
+    return `<span class="ct-send" data-ct-send-wrap title="${esc(why)}"><button type="button" class="btn primary sm" data-act="ctSend" data-ct-send data-cid="${esc(c.id)}" ${why ? 'disabled aria-disabled="true"' : ''}>Send to Studio${tag}${ic('chevR', 16)}</button></span>`;
   }
   /** The Content Formula checks for this content (the brand's rules, its other contents for the hook rotation) */
   const checksOf = (c) => checkContent(c, { brand: brand(), others: list() });
-  const K = { open: false, all: false }; // the Checks panel in the rail column, and whether n/a rows show
+  const K = { open: true, all: false }; // the Checks panel in the rail column (open by default), and whether n/a rows show
   /** The score ring in the header: passes out of the checks that apply; a click opens the Checks panel */
   function scoreBtn(c, r = checksOf(c)) {
     const lv = scoreLevel(r.score, r.total), p = r.total ? r.score / r.total : 1, C2 = 2 * Math.PI * 9;
@@ -376,34 +396,73 @@ export function installContent(ctx) {
     const id = 'ctf-' + path.replace('.', '-'), v = getP(c, path) || '';
     const a = `id="${id}" data-ctf="${path}" placeholder="${esc(ph || '')}" ${ro(c)}${req ? ' aria-required="true"' : ''}`;
     return `<div class="ct-f" data-ct-field="${path}"><div class="ct-fl"><label for="${id}">${lab}${req ? '<i class="ct-req" aria-hidden="true">*</i>' : ''}</label>${extra}</div>
-      ${area ? `<textarea class="inp ta" rows="${rows}" ${a}>${esc(v)}</textarea>` : `<input class="inp" ${a} value="${esc(v)}">`}</div>`;
+      ${area ? `<textarea class="inp ta" dir="auto" rows="${rows}" ${a}>${esc(v)}</textarea>` : `<input class="inp" dir="auto" ${a} value="${esc(v)}">`}</div>`;
   }
 
-  /* The brief: one summary card (the key message, big, and a grey meta line); Edit brief opens the full fields under it */
-  const BO = new Map(); // content id → brief open, for this session (collapsed unless opened, or brand new)
-  const BMETA_IC = { objective: 'trend', audience: 'users', type: 'type' };
-  function briefMeta(c) {
-    const items = briefSummary(c, PLATFORMS).map((x) => {
-      if (x.k === 'networks') return `<span class="ct-bmi ct-bnets" title="${esc(x.label)}">${x.nets.map(netIc).join('')}</span>`;
-      const icon = x.k === 'format' ? (x.label === 'Carousel' ? 'layers' : 'doc') : BMETA_IC[x.k];
-      return `<span class="ct-bmi"${x.full ? ` title="${esc(x.full)}"` : ''}>${ic(icon, 14)}<span>${esc(x.label)}</span></span>`;
-    });
-    return `<p class="ct-bmeta xs-t" data-ct-bmeta>${items.join('<i class="ct-bsep" aria-hidden="true">·</i>')}</p>`;
+  /* The page's properties, Notion style: one row each (icon, name, value), every value edited in place, no extra step */
+  const FMT_IC = { single: 'image', carousel: 'layers', story: 'story', reel: 'reel' };
+  function prop(icon, name, value, id = '') { return `<div class="ct-prop"${id ? ` data-ct-prop="${id}"` : ''}><span class="ct-pk">${ic(icon, 15)}<span>${name}</span></span><div class="ct-pval">${value}</div></div>`; }
+  /** A one-choice select (content type, objective): the value as a pill, the choices in a menu; picking the current one clears it */
+  function pick(act, cur, opts, ph, d) {
+    // a value outside the list (an objective written as a sentence, say) still shows, as it is
+    const now = opts.find(([k]) => k === cur) || (cur ? [cur, cur] : null);
+    return `<div class="dd ct-sel"><button type="button" class="ddb ct-pill ${now ? '' : 'empty'}" data-act="ddt" aria-haspopup="true" ${now && now[1].length > 40 ? `title="${esc(now[1])}"` : ''} ${d}>${esc(now ? now[1] : ph)}</button>
+      <div class="ddm ct-pmenu" hidden>${opts.map(([k, l]) => `<button type="button" class="ct-opt ${k === cur ? 'on' : ''}" data-act="${act}" data-v="${esc(k)}"><span class="grow">${esc(l)}</span>${k === cur ? ic('check', 14) : ''}</button>`).join('')}</div></div>`;
   }
-  function briefSec(c) {
-    const b = c.brief || {}, pf = b.pf || [], d = dis(c), carousel = b.format === 'carousel', open = BO.get(c.id) === true;
-    const msg = `<div class="ct-bh"><label class="ct-lab" for="ctf-brief-message">Key message<i class="ct-req" aria-hidden="true">*</i></label>${open ? '' : `<button type="button" class="btn ghost sm" data-act="ctBrief" data-ct-key="brief" aria-expanded="false" aria-controls="ctBriefF">${ic('pencil', 14)}${canEdit(c) ? 'Edit brief' : 'Brief'}</button>`}</div>
-      <input class="ct-msg" id="ctf-brief-message" data-ctf="brief.message" value="${esc(b.message || '')}" placeholder="What's the one thing this post should say?" aria-required="true" ${ro(c)}>${briefMeta(c)}`;
-    if (!open) return `<section class="card ct-brief" data-ct-brief aria-label="Brief">${msg}</section>`;
-    const obj = `<div class="ct-f"><div class="ct-fl"><span class="ct-lab" id="ctObjL">Objective</span></div><div class="chips" role="group" aria-labelledby="ctObjL">${OBJECTIVES.map((o) => `<button type="button" class="chip ${b.objective === o ? 'on' : ''}" data-act="ctObj" data-v="${esc(o)}" aria-pressed="${b.objective === o}" ${d}>${esc(o)}</button>`).join('')}</div></div>`;
-    const fmt = `<div class="ct-f"><div class="ct-fl"><span class="ct-lab" id="ctFmtL">Format</span></div><div class="seg ct-fmt" role="group" aria-labelledby="ctFmtL">${[['single', 'Single'], ['carousel', 'Carousel']].map(([v, l]) => `<button type="button" class="${(v === 'carousel') === carousel ? 'on' : ''}" data-act="ctFmt" data-v="${v}" aria-pressed="${(v === 'carousel') === carousel}" ${d}>${l}</button>`).join('')}</div></div>`;
-    const nets = `<div class="ct-f"><div class="ct-fl"><span class="ct-lab" id="ctPfL">Networks</span><span class="xs-t muted">Sets the caption limit</span></div><div class="chips" role="group" aria-labelledby="ctPfL">${netList(pf).map((k) => `<button type="button" class="chip ${pf.includes(k) ? 'on' : ''}" data-act="ctNetPick" data-k="${k}" aria-pressed="${pf.includes(k)}" ${d}>${esc(PLATFORMS[k].n)}</button>`).join('')}</div></div>`;
-    return `<section class="card ct-brief open" data-ct-brief aria-label="Brief">${msg}<div class="ct-bf" id="ctBriefF">${field(c, 'brief.idea', 'Idea', { ph: 'One line: what is this post about?' }) + typeField(c) + obj
-      + field(c, 'brief.audience', 'Audience', { area: 1, rows: 2, ph: 'Who it is for' })
-      + `<div class="ct-two">${fmt}${nets}</div>`}<div class="ct-bdone"><button type="button" class="btn secondary sm" data-act="ctBrief" data-ct-key="brief-done" aria-expanded="true" aria-controls="ctBriefF">${ic('check', 14)}Done</button></div></div></section>`;
+  /** English, Arabic or both: one choice on the brief (both shows the two languages as tabs above the copy) */
+  function langSeg(c) {
+    const x = findReal(c.id) || real(c), mode = langMode(x, brand()), d = dis(c) || (TRL.has(c.id) || aiBusy(c) ? 'disabled' : '');
+    const opt = (v, l, cls = '') => `<button type="button" class="${mode === v ? 'on' : ''}" data-act="ctLangMode" data-v="${v}" aria-pressed="${mode === v}" ${d}>${cls ? `<span class="${cls}" lang="ar">${l}</span>` : l}</button>`;
+    return `<div class="ct-seg ct-langseg" role="group" aria-label="Language">${opt('en', 'English')}${opt('ar', 'العربية', 'ct-ar')}${opt('both', 'Both')}</div>`;
+  }
+  function propsSec(c) {
+    const b = c.brief || {}, pf = b.pf || [], d = dis(c), f = formatOf(b), r = ro(c);
+    const fmt = `<div class="ct-seg" role="group" aria-label="Format">${FORMATS.map(([k, l]) => `<button type="button" class="${f === k ? 'on' : ''}" data-act="ctFmt" data-v="${k}" aria-pressed="${f === k}" ${d}>${ic(FMT_IC[k], 14)}${l}</button>`).join('')}</div>`;
+    const nets = `<div class="ct-nets" role="group" aria-label="Platforms">${Object.keys(PLATFORMS).map((k) => `<button type="button" class="ct-net ${pf.includes(k) ? 'on' : ''}" data-act="ctNetPick" data-k="${k}" aria-pressed="${pf.includes(k)}" title="${esc(PLATFORMS[k].n)}" style="--c:${PLATFORMS[k].c}" ${d}>${ic('net_' + k, 15)}<span>${esc(PLATFORMS[k].n)}</span></button>`).join('')}</div>`;
+    const txt = (path, ph) => `<input class="ct-ptx" data-ctf="${path}" id="ctf-${path.replace('.', '-')}" value="${esc(getP(c, path) || '')}" placeholder="${esc(ph)}" ${r}>`;
+    const plan = typeField(c, true);
+    return `<section class="ct-props" aria-label="Properties">
+      ${prop('story', 'Status', statusMenu(c))}
+      ${prop('cal', 'Date', dateField(c))}
+      ${prop(FMT_IC[f], 'Format', fmt)}
+      ${prop('globe', 'Platforms', nets)}
+      ${prop('languages', 'Language', langSeg(c))}
+      ${prop('type', 'Type', pick('ctType', (c.formula || {}).type || '', CONTENT_TYPES, 'Empty', d))}
+      ${prop('trend', 'Objective', pick('ctObj', b.objective || '', OBJECTIVES.map((o) => [o, o]), 'Empty', d))}
+      ${prop('doc', 'Idea', txt('brief.idea', 'Empty'))}
+      ${prop('users', 'Audience', txt('brief.audience', 'Empty'))}
+    </section>${plan}
+    <div class="ct-callout"><span class="ct-cico" aria-hidden="true">${ic('chat', 16)}</span><input class="ct-msg" dir="auto" id="ctf-brief-message" data-ctf="brief.message" value="${esc(b.message || '')}" placeholder="Key message: the one thing this post should say" aria-label="Key message" aria-required="true" ${r}></div>
+    ${inspoSec(c)}
+    <div class="ct-risk"><span class="ct-cico" aria-hidden="true">${ic('shield', 15)}</span><input class="ct-ptx" dir="auto" id="ctf-brief-risk" data-ctf="brief.risk" value="${esc(b.risk || '')}" placeholder="Risk line: what this post must not say or promise" aria-label="Risk line" maxlength="300" ${r}></div>`;
+  }
+  /** Inspiration: up to 4 reference images (shown small, stored scaled down) and one line describing the look or the post */
+  const REF_MAX = 4;
+  function inspoSec(c) {
+    const b = c.brief || {}, refs = b.refs || [], d = dis(c), r = ro(c), can = !d && !r;
+    const th = refs.map((x, i) => `<figure class="ct-ref"><img src="${esc(x.url)}" alt="Inspiration ${i + 1}" loading="lazy">${can ? `<button type="button" class="ct-refx" data-act="ctRefDel" data-i="${i}" title="Remove" aria-label="Remove inspiration image ${i + 1}">${ic('x', 12)}</button>` : ''}</figure>`).join('');
+    const add = can && refs.length < REF_MAX ? `<label class="ct-refadd" title="Add an image" tabindex="0">${ic('image', 16)}<span>${refs.length ? '' : 'Add image'}</span><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden data-ct-ref></label>` : '';
+    return `<div class="ct-inspo" data-ct-inspo><div class="ct-inspoh">${ic('star', 14)}<b>Inspiration</b></div>
+      ${th || add ? `<div class="ct-refs">${th}${add}</div>` : ''}
+      <input class="ct-ptx" id="ctf-brief-inspo" data-ctf="brief.inspo" value="${esc(b.inspo || '')}" placeholder="Describe it: a post you liked, a style, a mood" aria-label="Inspiration description" maxlength="400" ${r}></div>`;
+  }
+  /** An image file as a small JPEG data URL (longest side 720 px) so the content stays light */
+  function refImage(f) {
+    return new Promise((res, rej) => {
+      if (!/^image\//.test(f.type)) return rej(new Error(f.name + ' isn’t an image'));
+      const u = URL.createObjectURL(f), im = new Image();
+      im.onerror = () => { URL.revokeObjectURL(u); rej(new Error(f.name + ' isn’t an image this browser can open')); };
+      im.onload = () => {
+        const k = Math.min(1, 720 / Math.max(im.naturalWidth, im.naturalHeight)), cv = document.createElement('canvas');
+        cv.width = Math.round(im.naturalWidth * k); cv.height = Math.round(im.naturalHeight * k);
+        const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(im, 0, 0, cv.width, cv.height);
+        URL.revokeObjectURL(u); res(cv.toDataURL('image/jpeg', 0.82));
+      };
+      im.src = u;
+    });
   }
   /** Content type chips and, once picked, the formula's format and slide plan with Use this plan */
-  function typeField(c) {
+  function typeField(c, planOnly) {
     const f = c.formula || {}, d = dis(c);
     const chips = `<div class="chips" role="group" aria-labelledby="ctTypeL">${CONTENT_TYPES.map(([k, l]) => `<button type="button" class="chip ${f.type === k ? 'on' : ''}" data-act="ctType" data-v="${k}" aria-pressed="${f.type === k}" ${d}>${esc(l)}</button>`).join('')}</div>`;
     const plan = formulaPlan(f.type, f);
@@ -416,6 +475,7 @@ export function installContent(ctx) {
         : f.type === 'calendar' ? `<button type="button" class="chip ${f.why ? 'on' : ''}" data-act="ctPlanOpt" data-k="why" aria-pressed="${!!f.why}" ${d}>+ Why it matters</button>` : '';
       box = `<div class="ct-plan">${ic(plan.format === 'carousel' ? 'layers' : 'doc', 16)}<div class="grow"><p class="sm-t">${esc(plan.reason)}</p>${list ? `<p class="xs-t muted">${esc(list)}</p>` : ''}</div>${opt}<button type="button" class="btn secondary sm" data-act="ctPlan" ${d}>Use this plan</button></div>`;
     }
+    if (planOnly) return box;
     return `<div class="ct-f"><div class="ct-fl"><span class="ct-lab" id="ctTypeL">Content type</span></div>${chips}${box}</div>`;
   }
   /** Sources behind the facts (label + http(s) link), edited as rows */
@@ -433,16 +493,31 @@ export function installContent(ctx) {
     const note = cover ? coverRotation(list(), c) : '', empty = !String(getP(c, path) || '').trim();
     const rm = canEdit(c) ? `<button type="button" class="btn ghost icon sm ct-qrm" data-act="ctQHide" data-f="${which}" data-ct-qrm="${which}" title="Remove" aria-label="Remove the ${lab.toLowerCase()}" ${empty ? '' : 'hidden'}>${ic('x', 14)}</button>` : '';
     return `<div class="ct-f ct-q" data-ct-field="${path}"><div class="ct-fl"><label for="${id}">${lab}</label>${rm}<span class="ct-fx"><button type="button" class="btn ghost sm" data-act="ctQSug" data-ct-qsug data-f="${which}">${ic('wand', 14)}Suggest</button></span></div>${chips}
-      <input class="inp" id="${id}" data-ctf="${path}" value="${esc(getP(c, path) || '')}" placeholder="${cover ? 'A question people answer without swiping' : 'An opinion question about the story'}" maxlength="200" ${ro(c)}>${note ? `<p class="ct-hint xs-t">${ic('alert', 14)}${esc(note)}</p>` : ''}</div>`;
+      <input class="inp" dir="auto" id="${id}" data-ctf="${path}" value="${esc(getP(c, path) || '')}" placeholder="${cover ? 'A question people answer without swiping' : 'An opinion question about the story'}" maxlength="200" ${ro(c)}>${note ? `<p class="ct-hint xs-t">${ic('alert', 14)}${esc(note)}</p>` : ''}</div>`;
   }
   /** The cover / closing question shows when it has text, or once opened (+ Add, or a Fix that targets it); else a small link */
   const Q_KEY = { cover: 'coverQ', close: 'closeQ' };
   const qShown = (c, which) => !!P.open[Q_KEY[which]] || !!String((c.formula || {})[Q_KEY[which]] || '').trim();
   const qSlot = (c, which) => (qShown(c, which) ? qField(c, which)
     : canEdit(c) ? `<button type="button" class="ct-qadd" data-act="ctQOpen" data-f="${which}" data-ct-key="qadd-${which}">${ic('plus', 13)}Add a ${which === 'cover' ? 'cover' : 'closing'} question</button>` : '');
+  /**
+   * The language bar, at the top of Copy: EN | AR (the second language's tab has a dot when the main copy changed
+   * since it was translated). Without the second language: + Arabic, to translate with AI or write it yourself.
+   */
+  const TRL = new Set(); // content ids being translated
+  function langBar(c) {
+    const x = findReal(c.id) || c, m = mainOf(c), o = otherOfC(c); if (!hasLang(x, o)) return '';
+    const on = L.lang && L.cid === c.id ? L.lang : m, busy = TRL.has(c.id), ai = aiOn(x) && canEdit(x), stale = langStale(x, o), filled = langFilled(x, o);
+    const name = (l) => (l === 'ar' ? 'العربية' : 'English');
+    const tab = (l) => `<button type="button" class="${on === l ? 'on' : ''}" data-act="ctLang" data-v="${l}" aria-pressed="${on === l}" ${aiBusy(c) || busy ? 'disabled' : ''}><span lang="${l}">${name(l)}</span>${l === o && (stale && filled) ? '<i class="ct-ldot" aria-label="Changed since the translation"></i>' : ''}${l === o && !filled ? '<i class="ct-lempty">empty</i>' : ''}</button>`;
+    const tr = ai && filled ? `<button type="button" class="btn ghost sm" data-act="ctLangTr" ${busy ? 'disabled' : ''} title="Replace the ${esc(LANG_NAME[o])} copy with a new translation from ${esc(LANG_NAME[m])}">${busy ? '<i class="spin" aria-hidden="true"></i>Translating…' : `${ic('wand', 14)}Translate again`}</button>` : '';
+    const empty = on === o && !filled ? `<div class="ct-lempty-card">${ic('languages', 18)}<div class="grow"><b>Write it in ${esc(LANG_NAME[o])}</b><p>Type below, or translate the ${esc(LANG_NAME[m])} copy in your brand voice.</p></div>${ai ? `<button type="button" class="btn primary sm" data-act="ctLangTr" ${busy ? 'disabled' : ''}>${busy ? '<i class="spin" aria-hidden="true"></i>Translating…' : `${ic('wand', 14)}Translate from ${esc(LANG_NAME[m])}`}</button>` : ''}</div>` : '';
+    const note = stale && filled && on === o ? `<div class="ct-lnote" data-ct-lnote>${ic('alert', 14)}<span class="grow">${esc(LANG_NAME[m])} changed since this was translated.</span>${ai ? `<button type="button" class="btn ghost sm" data-act="ctLangTr" ${busy ? 'disabled' : ''}>${ic('refresh', 13)}Update</button>` : ''}<button type="button" class="btn ghost sm" data-act="ctLangOk">Keep</button></div>` : '';
+    return `<div class="ct-langbar" data-ct-langbar><div class="ct-lseg" role="tablist" aria-label="Language of the copy">${tab(m)}${tab(o)}</div><span class="grow"></span>${on === o ? tr : ''}</div>${empty}${note}`;
+  }
   function copySec(c) {
     const k = capInfo(c);
-    return sec('copy', 'Copy', copySum(c), field(c, 'copy.hook', 'Hook', { req: 1, ph: 'The first line that stops the scroll' }) + qSlot(c, 'cover')
+    return sec('copy', 'Copy', copySum(c), langBar(c) + field(c, 'copy.hook', 'Hook', { req: 1, ph: 'The first line that stops the scroll' }) + qSlot(c, 'cover')
       + field(c, 'copy.body', 'Body', { area: 1, rows: 4, ph: 'The post text' })
       + field(c, 'copy.cta', 'Call to action', { ph: 'What should people do next?' }) + qSlot(c, 'close')
       + field(c, 'copy.caption', 'Caption', { area: 1, rows: 4, ph: 'The caption that goes out with the post', extra: `<span class="ct-cnt xs-t ${k.cls}" data-ct-cap aria-live="polite">${esc(k.t)}</span><button type="button" class="btn ghost sm" data-act="ctCapQ" ${dis(c)}>${ic('plus', 14)}Start with the cover question</button>` }), true, genBtn(c));
@@ -458,8 +533,8 @@ export function installContent(ctx) {
           ${s.linked ? `<span class="chip ct-link" data-ct-link>Follows the ${i === 0 ? 'hook' : 'CTA'}</span>` : ''}<span class="grow"></span>
           <button type="button" class="btn ghost icon sm" data-act="ctSlideDup" data-sid="${esc(s.id)}" title="Duplicate" aria-label="Duplicate slide ${n}" ${d}>${ic('copy', 16)}</button>
           <button type="button" class="btn ghost icon sm" data-act="ctSlideDel" data-sid="${esc(s.id)}" title="Delete" aria-label="Delete slide ${n}" ${d}>${ic('trash', 16)}</button></div>
-        <input class="inp" data-cts="title" value="${esc(v.title)}" placeholder="Title" aria-label="Slide ${n} title" ${r}>
-        <textarea class="inp ta ct-sbody" data-cts="body" rows="2" placeholder="Body (optional)" aria-label="Slide ${n} body" ${r}>${esc(v.body)}</textarea>
+        <input class="inp" dir="auto" data-cts="title" value="${esc(v.title)}" placeholder="Title" aria-label="Slide ${n} title" ${r}>
+        <textarea class="inp ta ct-sbody" dir="auto" data-cts="body" rows="2" placeholder="Body (optional)" aria-label="Slide ${n} body" ${r}>${esc(v.body)}</textarea>
       </div></li>`;
   }
   function slidesSec(c) {
@@ -496,21 +571,21 @@ export function installContent(ctx) {
     const c = find(id);
     if (!c) return `<div class="ct-page">${M.id ? `<div class="ct-head"><span class="grow"></span><span class="ct-mx"><button type="button" class="btn ghost icon sm" data-ct-close title="Close (Esc)" aria-label="Close">${ic('x', 18)}</button></span></div>` : `<a class="btn ghost sm" href="#/content">${ic('chevL', 16)}Content</a>`}<div class="empty">${ic('doc', 28)}<p>This content isn’t in ${esc((brand() || {}).name || 'this brand')}. It was deleted, or it belongs to another brand.</p></div></div>`;
     if (P.id !== id) {
-      flush(); P.id = id; P.open = {};
+      flush(); P.id = id; P.open = {}; L.lang = null; L.cid = id;
       const b0 = c.brief || {}, fresh = !String(b0.message || '').trim() && !String(b0.idea || '').trim();
-      if (!BO.has(id) && fresh) BO.set(id, true); // brand new: the brief opens, the key message gets the focus
       P.focusMsg = fresh && canEdit(c) && !locked(c);
       c.slides = migrateSlides(c.slides || []); // old point/stat/quote/cta map to the formula types (saved with the next edit)
       if (c.status === 'Writing' && role() !== 'viewer' && fillDefaults(c)) saveContent(c); // brand audience and CTA in empty fields
     }
     const carousel = (c.brief || {}).format === 'carousel';
-    return `<div class="ct-page" data-cid="${esc(c.id)}"${locked(c) ? ' data-ct-locked' : ''}>
+    const lang = c.__lang || mainOf(c);
+    return `<div class="ct-page" data-cid="${esc(c.id)}" data-ct-lang="${lang}"${locked(c) ? ' data-ct-locked' : ''}>
       <header class="ct-head">${M.id ? '' : `<a class="btn ghost sm" href="#/content">${ic('chevL', 16)}Content</a>`}
-        <input class="ct-title" data-ctf="title" value="${esc(c.title)}" placeholder="Untitled content" aria-label="Title" maxlength="140" ${ro(c)}>
+        <span class="ct-crumb">${ic(FMT_IC[formatOf(c.brief)], 15)}<span>Content</span></span>
         ${M.id ? `<span class="ct-mx">${canPlan() && canEdit(c) ? `<button type="button" class="btn ghost icon sm" data-act="ctDelete" data-cid="${esc(c.id)}" title="Delete" aria-label="Delete this content">${ic('trash', 16)}</button>` : ''}<button type="button" class="btn ghost icon sm" data-ct-close title="Close (Esc)" aria-label="Close">${ic('x', 18)}</button></span>` : ''}
-        <div class="ct-hact">${scoreBtn(c)}${dateField(c)}${statusMenu(c)}<span class="ct-saved xs-t muted" data-ct-saved aria-live="polite">${P.dirty ? 'Saving…' : 'Saved'}</span>${sendBtn(c)}</div></header>
+        <div class="ct-hact"><span class="ct-saved xs-t muted" data-ct-saved aria-live="polite">${P.dirty ? 'Saving…' : 'Saved'}</span>${scoreBtn(c)}${sendBtn(c)}</div></header>
       ${banners(c)}
-      <div class="ct-wrap${K.open && K.cid === c.id ? '' : ' one'}"><div class="ct-main">${briefSec(c)}${copySec(c)}${carousel ? slidesSec(c) : ''}${extras(c)}</div>
+      <div class="ct-wrap${K.open && K.cid === c.id ? '' : ' one'}"><div class="ct-main"><input class="ct-title" data-ctf="title" value="${esc(c.title)}" placeholder="Untitled" aria-label="Title" maxlength="140" ${ro(c)}>${propsSec(c)}${copySec(c)}${carousel ? slidesSec(c) : ''}${extras(c)}</div>
         <aside class="ct-rail" data-ct-rail data-cid="${esc(c.id)}" aria-label="Formula checks"></aside></div></div>`;
   }
   function mounted(el) { const c = el && el.dataset.cid ? find(el.dataset.cid) : null; if (c) P.mounted.forEach((f) => { try { f(el, c); } catch (e) { console.error(e); } }); }
@@ -543,7 +618,6 @@ export function installContent(ctx) {
     const w = el.querySelector('[data-ct-send-wrap]'); if (w) w.outerHTML = sendBtn(c);
     const r = checksOf(c), sc = el.querySelector('[data-ct-score]'); if (sc) sc.outerHTML = scoreBtn(c, r);
     const ck = el.querySelector('[data-ct-checks]'); if (ck) ck.outerHTML = checksHTML(c, r);
-    const bm = el.querySelector('[data-ct-bmeta]'); if (bm) bm.outerHTML = briefMeta(c);
     el.querySelectorAll('[data-ct-qrm]').forEach((x) => { x.hidden = !!String((c.formula || {})[Q_KEY[x.dataset.ctQrm]] || '').trim(); });
     const cs = el.querySelector('[data-ct-sum="copy"]'); if (cs) cs.textContent = copySum(c);
     swapGen(el, c); // Generate ↔ Regenerate, and the key message gate
@@ -598,11 +672,28 @@ export function installContent(ctx) {
 
   ACT.ctObj = edit((c, a) => { const b = c.brief || (c.brief = {}); b.objective = b.objective === a.dataset.v ? '' : (OBJECTIVES.includes(a.dataset.v) ? a.dataset.v : ''); commit(c); paint(); });
   ACT.ctFmt = edit((c, a) => {
-    const b = c.brief || (c.brief = {}), v = a.dataset.v === 'carousel' ? 'carousel' : 'single'; if (b.format === v) return;
+    const b = c.brief || (c.brief = {}), v = FORMATS.some(([k]) => k === a.dataset.v) ? a.dataset.v : 'single'; if (formatOf(b) === v) return;
     b.format = v;
     if (v === 'carousel' && !(c.slides || []).length) { c.slides = starterSlides(); P.open.slides = true; }
     commit(c); paint();
   });
+  ACT.ctRefDel = edit((c, a) => {
+    const b = c.brief || (c.brief = {}), i = +a.dataset.i; if (!(b.refs || [])[i]) return;
+    b.refs = b.refs.filter((_, j) => j !== i); commit(c); paint();
+  });
+  document.addEventListener('change', async (e) => {
+    const t = e.target; if (!t || !t.dataset || !('ctRef' in t.dataset)) return;
+    const c = cur(t), files = [...(t.files || [])]; t.value = '';
+    if (!c || !files.length || !canEdit(c) || locked(c)) return;
+    const room = REF_MAX - ((c.brief || {}).refs || []).length; if (room <= 0) return;
+    if (files.length > room) toast(`Up to ${REF_MAX} images: kept the first ${room}`);
+    const urls = [];
+    for (const f of files.slice(0, room)) { try { urls.push(await refImage(f)); } catch (err) { toast(err.message); } }
+    const x = find(c.id); if (!x || !urls.length) return;
+    const b = x.brief || (x.brief = {}); b.refs = [...(b.refs || []), ...urls.map((url) => ({ url }))].slice(0, REF_MAX);
+    commit(x); paint();
+  });
+  document.addEventListener('keydown', (e) => { const l = e.target; if ((e.key === 'Enter' || e.key === ' ') && l && l.classList && l.classList.contains('ct-refadd')) { e.preventDefault(); const i = l.querySelector('input'); i && i.click(); } });
   ACT.ctNetPick = edit((c, a) => {
     const b = c.brief || (c.brief = {}), k = a.dataset.k; if (!PLATFORMS[k]) return;
     const pf = new Set(b.pf || []); pf.has(k) ? pf.delete(k) : pf.add(k);
@@ -621,7 +712,7 @@ export function installContent(ctx) {
   ACT.ctPlan = edit((c) => {
     const f = c.formula || {}, plan = formulaPlan(f.type, f); if (!plan) return;
     const b = c.brief || (c.brief = {}); b.format = plan.format;
-    if (plan.format !== 'carousel') { commit(c); paint(); return toast('Single post'); }
+    if (plan.format !== 'carousel') { commit(c); paint(); return toast('Static post'); }
     let added = 0;
     c.slides = editSlides(c, (arr) => { const r = applyPlan(arr, plan); added = r.added; return r.slides; });
     P.open.slides = true; commit(c); paint();
@@ -631,12 +722,7 @@ export function installContent(ctx) {
     const w = a.dataset.f, k = w === 'cover' ? 'coverType' : 'closeType', v = a.dataset.v; if (!Object.hasOwn(Q_TYPES, w) || !Q_TYPES[w].some(([x]) => x === v)) return;
     const f = c.formula || (c.formula = {}); f[k] = f[k] === v ? '' : v; commit(c); paint();
   });
-  /** Edit brief / Done (looking only: viewers and approved content may open it too) */
-  ACT.ctBrief = (a) => {
-    const c = cur(a); if (!c) return;
-    const open = BO.get(c.id) !== true; BO.set(c.id, open); paint();
-    const n = document.querySelector(open ? '#ctf-brief-idea' : '[data-ct-key="brief"]'); n && n.focus({ preventScroll: true });
-  };
+
   /** Opens the cover / closing question field (focus in it); called by + Add and by a Fix that targets it */
   function openQ(which, focus = true) {
     const k = Q_KEY[which]; if (!k) return;
@@ -719,7 +805,7 @@ export function installContent(ctx) {
      A brand template with no hook/title text asks which text is which first; the answer is saved on the template.
      Text with no place and text longer than its box go to the design's one-time fill notice in the editor.
      ============================================================ */
-  const ROLE_OPTS = [['', 'Not used'], ['hook', 'Hook / title'], ['body', 'Body'], ['cta', 'Call to action']];
+  const ROLE_OPTS = [['', 'Not used'], ['hook', 'Hook / title'], ['body', 'Body'], ['cta', 'Call to action'], ['risk', 'Risk line (disclaimer)']];
   const builtIns = () => Object.keys(TPL).filter((k) => !TPL[k].live && k !== 'blank');
   /** a brand template has no text it would put the hook in (and has text to choose from) */
   const needsRoles = (t) => !!t && t.own && textLayers(t.src).length > 0 && !t.src.some((l) => ['hook', 'title'].includes(layerRole(l)));
@@ -732,7 +818,7 @@ export function installContent(ctx) {
     const c0 = cur(a) || (a && a.dataset && find(a.dataset.cid)); if (!c0) return;
     if (role() === 'viewer') return toast('View only');
     flush();
-    const c = find(c0.id); if (!c) return;
+    const c = findReal(c0.id); if (!c) return; // the main copy goes to Studio; the other language becomes its version
     const r = readyToSend(c, approveOn()); if (!r.ok) return toast(r.missing);
     if (!c.designId || designGone(c, S.designs)) return sendModal(c);
     modal(`<div class="mh"><h2>Send again?</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
@@ -740,11 +826,23 @@ export function installContent(ctx) {
       <div class="mf"><button class="btn secondary" data-close>Cancel</button><button class="btn primary" data-ct-again>Send again</button></div>`, {
       onMount: (bg, close) => {
         const go = bg.querySelector('[data-ct-again]'); setTimeout(() => go.focus(), 30);
-        go.addEventListener('click', () => { close(); const x = find(c.id); if (x) sendModal(x); });
+        go.addEventListener('click', () => { close(); const x = findReal(c.id); if (x) sendModal(x); });
       },
     });
   };
 
+  /** The brand's last designs from content (newest first): their creative direction and background, so the next one differs */
+  const recentLooks = () => (Array.isArray((brand() || {}).agentLooks) ? brand().agentLooks : []).slice(0, 6);
+  function rememberLook(designId, dir) {
+    const b = brand(); if (!b) return;
+    const d = (S.designs || []).find((x) => x.id === designId), bg = d && (d.pages || []).flatMap((pg) => pg.layers || []).map((l) => l.bgOf).find(Boolean);
+    b.agentLooks = [{ dir, bg: bg || '', at: Date.now() }, ...recentLooks()].slice(0, 6); saveAll();
+  }
+  /** The other language's version of a design just made from content (linked: it follows the original), with the content's own translation */
+  async function langVersion(designId, o) {
+    try { const v = await makeLangVersion(designId, o); if (v) toast(`${LANG_NAME[o]} version ready: switch above the canvas`); }
+    catch (e) { toast(`Couldn’t make the ${LANG_NAME[o]} version. Use Versions above the canvas.`); }
+  }
   /**
    * Send to Studio: the Studio Agent designs the post from scratch, from the content and the brand style (no template).
    * A size and an optional style note; "Use a template instead" opens the template flow (templateModal).
@@ -752,7 +850,7 @@ export function installContent(ctx) {
   function sendModal(c) {
     const b = brand(), carousel = (c.brief || {}).format === 'carousel', n = slideCount(c);
     const sizes = Object.keys(RATIOS).filter((k) => !/x/.test(k));
-    const st = { ratio: sizes.includes(b.defaultRatio) ? b.defaultRatio : sizes.includes('4:5') ? '4:5' : sizes[0], ai: null };
+    const st = { ratio: verticalFormat(formatOf(c.brief)) && sizes.includes('9:16') ? '9:16' : sizes.includes(b.defaultRatio) ? b.defaultRatio : sizes.includes('4:5') ? '4:5' : sizes[0], ai: null };
     const ad = agentDesign && agentDesign();
     const body = () => `<div class="ct-ai-hero">${ic('wand', 20)}<p class="sm-t">The Studio Agent designs this ${carousel && n > 1 ? `${n}-slide carousel` : 'post'} from your content and ${esc(b.name || 'your brand')}’s style. You can change anything after.</p></div>
       <div class="lab"><span>Size</span><div class="seg" role="group" aria-label="Size">${sizes.map((r) => `<button type="button" class="${r === st.ratio ? 'on' : ''}" data-ct-ratio="${esc(r)}" aria-pressed="${r === st.ratio}">${esc(r)}</button>`).join('')}</div></div>
@@ -767,17 +865,20 @@ export function installContent(ctx) {
         bg.addEventListener('click', (e) => {
           const r = e.target.closest('[data-ct-ratio]'); if (r && r.dataset.ctRatio !== st.ratio) { st.ratio = r.dataset.ctRatio; redraw(); }
         });
-        bg.querySelector('#ctUseTpl').addEventListener('click', () => { const x = find(c.id); close(); if (x) templateModal(x); });
+        bg.querySelector('#ctUseTpl').addEventListener('click', () => { const x = findReal(c.id); close(); if (x) templateModal(x); });
         go.addEventListener('click', () => {
           if (go.disabled || !ad) return;
-          const x = find(c.id); if (!x) { close(); return toast('This content was deleted'); }
+          const x = findReal(c.id); if (!x) { close(); return toast('This content was deleted'); }
           const r = readyToSend(x, approveOn()); if (!r.ok) { close(); return toast(r.missing); }
           const note = (bg.querySelector('#ctAiNote') || {}).value || '';
           const d = createDesign({ name: String(x.title || 'Untitled content').slice(0, 80), tpl: 'blank', ratio: st.ratio, slides: slideCount(x), source: 'Content', mutate: (d) => { d.contentId = x.id; } });
           x.designId = d.id; x.status = 'In design'; saveContent(x);
-          close(); toast('Opening Studio: the agent is designing your post');
+          const both = langFilled(findReal(x.id) || x, otherOfC(c));
+          close(); toast(both ? `Opening Studio: the agent designs the ${LANG_NAME[mainOf(c)]} post, then the ${LANG_NAME[otherOfC(c)]} version is made from it` : 'Opening Studio: the agent is designing your post');
           location.hash = '#/editor/' + d.id;
-          ad.start(d.id, agentDesignPrompt(x, brand(), { ratio: st.ratio, note }));
+          const looks = recentLooks(), direction = pickDirection(looks.map((l) => l.dir));
+          const prompt = agentDesignPrompt(real(x), brand(), { ratio: st.ratio, note, direction, avoid: [...new Set(looks.map((l) => l.bg).filter(Boolean))] });
+          ad.start(d.id, prompt, () => { rememberLook(d.id, direction.id); if (both) langVersion(d.id, otherOfC(x)); });
         });
         setTimeout(() => { const t = bg.querySelector('#ctAiNote'); if (t) t.focus(); }, 30);
       },
@@ -788,7 +889,7 @@ export function installContent(ctx) {
   function templateModal(c) {
     const b = brand(), carousel = (c.brief || {}).format === 'carousel', n = slideCount(c);
     const sizes = Object.keys(RATIOS).filter((k) => !/x/.test(k));
-    const st = { ratio: sizes.includes(b.defaultRatio) ? b.defaultRatio : sizes.includes('4:5') ? '4:5' : sizes[0], picks: {} };
+    const st = { ratio: verticalFormat(formatOf(c.brief)) && sizes.includes('9:16') ? '9:16' : sizes.includes(b.defaultRatio) ? b.defaultRatio : sizes.includes('4:5') ? '4:5' : sizes[0], picks: {} };
     let map = brandTplMap(st.ratio);
     const all = () => [...builtIns(), ...Object.keys(map)], has = (k) => !!k && all().includes(k);
     const last = b.contentTpl || {}, first = has(last.cover) ? last.cover : has('quote') ? 'quote' : all()[0];
@@ -847,7 +948,7 @@ export function installContent(ctx) {
         const go = bg.querySelector('#ctSendGo');
         go.addEventListener('click', async () => {
           if (go.disabled) return;
-          const x = find(c.id); if (!x) { close(); return toast('This content was deleted'); }
+          const x = findReal(c.id); if (!x) { close(); return toast('This content was deleted'); }
           const r = readyToSend(x, approveOn()); if (!r.ok) { close(); return toast(r.missing); }
           go.disabled = true;
           try {
@@ -864,7 +965,9 @@ export function installContent(ctx) {
             mutate: (d) => { const res = fillDesign(d, x, { builtIn: builtIn(d.pages.length) }); d.contentId = x.id; if (cover) d.fromTpl = cover.tid; d.fillNotice = [...res.unplaced, ...overflowList(d, res.filled)]; } });
           const bk = brand(); bk.contentTpl = carousel ? { cover: st.cover, middle: st.middle, end: st.end } : { ...(bk.contentTpl || {}), cover: st.cover };
           x.designId = d.id; x.status = 'In design'; saveContent(x);
-          close(); toast('Sent to Studio'); location.hash = '#/editor/' + d.id;
+          const both = langFilled(findReal(x.id) || x, otherOfC(c));
+          close(); toast(both ? `Sent to Studio: making the ${LANG_NAME[otherOfC(c)]} version…` : 'Sent to Studio'); location.hash = '#/editor/' + d.id;
+          if (both) langVersion(d.id, otherOfC(x));
         });
       },
     });
@@ -988,27 +1091,33 @@ export function installContent(ctx) {
    * The Checks panel (the right column while open): one row per Content Formula check with its icon, label and one-line
    * reason; failing or warning rows the AI can rewrite get Fix (writes the field, one Undo). n/a rows stay folded.
    */
-  /** Status icons: the project's SVG icons in a tinted circle (no emoji) */
+  /** Status names, for the screen-reader label of each row's dot */
   const CHK_IC = { pass: ['check', 'Pass'], warn: ['alert', 'Warning'], fail: ['x', 'Fails'], na: ['minus', 'Not applicable'] };
-  const chkIcon = (st) => `<span class="ct-chki ${st}" role="img" aria-label="${CHK_IC[st][1]}">${ic(CHK_IC[st][0], 12)}</span>`;
+  /** With two languages: a score chip per language (the one shown is pressed); a click switches the language */
+  function langScores(c, r) {
+    const x = findReal(c.id), m = mainOf(c), o = otherOfC(c); if (!x || !hasLang(x, o)) return '';
+    const on = c.__lang || m;
+    const chip = (l) => { const q = l === on ? r : checkContent(l === m ? x : langView(x, l), { brand: brand(), others: list() }), lv = scoreLevel(q.score, q.total);
+      return `<button type="button" class="ct-chks ct-chkl2 ${lv}${l === on ? ' on' : ''}" data-act="ctLang" data-v="${l}" aria-pressed="${l === on}" title="${esc(LANG_NAME[l])}: ${q.score} of ${q.total} pass">${LANG_SHORT[l]} ${q.score}/${q.total}</button>`; };
+    return `<span class="ct-chkls">${chip(m)}${chip(o)}</span>`;
+  }
   function checksHTML(c, r = checksOf(c)) {
     const fixOn = aiOn(c), busy = aiBusy(c);
     const issues = r.checks.filter((x) => x.status === 'fail' || x.status === 'warn').sort((x, y) => (x.status === y.status ? 0 : x.status === 'fail' ? -1 : 1));
     const passed = r.checks.filter((x) => x.status === 'pass'), na = r.checks.filter((x) => x.status === 'na');
-    const pct = r.total ? Math.round((r.score / r.total) * 100) : 0, lvl = scoreLevel(r.score, r.total);
-    const fix = (x) => (fixOn && x.fix ? `<button type="button" class="ct-chkfix" data-act="ctChkFix" data-k="${esc(x.id)}" ${busy ? 'disabled' : ''}>${AIG.get(c.id) === 'f:' + x.fix ? '<i class="spin"></i>Fixing…' : `${ic('wand', 13)}Fix`}</button>` : '');
-    const issue = (x) => `<li class="ct-chkr ${x.status}">${chkIcon(x.status)}<div class="grow"><div class="ct-chkt"><b>${esc(x.label)}</b>${x.where ? `<span class="ct-chkw">${esc(x.where)}</span>` : ''}<span class="grow"></span>${fix(x)}</div><p>${esc(x.why)}</p></div></li>`;
-    const quiet = (x) => `<li class="ct-chkq" title="${esc(x.why)}">${chkIcon(x.status)}<span>${esc(x.label)}</span></li>`;
+    const lvl = scoreLevel(r.score, r.total), rest = [...passed, ...na];
+    const fix = (x) => (fixOn && x.fix ? `<button type="button" class="ct-chkfix" data-act="ctChkFix" data-k="${esc(x.id)}" ${busy ? 'disabled' : ''} title="Fix with AI">${AIG.get(c.id) === 'f:' + x.fix ? '<i class="spin"></i>' : ic('wand', 13)}<span>Fix</span></button>` : '');
+    const issue = (x) => `<li class="ct-chkr ${x.status}" title="${esc(x.why)}"><i class="ct-chkdot" role="img" aria-label="${CHK_IC[x.status][1]}"></i><div class="grow"><b>${esc(x.label)}</b><p>${esc(x.why)}</p></div>${fix(x)}</li>`;
+    const quiet = (x) => `<li class="ct-chkq ${x.status}" title="${esc(x.why)}">${ic(x.status === 'pass' ? 'check' : 'minus', 11)}${esc(x.label)}</li>`;
+    const seg = r.checks.filter((x) => x.status !== 'na').map((x) => `<i class="${x.status}"></i>`).join('');
     const body = issues.length
       ? `<ul class="ct-chkl">${issues.map(issue).join('')}</ul>`
-      : `<div class="ct-chkok">${chkIcon('pass')}<div><b>All checks pass</b><p>Ready to send to Studio.</p></div></div>`;
-    const done = passed.length ? `<details class="ct-chkd" data-chkd="pass"${(K.pass ?? !issues.length) ? ' open' : ''}><summary>${chkIcon('pass')}<span class="grow">${passed.length} passed</span>${ic('chevD', 14)}</summary><ul>${passed.map(quiet).join('')}</ul></details>` : '';
-    const nas = na.length ? `<details class="ct-chkd na" data-chkd="na"${K.all ? ' open' : ''}><summary>${chkIcon('na')}<span class="grow">${na.length} not for this format</span>${ic('chevD', 14)}</summary><ul>${na.map(quiet).join('')}</ul></details>` : '';
+      : `<div class="ct-chkok">${ic('check', 16)}<b>Ready for Studio</b></div>`;
+    const more = rest.length ? `<details class="ct-chkd" data-chkd="pass"${(K.pass ?? !issues.length) ? ' open' : ''}><summary><span class="grow">${passed.length} passed${na.length ? ` · ${na.length} n/a` : ''}</span>${ic('chevD', 14)}</summary><ul>${rest.map(quiet).join('')}</ul></details>` : '';
     return `<div class="card ct-chk" data-ct-checks role="region" aria-label="Formula checks">
-      <div class="ct-chkh"><b>Formula check</b><span class="grow"></span><span class="ct-chks ${lvl}">${r.score}/${r.total}</span><button type="button" class="btn ghost icon sm" data-act="ctChecks" title="Close" aria-label="Close the checks">${ic('x', 14)}</button></div>
-      <div class="ct-chkbar ${lvl}" role="progressbar" aria-valuemin="0" aria-valuemax="${r.total}" aria-valuenow="${r.score}" aria-label="${r.score} of ${r.total} checks pass"><i style="width:${pct}%"></i></div>
-      ${body}${done}${nas}
-      <p class="ct-chknote">${ic('alert', 12)}<span>Checks the form only: still read the gem, the questions and the facts yourself.</span></p></div>`;
+      <div class="ct-chkh"><b>Formula</b>${langScores(c, r) || `<span class="ct-chks ${lvl}">${r.score}/${r.total}</span>`}<span class="grow"></span><span class="ct-chkinfo" tabindex="0" title="Checks the form only: still read the gem, the questions and the facts yourself." aria-label="Checks the form only: still read the gem, the questions and the facts yourself.">${ic('alert', 13)}</span><button type="button" class="btn ghost icon sm" data-act="ctChecks" title="Close" aria-label="Close the checks">${ic('x', 14)}</button></div>
+      <div class="ct-chkseg" role="progressbar" aria-valuemin="0" aria-valuemax="${r.total}" aria-valuenow="${r.score}" aria-label="${r.score} of ${r.total} checks pass">${seg}</div>
+      ${body}${more}</div>`;
   }
   ACT.ctChecks = () => { K.open = !K.open; const el = pageEl(), c = el && find(el.dataset.cid); if (!c) return; const sc = el.querySelector('[data-ct-score]'), had = !!sc && document.activeElement === sc; if (sc) { sc.outerHTML = scoreBtn(c); if (had) { const n = el.querySelector('[data-ct-score]'); n && n.focus(); } } railRefresh(); if (K.open) { const ck = el.querySelector('[data-ct-checks]'); ck && ck.scrollIntoView({ block: 'nearest' }); } };
   ACT.ctChkAll = () => { K.all = !K.all; railRefresh(); };
@@ -1017,7 +1126,7 @@ export function installContent(ctx) {
   /** Fills the Checks column (one centered column while it is closed) and the AI buttons' state; runs after every render */
   function railPaint() {
     const el = pageEl(), c = el && find(el.dataset.cid); if (!el || !c) return;
-    if (K.cid !== c.id) { Object.assign(K, { cid: c.id, open: false, all: false }); const sc = el.querySelector('[data-ct-score]'); if (sc) sc.outerHTML = scoreBtn(c); }
+    if (K.cid !== c.id) { Object.assign(K, { cid: c.id, open: true, all: false }); const sc = el.querySelector('[data-ct-score]'); if (sc) sc.outerHTML = scoreBtn(c); }
     const rail = el.querySelector('[data-ct-rail]'); if (rail) rail.innerHTML = K.open ? checksHTML(c) : '';
     const wrap = el.querySelector('.ct-wrap'); if (wrap) wrap.classList.toggle('one', !K.open);
     el.querySelectorAll('[data-ct-qsug]').forEach((b) => {
@@ -1089,6 +1198,46 @@ export function installContent(ctx) {
    * most 2 AI fixes (one per field, sequential, first suggestion written; the button says Checking…). The toast gives
    * the score ("Copy generated · Formula 7/7") and its one Undo puts back exactly what was there before Generate.
    */
+  /* ---------- the second language: switch, start, translate, remove ---------- */
+  ACT.ctLang = (a) => {
+    const c = cur(a); if (!c) return; const x = findReal(c.id), l = a.dataset.v, o = otherOfC(c);
+    if (aiBusy(c) || TRL.has(c.id)) return;
+    flush(); L.cid = c.id; L.lang = l === o && hasLang(x, o) ? o : null; paint(); railRefresh();
+  };
+  /** Language: English, Arabic or both; dropping a language that has text says so, with Undo */
+  ACT.ctLangMode = edit((c, a) => {
+    const x = findReal(c.id), v = a.dataset.v; if (!x || TRL.has(x.id) || aiBusy(x) || langMode(x, brand()) === v) return;
+    flush(); const m = contentLang(x, brand()), o = otherOf(m), prev = JSON.parse(JSON.stringify(x));
+    const lost = v === m ? (langFilled(x, o) ? o : null) : v === o && langFilled(x, o) && !copyEmpty(x, '') ? m : null;
+    const n = setLangMode(x, v, brand()); saveRaw(n); if (M.id) calSync(); setSaved('Saved');
+    L.cid = x.id; L.lang = null;
+    paint(); railRefresh();
+    if (lost) undoToast(`${LANG_NAME[lost]} copy removed`, () => { const z = findReal(x.id); if (!z) return; saveRaw({ ...prev, upd: Date.now() }); if (M.id) calSync(); if (isOpen(x.id)) { L.lang = null; paint(); railRefresh(); } });
+    else if (v === 'both') toast(`${LANG_NAME[o]} added: switch between the two above the copy`);
+  });
+  /** Translate with AI (or again): the main copy into the second language; Undo puts back what was there */
+  ACT.ctLangTr = edit(async (c) => {
+    const id = c.id, o = otherOfC(c); flush();
+    const x = findReal(id); if (!x || !aiOn(x) || TRL.has(id) || aiBusy(x)) return;
+    const main = { ...x }, prev = x.tr && x.tr[o] ? JSON.parse(JSON.stringify(x.tr[o])) : null;
+    if (copyEmpty(main, '') && !(main.slides || []).some((s) => String(s.title || s.body || '').trim())) return toast(`Write the ${LANG_NAME[mainOf(c)]} copy first`);
+    TRL.add(id); if (isOpen(id)) paint();
+    try {
+      const r = await api('/ai/social-content', { method: 'POST', body: translateRequest(main, brand(), o) });
+      const y = findReal(id); if (!y) return toast('This content was deleted');
+      if (!r || !r.translation) return toast('The AI returned no translation. Try again.');
+      saveRaw(applyTranslation(y, o, r.translation)); if (M.id) calSync(); setSaved('Saved');
+      L.cid = id; L.lang = o; P.open.copy = true;
+      undoToast(prev ? `${LANG_NAME[o]} updated from ${LANG_NAME[mainOf(c)]}` : `Translated to ${LANG_NAME[o]}: check it before you send`, () => {
+        const z = findReal(id); if (!z) return;
+        const tr = { ...(z.tr || {}) }; if (prev) tr[o] = prev; else delete tr[o];
+        saveRaw({ ...z, tr }); if (M.id) calSync(); if (!prev && L.cid === id) L.lang = null; if (isOpen(id)) { paint(); railRefresh(); }
+      });
+    } catch (err) { toast(aiError(err)); }
+    finally { TRL.delete(id); if (isOpen(id)) { paint(); railRefresh(); } }
+  });
+  ACT.ctLangOk = edit((c) => { const x = findReal(c.id), o = otherOfC(c); if (!x) return; flush(); saveRaw(markCurrent(x, o)); setSaved('Saved'); paint(); });
+
   async function generate(id) {
     flush(); const c = find(id); if (!c || !aiOn(c) || locked(c) || aiBusy(c)) return;
     const regen = !copyEmpty(c, (brand() || {}).cta);
@@ -1251,6 +1400,7 @@ export function installContent(ctx) {
     let c = newContent({ title: 'Untitled content', by: user.name, brand: brand() });
     const d = a && a.dataset && a.dataset.date; if (past(d)) return toast(pastMsg);
     if (d) { try { c = planDate(c, d); } catch (err) { /* a bad day: unplanned */ } }
+    if (bothByDefault((S.set || {}).exLang)) c = setLangMode({ ...c, lang: mainLang(brand()) }, 'both', brand()); // Settings → Languages: English + Arabic
     saveContent(c); onCal() ? openItem(c.id, a) : goto(c.id);
   };
   ACT.ctOpen = (a) => { if (a.dataset.cid) onCal() ? openItem(a.dataset.cid, a) : goto(a.dataset.cid); };
