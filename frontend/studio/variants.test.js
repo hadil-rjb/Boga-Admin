@@ -163,3 +163,29 @@ describe('mergeLook (a template version on a design made from the template)', ()
     expect(mergeLook(other, tpl(), orange()).score).toBe(0);
   });
 });
+
+describe('right to left for Arabic designs', () => {
+  it('sets Arabic text right to left, right aligned, in an Arabic font, and breaks a disclaimer after each sentence', async () => {
+    const { rtlText } = await import('./variants.js');
+    const l = { type: 'text', text: 'تداول الفوركس وعقود الفروقات ينطوي على مخاطر. NeoMarkets مرخصة من هيئة السوق المالية (CMA).', size: 18, align: 'left', font: 'Inter', ls: 2 };
+    expect(rtlText(l, { arabic: 'Tajawal' })).toBe(true);
+    expect(l).toMatchObject({ dir: 'rtl', align: 'right', font: 'Tajawal', ls: 0 });
+    expect(l.text).toBe('تداول الفوركس وعقود الفروقات ينطوي على مخاطر.\nNeoMarkets مرخصة من هيئة السوق المالية (CMA).');
+    const c = { type: 'text', text: 'آخر ثلاث صفقات', size: 90, align: 'center', font: 'Cairo' }; rtlText(c); expect(c.align).toBe('center'); expect(c.text).toBe('آخر ثلاث صفقات');
+    const en = { type: 'text', text: 'neomarkets.ae', align: 'right' }; expect(rtlText(en)).toBe(false);
+  });
+  it('mirrors a footer row where the Arabic disclaimer sits left of the link', async () => {
+    const { fixRtl } = await import('./variants.js');
+    const pg = { layers: [
+      { id: 'd', type: 'text', text: 'تداول الفوركس ينطوي على مخاطر.', x: 60, y: 1250, w: 500, h: 40, size: 18, align: 'left' },
+      { id: 'u', type: 'text', text: 'neomarkets.ae', x: 800, y: 1255, w: 220, h: 30, size: 24, align: 'right' },
+      { id: 'h', type: 'text', text: 'آخر ثلاث صفقات', x: 60, y: 300, w: 960, h: 200, size: 90, align: 'right', dir: 'rtl', font: 'Cairo', lh: 1.3 },
+    ] };
+    const notes = fixRtl(pg, 1080, {});
+    const [d, u] = pg.layers;
+    expect(d.x).toBe(520); expect(d.align).toBe('right'); expect(d.dir).toBe('rtl');
+    expect(u.x).toBe(60); expect(u.align).toBe('left');
+    expect(notes.length).toBe(2);
+    expect(fixRtl({ layers: [{ type: 'text', text: 'Hello', x: 0, y: 0 }] }, 1080)).toEqual([]);
+  });
+});

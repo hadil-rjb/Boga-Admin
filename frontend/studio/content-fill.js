@@ -2,8 +2,8 @@
    carousel page uses, and whether text overflows its box. No DOM. */
 import { carouselSlides } from './content-model.js';
 
-export const ROLES = ['hook', 'title', 'body', 'cta', 'kicker', 'handle'];
-const NAME_ROLES = [[/^(headline|title|heading)$/i, 'title'], [/^(body|subtitle|text|description)$/i, 'body'], [/^(cta|button)$/i, 'cta'], [/^kicker$/i, 'kicker'], [/^(handle|footer)$/i, 'handle']];
+export const ROLES = ['hook', 'title', 'body', 'cta', 'kicker', 'handle', 'risk'];
+const NAME_ROLES = [[/^(headline|title|heading)$/i, 'title'], [/^(body|subtitle|text|description)$/i, 'body'], [/^(cta|button)$/i, 'cta'], [/^kicker$/i, 'kicker'], [/^(handle|footer)$/i, 'handle'], [/^(disclaimer|risk|risk line|legal|warning)$/i, 'risk']];
 
 export function layerRole(layer) {
   if (!layer || layer.type !== 'text') return null;
@@ -19,13 +19,13 @@ export function pageTemplates(n, tpl) {
   return Array.from({ length: n }, (_, i) => (i === 0 ? cover : i === n - 1 ? end : middle));
 }
 
-const TARGETS = { hook: ['hook', 'title'], title: ['title', 'hook'], body: ['body'], cta: ['cta'] };
+const TARGETS = { hook: ['hook', 'title'], title: ['title', 'hook'], body: ['body'], cta: ['cta'], risk: ['risk'] };
 /* on an end page the CTA may fall back to a title layer this pass left free (spec §6: the end slide's text → cta layer first) */
 const END_CTA = ['cta', 'title'];
 
 export function fillPage(layers, texts, place) {
   const unplaced = [], filled = new Set(), wrote = [];
-  for (const field of ['hook', 'title', 'body', 'cta']) {
+  for (const field of ['hook', 'title', 'body', 'cta', 'risk']) {
     if (texts[field] == null) continue;
     const text = String(texts[field]);
     let layer = null;
@@ -49,10 +49,12 @@ export function fillPage(layers, texts, place) {
 export function fillDesign(d, content, opts = {}) {
   const builtIn = opts.builtIn || [];
   const unplaced = [], filled = [];
+  // the risk line goes word for word into every page's disclaimer layer (a template's own disclaimer stays when there is none)
+  const risk = String((content.brief || {}).risk || '').trim();
   const run = (i, texts, place) => {
     const page = d.pages[i];
     if (!page) return;
-    const r = fillPage(page.layers, texts, place);
+    const r = fillPage(page.layers, risk ? { ...texts, risk } : texts, place);
     for (const u of r.unplaced) unplaced.push({ slide: i, ...u });
     for (const f of r.filled) filled.push({ slide: i, ...f });
   };

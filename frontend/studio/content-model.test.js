@@ -309,8 +309,10 @@ describe('briefSummary', () => {
     ]);
   });
   it('leaves missing items out; format is always there', () => {
-    expect(briefSummary({}, PF)).toEqual([{ k: 'format', label: 'Single' }]);
-    expect(briefSummary(null)).toEqual([{ k: 'format', label: 'Single' }]);
+    expect(briefSummary({}, PF)).toEqual([{ k: 'format', label: 'Static' }]);
+    expect(briefSummary(null)).toEqual([{ k: 'format', label: 'Static' }]);
+    expect(briefSummary({ brief: { format: 'reel' } })).toEqual([{ k: 'format', label: 'Reel' }]);
+    expect(briefSummary({ brief: { format: 'banana' } })).toEqual([{ k: 'format', label: 'Static' }]);
     expect(briefSummary({ brief: { pf: ['nope'] }, formula: { type: 'other' } }, PF).map((x) => x.k)).toEqual(['format']);
   });
   it('clips a long audience', () => {

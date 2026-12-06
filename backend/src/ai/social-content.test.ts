@@ -151,3 +151,20 @@ describe("questions", () => {
     expect(() => parseContentAnswer("questions", JSON.stringify(["Would you buy gold now?"]))).toThrow(ERR);
   });
 });
+
+describe("translate", () => {
+  it("asks for the post in the target language with its slides", () => {
+    const p = buildContentPrompt({ action: "translate", brand: "Boga", lang: "Arabic", copy: { hook: "Why now?", coverQ: "Cover?" }, slides: [{ type: "hook", title: "T", body: "B" }] });
+    expect(p.system).toContain("Translate this post into Arabic");
+    expect(p.system).toContain("؟");
+    expect(p.user).toContain('"coverQ":"Cover?"');
+    expect(p.user).toContain('"title":"T"');
+  });
+  it("reads the translation and rejects an empty one", () => {
+    const a: any = parseContentAnswer("translate", '{"copy":{"hook":"لماذا؟","caption":"نص"},"slides":[{"title":"خ","body":"ن"}]}');
+    expect(a.translation.copy.hook).toBe("لماذا؟");
+    expect(a.translation.copy.cta).toBe("");
+    expect(a.translation.slides).toEqual([{ title: "خ", body: "ن" }]);
+    expect(() => parseContentAnswer("translate", '{"copy":{}}')).toThrow();
+  });
+});
