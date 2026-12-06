@@ -17,7 +17,6 @@ import { toggleTheme } from "@/lib/theme";
 import { usePathname, useRouter } from "next/navigation";
 import { useArticleDrawer } from "@/components/ArticleDrawerHost";
 
-const BT: Record<string, string> = { overview: "Chatbot Overview", conversations: "Conversations", knowledge: "Knowledge base", settings: "Chatbot Settings" };
 const T: Record<string, [string, string]> = {
   "/articles": ["Articles", "Write, optimize and publish your blog content."],
   "/portfolio": ["Portfolio", "Manage the case studies shown on your portfolio."],
@@ -45,13 +44,9 @@ function Shell({ children }: { children: React.ReactNode }) {
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", vis); };
   }, []);
   const pn = usePathname();
-  // blog pages live under /blog (/blog, /blog/articles, …); the chatbot under /bot/<page>
-  const inBot = /^\/bot(\/|$)/.test(pn);
-  const path = inBot ? "/bot" : "/" + (pn.split("/")[2] || "");
-  const workspacePage = pn.split("/")[2];
-  const [h, sub] = inBot
-    ? [BT[workspacePage] || "Chatbot Admin", "Chatbot Admin workspace."]
-    : T[path] || [`Welcome back, ${user.name.split(" ")[0]}`, "Here’s how your content and SEO performance are doing."];
+  // blog pages live under /blog (/blog, /blog/articles, …)
+  const path = "/" + (pn.split("/")[2] || "");
+  const [h, sub] = T[path] || [`Welcome back, ${user.name.split(" ")[0]}`, "Here’s how your content and SEO performance are doing."];
   const can = user.role === "admin" || user.role === "editor";
   const others = viewers.filter((v) => !v.you);
   useEffect(() => { if (link && !/^\/blog\/(articles|calendar)/.test(location.pathname)) router.replace("/blog/articles"); }, [link, router, path]);
@@ -71,8 +66,8 @@ function Shell({ children }: { children: React.ReactNode }) {
           </>}
           actions={<>
             {!link && <NotificationBell />}
-            {can && !inBot && path === "/portfolio" && <button onClick={() => router.push("/blog/portfolio?new=1")} className={btn("primary")} aria-label="New Case Study"><Icon k="plus" /><span className="max-sm:hidden">New Case Study</span></button>}
-            {can && !inBot && path !== "/portfolio" && <button onClick={() => openNewArticle()} className={btn("primary")} aria-label="New Article"><Icon k="plus" /><span className="max-sm:hidden">New Article</span></button>}
+            {can && path === "/portfolio" && <button onClick={() => router.push("/blog/portfolio?new=1")} className={btn("primary")} aria-label="New Case Study"><Icon k="plus" /><span className="max-sm:hidden">New Case Study</span></button>}
+            {can && path !== "/portfolio" && <button onClick={() => openNewArticle()} className={btn("primary")} aria-label="New Article"><Icon k="plus" /><span className="max-sm:hidden">New Article</span></button>}
           </>}
         />
         <Suspense><OAuthResult /></Suspense>

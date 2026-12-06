@@ -7,17 +7,16 @@ import Icon, { IconKey } from "../Icon";
 import { Avatar } from "../split";
 
 /**
- * The one sidebar of every workspace (Blog Admin, Chatbot Admin, Social Media Admin):
+ * The one sidebar of every workspace (Blog Admin, Social Media Admin):
  * logo and workspace switcher, the workspace's pages, an optional footer block and the account menu.
  * Each workspace only passes its pages and account entries.
  */
-export type WorkspaceKey = "blog" | "chatbot" | "social";
+export type WorkspaceKey = "blog" | "social";
 export type NavItem = { key: string; label: string; href: string; icon: ReactNode; badge?: number; badgeLabel?: string; tag?: string };
 export type AccountItem = { label: string; icon: IconKey; href?: string; act?: string; onClick?: () => void; danger?: boolean };
 
 export const WORKSPACES: { key: WorkspaceKey; name: string; sub: string; icon: IconKey; href: string; soon?: boolean }[] = [
   { key: "blog", name: "Blog Admin", sub: "Content & Articles", icon: "doc", href: "/blog" },
-  { key: "chatbot", name: "Chatbot Admin", sub: "AI & Conversations", icon: "chat", href: "/bot/overview", soon: true },
   { key: "social", name: "Social Media Admin", sub: "Social & Publishing", icon: "globe", href: "/social-media" },
 ];
 
