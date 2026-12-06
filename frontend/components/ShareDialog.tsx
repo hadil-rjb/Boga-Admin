@@ -28,7 +28,7 @@ export default function ShareDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => { refresh().catch((e) => { toast(e.message); onClose(); }); /* eslint-disable-next-line */ }, []);
   useEffect(() => { const k = (e: KeyboardEvent) => e.key === "Escape" && onClose(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
   const link = !!S?.link.enabled;
-  const url = link && S?.link.token ? `${location.origin}/?share=${S.link.token}` : "";
+  const url = link && S?.link.token ? `${location.origin}/blog?share=${S.link.token}` : "";
   const copy = (txt: string, msg: string) => navigator.clipboard.writeText(txt).then(() => toast(msg), () => toast("Could not copy"));
   const wrap = async (fn: () => Promise<unknown>) => { try { await fn(); await refresh(); } catch (e: any) { toast(e.message); refresh().catch(() => {}); } };
 

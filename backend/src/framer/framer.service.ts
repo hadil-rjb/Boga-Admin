@@ -10,6 +10,8 @@ import { UpdateFramerSettingsDto } from "./dto/framer.dto";
 import { parseFramerProject, withFramer } from "./framer.client";
 import { validTz, zonedToUtc } from "./time";
 import { publicOrigin } from "../common/public-url";
+import { CaseStudy, CaseStudyDocument } from "../case-studies/case-study.schema";
+import { diffData, itemToCaseStudy, pickPortfolio } from "./portfolio-pull";
 import { diff, itemToArticle, type DiffField, type Fld, type Item, type Pulled, type Resolved } from "./pull";
 
 /** Champs de l'article → noms de champs Framer reconnus automatiquement (insensible à la casse). */
@@ -40,6 +42,7 @@ export class FramerService {
   constructor(
     @InjectModel(FramerSettings.name) private settings: Model<FramerSettingsDocument>,
     @InjectModel(Article.name) private articles: Model<ArticleDocument>,
+    @InjectModel(CaseStudy.name) private cases: Model<CaseStudyDocument>,
     private act: ActivityService,
     cfg: ConfigService,
   ) {
@@ -271,6 +274,59 @@ export class FramerService {
         updated++;
       }
       await this.act.record({ kind: "article", action: a ? "framer-pull-update" : "framer-pull-create", actorId: actor.id ?? undefined, actorName: actor.name, target: fields.title || slug, slug });
+    }
+    return { created, updated };
+  }
+
+  /* ───────────── « Get from Framer » pour le Portfolio (case studies) ───────────── */
+  /** Published items of the Portfolio collection as case study data. `collectionId` picks (and remembers) another collection. */
+  private async readPortfolio(collectionId?: string) {
+    const s = await this.load(), { url, key } = this.creds(s);
+    if (!url || !key) throw new BadRequestException("Framer is not configured (Settings → Framer)");
+    if (this.running) throw new BadRequestException("A Framer sync is in progress — try again in a moment");
+    this.running = true;
+    try {
+      const known = new Set<string>();
+      for (const c of await this.cases.find().select("data").lean()) Object.keys(c.data || {}).forEach((k) => known.add(k));
+      const r = await withFramer(url, key, async f => {
+        const collections: { id: string; name: string }[] = (await f.getCollections()).map((c: any) => ({ id: c.id, name: c.name }));
+        const pick = pickPortfolio(collections, collectionId || s.portfolioCollectionId);
+        if (!pick) return { collections, collection: null, items: [], drafts: 0 };
+        const col = await f.getCollection(pick.id);
+        const fields: Fld[] = await col.getFields();
+        const all: Item[] = await col.getItems();
+        const live = all.filter(i => !i.draft && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(i.slug ?? ""));
+        return { collections, collection: pick, items: live.map(i => ({ slug: i.slug, data: itemToCaseStudy(i, fields, known) })), drafts: all.length - live.length };
+      });
+      if (r.collection && r.collection.id !== s.portfolioCollectionId) await this.settings.updateOne({ _id: s._id }, { $set: { portfolioCollectionId: r.collection.id } });
+      return r;
+    } finally { this.running = false; }
+  }
+
+  async portfolioPreview(collectionId?: string) {
+    const { items, ...rest } = await this.readPortfolio(collectionId);
+    const have = new Map((await this.cases.find({ slug: { $in: items.map(i => i.slug) } }).lean()).map(c => [c.slug, c]));
+    const rows = items.map(i => {
+      const c = have.get(i.slug), changes = c ? diffData(c.data || {}, i.data) : [];
+      return { slug: i.slug, title: i.data["Project Title"] || i.slug, date: (i.data.Date || "").slice(0, 10), img: i.data.Cover || "", state: !c ? "new" : changes.length ? "changed" : "same", changes, status: c?.status ?? null };
+    });
+    const order = { new: 0, changed: 1, same: 2 } as const;
+    rows.sort((x, y) => order[x.state as keyof typeof order] - order[y.state as keyof typeof order] || y.date.localeCompare(x.date));
+    return { ...rest, items: rows };
+  }
+
+  /** New case studies are added as Live; existing ones take Framer's value for the fields that differ. Read again from Framer here. */
+  async portfolioApply(slugs: string[]) {
+    const want = new Set(slugs);
+    const { items } = await this.readPortfolio();
+    let created = 0, updated = 0;
+    for (const i of items.filter(x => want.has(x.slug))) {
+      const c = await this.cases.findOne({ slug: i.slug }).lean();
+      if (!c) { await this.cases.create({ slug: i.slug, status: "Live", title: i.data["Project Title"] || "", data: i.data }); created++; continue; }
+      const data = { ...(c.data || {}) };
+      for (const k of diffData(data, i.data)) data[k] = i.data[k];
+      await this.cases.updateOne({ slug: i.slug }, { $set: { data, title: data["Project Title"] || "", status: "Live" } });
+      updated++;
     }
     return { created, updated };
   }

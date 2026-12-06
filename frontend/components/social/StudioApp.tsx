@@ -1,7 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
+import AppSidebar from "@/components/shell/AppSidebar";
+import PageHeader from "@/components/shell/PageHeader";
 import { api, getToken } from "@/lib/api";
 import { persist, toLogin } from "@/lib/social/persist";
 import { applyWorkspace } from "@/lib/workspace";
@@ -90,10 +92,28 @@ function StudioSkeleton() {
  * navigation: on leave, destroy() removes everything the engine added to the page and the
  * workspace is saved; coming back resumes from memory.
  */
+type Chrome = { nav: { k: string; l: string; icon: string }[]; pending: number; usage: boolean; user: { name: string; email: string; avatar?: string } };
+
+/** What the studio engine tells the shared sidebar and top bar (see renderSide / route in studio/engine.js) */
+function useStudioChrome() {
+  const [side, setSide] = useState<Chrome>({ nav: [], pending: 0, usage: false, user: { name: "", email: "" } });
+  const [page, setPage] = useState("overview");
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const onSide = (e: Event) => setSide((e as CustomEvent<Chrome>).detail);
+    const onRoute = (e: Event) => { setPage((e as CustomEvent<string>).detail); setOpen(false); };
+    const onDrawer = (e: Event) => setOpen(!!(e as CustomEvent<boolean>).detail);
+    addEventListener("studio:side", onSide); addEventListener("studio:route", onRoute); addEventListener("studio:drawer", onDrawer);
+    return () => { removeEventListener("studio:side", onSide); removeEventListener("studio:route", onRoute); removeEventListener("studio:drawer", onDrawer); };
+  }, []);
+  return { side, page, open, setOpen };
+}
+
 export default function StudioApp() {
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const { side, page, open, setOpen } = useStudioChrome();
 
   // Layout effect: the studio is torn down in the same commit that shows the next page
   useLayoutEffect(() => {
@@ -132,10 +152,27 @@ export default function StudioApp() {
   return (
     <>
       <div id="shell">
-        <div className="scrim" id="scrim" hidden></div>
-        <aside className="side" id="side"></aside>
-        <div className="main">
-          <header className="top" id="top"></header>
+        <AppSidebar
+          workspace="social"
+          navId="nav"
+          items={side.nav.map((n) => ({
+            key: n.k, label: n.l, href: `#/${n.k}`,
+            icon: <span className="contents" dangerouslySetInnerHTML={{ __html: n.icon }} />,
+            ...(n.k === "content" && side.pending ? { badge: side.pending, badgeLabel: `${side.pending} post idea${side.pending === 1 ? "" : "s"} waiting` } : {}),
+          }))}
+          active={page}
+          user={side.user}
+          footer={<a className="sb-ug" id="sideUsage" href="#/usage" data-act="goUsage" title="Open AI usage" hidden={!side.usage} />}
+          account={[
+            { label: "Profile", icon: "user", act: "goProfile" },
+            ...(side.usage ? [{ label: "AI usage", icon: "chart" as const, act: "goUsage" }] : []),
+            { label: "Sign out", icon: "logout", act: "signOut", danger: true },
+          ]}
+          open={open}
+          onClose={() => setOpen(false)}
+        />
+        <div className="main max-w-full lg:ml-[272px]">
+          <PageHeader slots className="top" onMenu={() => setOpen(true)} onTheme={() => dispatchEvent(new CustomEvent("studio:theme"))} />
           <main id="view"></main>
         </div>
       </div>

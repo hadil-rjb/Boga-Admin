@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkContent, scoreLevel, failCount, CHECK_LABELS } from './formula-check.js';
+import { checkContent, scoreLevel, failCount, CHECK_LABELS, hasGemDetail, coverQuestion } from './formula-check.js';
 
 /** A clean gold carousel that passes every check */
 const clean = (o = {}) => ({
@@ -140,5 +140,33 @@ describe('scoreLevel and failCount', () => {
     const bad = withSlide(1, { title: '' });
     expect(failCount(bad)).toBe(1);
     expect(failCount({ ...bad, status: 'Idea' })).toBe(0);
+  });
+});
+
+describe('gem detail (single posts)', () => {
+  it('counts any number, a month, a weekday or a year as a concrete detail', () => {
+    expect(hasGemDetail('Help your users with just 3 things on screen.')).toBe(true);
+    expect(hasGemDetail('Every January, money goals top the list.')).toBe(true);
+    expect(hasGemDetail('Chaque janvier, les objectifs reviennent.')).toBe(true);
+    expect(hasGemDetail('Since 1971 the dollar floats.')).toBe(true);
+    expect(hasGemDetail('Clear finances start with clear design.')).toBe(false);
+    expect(hasGemDetail('')).toBe(false);
+  });
+  it('the body the AI fix wrote passes check 4', () => {
+    const c = { brief: { format: 'single' }, copy: { hook: 'New year, new money goals. Does your product make them easy?', body: 'Every January, money goals top the resolution list. Help your users set the first one with just 3 things on screen: one clear goal, one next step, one visible sign of progress.', cta: 'Explore cases', caption: '' }, formula: {} };
+    expect(checkContent(c, {}).checks.find((x) => x.id === 'gem').status).toBe('pass');
+  });
+});
+
+describe('cover question and gem message', () => {
+  it('coverQuestion: the cover question field, else the first question of the hook (single) or slide 1 (carousel)', () => {
+    expect(coverQuestion(clean())).toBe('Guess the year gold first hit $850: 1971, 1980 or 2011?');
+    expect(coverQuestion({ brief: { format: 'single' }, copy: { hook: 'Prices climb. Have you noticed it on phones? Read on.' }, formula: {} })).toBe('Have you noticed it on phones?');
+    expect(coverQuestion(clean({ formula: { ...clean().formula, coverQ: '' }, slides: [{ id: 'x', type: 'hook', title: 'Gold record. Which year was the last one?', body: '' }, ...clean().slides.slice(1)] }))).toBe('Which year was the last one?');
+    expect(coverQuestion({ copy: { hook: 'No question here' } })).toBe('');
+  });
+  it('the gem warning asks for a detail written in digits', () => {
+    const c = { brief: { format: 'single' }, copy: { hook: 'Hi?', body: 'Clear design matters.' }, formula: {} };
+    expect(checkContent(c).checks.find((x) => x.id === 'gem').why).toMatch(/add one concrete detail with a number or a date \(written in digits\)/);
   });
 });

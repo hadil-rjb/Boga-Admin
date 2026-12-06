@@ -34,7 +34,7 @@ function setup() {
   const settings = { findOne: () => ({ select: async () => ({ projectUrl: "https://framer.com/projects/x", apiKey: "", collectionId: "col", fieldMap: {}, timezone: "Africa/Tunis" }) }) };
   const act = { record: vi.fn(async () => {}) };
   process.env.FRAMER_API_KEY = "test-key";
-  const s = new FramerService(settings as any, articles as any, act as any, { getOrThrow: () => "secret", get: () => "" } as any);
+  const s = new FramerService(settings as any, articles as any, {} as any, act as any, { getOrThrow: () => "secret", get: () => "" } as any);
   return { s, db, act };
 }
 

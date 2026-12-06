@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { aiRequest, fieldRequest, cleanSuggestions, cleanSlides, cleanIssues, applyText, aiError, canInsert, draftRequest, applyDraft, agentDesignPrompt, GEM_PATTERNS, cleanGems, placeGem, gemsRequest, questionsRequest, Q_FIELDS, fixRequest } from './content-ai.js';
+import { aiRequest, cleanSuggestions, cleanSlides, aiError, draftRequest, applyDraft, agentDesignPrompt, questionsRequest, Q_FIELDS, fixRequest, copyEmpty, applyGenerated, copySnapshot, restoreCopy, autoFormula, applyFix, nextFix, formulaToast } from './content-ai.js';
+import { checkContent } from './formula-check.js';
 
 const c = { brief: { idea: 'i', pf: ['ig'], format: 'carousel' }, copy: { hook: 'Hook', body: 'B', cta: 'Buy', caption: 'C' },
   slides: [{ id: 'a', type: 'hook', title: '', body: '', linked: true }, { id: 'b', type: 'take', title: '', body: 'x', linked: true }] };
@@ -13,30 +14,15 @@ describe('content ai', () => {
     expect(r.field).toBeUndefined();
     expect(aiRequest('check', {}, {}).lang).toBe('English');
   });
-  it('field menu: suggest asks for options, the rest improve the typed text', () => {
-    expect(fieldRequest('hook', 'suggest', c, brand).action).toBe('hooks');
-    expect(fieldRequest('caption', 'suggest', c, brand).action).toBe('caption');
-    expect(fieldRequest('body', 'shorter', c, brand)).toMatchObject({ action: 'improve', field: 'body', text: 'B', style: 'shorter' });
-    expect(fieldRequest('nope', 'suggest', c, brand)).toBeNull();
-  });
   it('cleans untrusted responses', () => {
     expect(cleanSuggestions({ suggestions: [' a ', '', 3, null] })).toEqual(['a', '3']);
     expect(cleanSuggestions(null)).toEqual([]);
     expect(cleanSlides({ slides: [{ type: 'weird', title: 'T', body: '' }, { type: 'stat', title: '', body: '' }, null] })).toEqual([{ type: 'why', title: 'T', body: '', linked: false }]);
     expect(cleanSlides({ slides: [{ type: 'cta', title: 'C' }, { type: 'didyouknow', title: 'D' }] }).map((x) => x.type)).toEqual(['take', 'didyouknow']);
-    const i = cleanIssues({ issues: [{ field: 'hook', problem: 'p', fix: 'f' }, { field: 'slides', problem: 'q', fix: 'z' }, { field: 'cta', problem: '' }, { field: 'body', problem: 'r', fix: '' }] });
-    expect(i.map((x) => x.fixable)).toEqual([true, false, false]);
-  });
-  it('use replaces, insert appends on a new line', () => {
-    expect(applyText('old', 'new', 'use')).toBe('new');
-    expect(applyText('old  \n', 'new', 'insert')).toBe('old\nnew');
-    expect(applyText('  ', 'new', 'insert')).toBe('new');
-    expect(canInsert('body') && canInsert('caption') && !canInsert('hook')).toBe(true);
   });
   it('prototype keys are never fixable', () => {
-    const i = cleanIssues({ issues: [{ field: 'constructor', problem: 'p', fix: 'f' }, { field: 'toString', problem: 'p', fix: 'f' }] });
-    expect(i.map((x) => x.fixable)).toEqual([false, false]);
-    expect(fieldRequest('constructor', 'suggest', c, brand)).toBeNull();
+    expect(fixRequest({ fix: 'constructor', label: 'x', why: 'y' }, c, brand)).toBeNull();
+    expect(fixRequest({ fix: 'toString', label: 'x', why: 'y' }, c, brand)).toBeNull();
   });
   it('clips to the server limits and falls back to Brand', () => {
     const long = 'x'.repeat(5000);
@@ -85,61 +71,34 @@ describe('draft', () => {
 });
 
 describe('agentDesignPrompt', () => {
-  const single = { title: 'New Year', brief: { format: 'single', objective: 'Engagement', audience: 'Fintech founders', message: 'Wish a happy new year' }, copy: { hook: 'Happy New Year from UX Boğa', body: 'Thanks for a great year.', cta: 'Book a call', caption: 'long caption…' }, slides: [] };
-  it('asks for a from-scratch single post with the exact text, brand style and a self-check', () => {
+  const single = { title: 'New Year', brief: { format: 'single', objective: 'Engagement', audience: 'Fintech founders', message: 'Wish a happy new year' }, copy: { hook: 'Happy New Year from UX Boğa', body: 'Thanks for a great year. We helped twelve fintech teams ship clearer products and we cannot wait for what comes next.', cta: 'Book a call', caption: 'long caption…' }, slides: [] };
+  it('keeps the image short: a headline of 8 words or fewer, the body only as context, brand style and a self-check', () => {
     const t = agentDesignPrompt(single, { name: 'UX Boğa' }, { ratio: '4:5' });
     expect(t).toContain('single post');
     expect(t).toContain('4:5');
-    expect(t).toContain('“Happy New Year from UX Boğa”');
+    expect(t).toContain('Headline: “Happy New Year from UX Boğa”'); // short enough: used as written
+    expect(t).toMatch(/8 words/);
+    expect(t).toMatch(/not on the image|caption/i);
+    expect(t).not.toMatch(/^Body: /m); // the body is never listed as on-image text
     expect(t).toContain('“Book a call”');
     expect(t).toMatch(/from scratch/i);
-    expect(t).toMatch(/brand/i);
     expect(t).toMatch(/check_design/);
-    expect(t).not.toContain('long caption'); // the caption is for the post text, not the design
+    expect(t).not.toContain('long caption');
   });
-  it('lists every carousel slide in order and the style note', () => {
-    const c = { ...single, brief: { ...single.brief, format: 'carousel' }, slides: [{ type: 'hook', title: 'One', body: '' }, { type: 'point', title: 'Two', body: 'Detail' }, { type: 'cta', title: 'Three', body: '' }] };
+  it('asks to shorten a long hook for the image instead of printing it whole', () => {
+    const long = { ...single, copy: { ...single.copy, hook: 'New year, new money goals. Does your fintech product make them easy to set?' } };
+    const t = agentDesignPrompt(long, { name: 'B' }, {});
+    expect(t).toMatch(/shorten/i);
+    expect(t).not.toContain('Headline: “New year, new money goals. Does your fintech product make them easy to set?”');
+  });
+  it('lists every carousel slide in order, short, with the style note', () => {
+    const c = { ...single, brief: { ...single.brief, format: 'carousel' }, slides: [{ type: 'hook', title: 'One', body: '' }, { type: 'why', title: 'Two', body: 'Detail' }, { type: 'take', title: 'Three', body: '' }] };
     const t = agentDesignPrompt(c, { name: 'B' }, { ratio: '1:1', note: 'dark and calm' });
     expect(t).toContain('3-slide carousel');
     expect(t.indexOf('“One”')).toBeLessThan(t.indexOf('“Two”'));
     expect(t).toContain('“Detail”');
     expect(t).toContain('dark and calm');
-  });
-});
-
-describe('gems', () => {
-  it('has the six gem patterns', () => {
-    expect(Object.keys(GEM_PATTERNS)).toEqual(['last', 'number', 'daily', 'why', 'turn', 'who']);
-    expect(GEM_PATTERNS.number).toBe('The number made real');
-  });
-  it('cleans gems: known patterns, text only, at most 5', () => {
-    const g = cleanGems({ gems: [{ pattern: 'last', text: ' Last spike was 1980 ' }, { pattern: 'bogus', text: 'x' }, { pattern: 'who', text: '' }, null, ...Array.from({ length: 6 }, (_, i) => ({ pattern: 'why', text: 'w' + i }))] });
-    expect(g[0]).toEqual({ pattern: 'last', text: 'Last spike was 1980' });
-    expect(g).toHaveLength(5);
-    expect(g.some((x) => x.pattern === 'bogus')).toBe(false);
-    expect(cleanGems(null)).toEqual([]);
-  });
-  it('a gem goes into the first empty value slide', () => {
-    const L = [{ id: 'h', type: 'hook', title: 'H' }, { id: 'w', type: 'why', title: 'typed', body: '' }, { id: 's', type: 'story', title: '', body: '' }, { id: 't', type: 'take', title: '', linked: true }];
-    const r = placeGem(L, 'Gold was fixed at $35');
-    expect(r.index).toBe(2);
-    expect(r.slides[2]).toMatchObject({ id: 's', type: 'story', body: 'Gold was fixed at $35' });
-    expect(r.slides[1]).toBe(L[1]); expect(L[2].body).toBe('');
-  });
-  it('with no empty value slide, a Did you know slide is added before the closing take', () => {
-    const L = [{ id: 'h', type: 'hook', title: 'H' }, { id: 't', type: 'take', title: '', linked: true }];
-    const r = placeGem(L, 'All gold fits in a 22 m cube');
-    expect(r.index).toBe(1);
-    expect(r.slides.map((s) => s.type)).toEqual(['hook', 'didyouknow', 'take']);
-    expect(r.slides[1]).toMatchObject({ body: 'All gold fits in a 22 m cube', title: '' });
-    expect(placeGem([], 'g').slides.map((s) => s.type)).toEqual(['didyouknow']);
-  });
-  it('the gems request carries the content type and the sources', () => {
-    const r = gemsRequest({ ...c, formula: { type: 'news' }, sources: [{ label: 'Reuters', url: 'https://r.com/a' }, { label: '', url: 'bad' }] }, brand);
-    expect(r.action).toBe('gems');
-    expect(r.brief.type).toBe('news');
-    expect(r.sources).toEqual(['Reuters https://r.com/a']);
-    expect(aiRequest('slides', { ...c, formula: { type: 'recap' } }, brand).brief.type).toBe('recap');
+    expect(t).toMatch(/20 words/);
   });
 });
 
@@ -175,5 +134,96 @@ describe('fixRequest (Fix with AI on a formula check)', () => {
   it('null without a fixable field', () => {
     expect(fixRequest({ why: 'x' }, c, brand)).toBeNull();
     expect(fixRequest({ why: 'x', fix: 'slides' }, c, brand)).toBeNull();
+  });
+});
+
+describe('Generate / Regenerate', () => {
+  const draft = { brief: { audience: 'Founders', message: 'M' }, copy: { hook: 'H2', body: 'B2', cta: 'Go', caption: 'Cap2' },
+    slides: [{ type: 'hook', title: 'S1', body: '' }, { type: 'weird', title: 'S2', body: 'b' }] };
+  it('copyEmpty: all four empty, a CTA that is only the brand default counts as empty', () => {
+    expect(copyEmpty({ copy: {} })).toBe(true);
+    expect(copyEmpty({ copy: { hook: ' ', cta: 'Join' } }, 'Join')).toBe(true);
+    expect(copyEmpty({ copy: { cta: 'Join' } })).toBe(false);
+    expect(copyEmpty({ copy: { caption: 'x' } }, 'Join')).toBe(false);
+    expect(copyEmpty(null)).toBe(true);
+  });
+  it('replaces the copy and a carousel\'s slides, fills an empty brief, moves Idea to Writing', () => {
+    const n = applyGenerated({ ...c, status: 'Idea', brief: { ...c.brief, message: 'Typed' } }, draft);
+    expect(n.copy).toEqual({ hook: 'H2', body: 'B2', cta: 'Go', caption: 'Cap2' });
+    expect(n.brief).toMatchObject({ message: 'Typed', audience: 'Founders' });
+    expect(n.slides.map((s) => [s.type, s.title, s.linked])).toEqual([['hook', 'S1', false], ['why', 'S2', false]]);
+    expect(n.status).toBe('Writing');
+    expect(c.copy.hook).toBe('Hook'); // the input is not changed
+  });
+  it('a single post keeps its slides; a field the AI left empty keeps its text; no copy is null', () => {
+    const one = { status: 'Approved', brief: { format: 'single' }, copy: { hook: 'Old', body: 'Keep' }, slides: [] };
+    const n = applyGenerated(one, { copy: { hook: 'New', body: ' ' }, slides: draft.slides });
+    expect(n.copy).toMatchObject({ hook: 'New', body: 'Keep' });
+    expect(n.slides).toEqual([]); expect(n.status).toBe('Approved');
+    expect(applyGenerated(one, { copy: { hook: '' } })).toBeNull();
+    expect(applyGenerated(one, null)).toBeNull();
+    expect(applyGenerated({ ...c }, { copy: { hook: 'X' } }).slides).toBe(c.slides); // no new slides: the old ones stay
+  });
+  it('undo puts back the exact copy, slides, brief and an Idea status', () => {
+    const before = { ...c, status: 'Idea', brief: { ...c.brief, audience: '' } }, snap = copySnapshot(before);
+    const back = restoreCopy(applyGenerated(before, draft), snap);
+    expect(back.copy).toEqual(c.copy); expect(back.slides).toEqual(c.slides); expect(back.slides[0]).not.toBe(c.slides[0]);
+    expect(back.brief.audience).toBe(''); expect(back.status).toBe('Idea');
+    expect(restoreCopy({ ...before, status: 'In review' }, snap).status).toBe('In review');
+  });
+});
+
+describe('generate to the formula', () => {
+  const single = (o = {}) => ({ brief: { format: 'single', message: 'm' }, formula: {},
+    copy: { hook: 'Prices keep climbing. Have you noticed it on phones?', body: 'Phones cost more than in 2020.', cta: 'Tell us', caption: 'Phones are pricier.\n#tech' }, ...o });
+  it('autoFormula puts the hook\'s question first in the caption (check 9 passes)', () => {
+    const { content: n, fixed } = autoFormula(single());
+    expect(n.copy.caption).toBe('Have you noticed it on phones?\nPhones are pricier.\n#tech');
+    expect(fixed).toEqual(['caption']);
+    expect(checkContent(n).checks.find((x) => x.id === 'caption').status).toBe('pass');
+  });
+  it('autoFormula moves the question up instead of repeating it', () => {
+    const n = autoFormula(single({ copy: { ...single().copy, caption: 'Phones are pricier.\nHave you noticed it on phones? Tell us.\n#tech' } })).content;
+    expect(n.copy.caption).toBe('Have you noticed it on phones?\nPhones are pricier.\nTell us.\n#tech');
+    const m = autoFormula(single({ copy: { ...single().copy, caption: 'Phones are pricier.\nHave you noticed it on phones?' } })).content;
+    expect(m.copy.caption).toBe('Have you noticed it on phones?\nPhones are pricier.');
+  });
+  it('autoFormula leaves a passing caption, an empty caption and a missing question alone', () => {
+    const ok = single({ copy: { ...single().copy, caption: 'Have you noticed it on phones?\n#tech' } });
+    expect(autoFormula(ok)).toEqual({ content: ok, fixed: [] });
+    const empty = single({ copy: { ...single().copy, caption: '' } });
+    expect(autoFormula(empty).fixed).toEqual([]);
+    const noQ = single({ copy: { ...single().copy, hook: 'Prices keep climbing' } });
+    expect(autoFormula(noQ).fixed).toEqual([]);
+  });
+  it('autoFormula writes a spelled-out number in digits when the body has no concrete detail', () => {
+    const n = autoFormula(single({ copy: { ...single().copy, caption: 'Have you noticed it on phones?', body: 'Three things raise phone prices: chips, two-thirds of the parts and shipping.' } }));
+    expect(n.content.copy.body).toBe('3 things raise phone prices: chips, two-thirds of the parts and shipping.');
+    expect(n.fixed).toEqual(['body']);
+    expect(autoFormula(single({ copy: { ...single().copy, caption: 'Have you noticed it on phones?', body: 'No one knows why.' } })).fixed).toEqual([]);
+  });
+  it('applyFix writes a copy field or a question', () => {
+    const c0 = single();
+    expect(applyFix(c0, 'body', 'New').copy.body).toBe('New');
+    expect(applyFix(c0, 'coverQ', 'Q?').formula.coverQ).toBe('Q?');
+    expect(c0.copy.body).toBe('Phones cost more than in 2020.');
+    expect(applyFix(c0, 'nope', 'x')).toBe(c0);
+  });
+  it('nextFix: the first failing (then warning) check with a fix whose field was not tried yet', () => {
+    const r = { checks: [{ id: 'a', status: 'warn', fix: 'body' }, { id: 'b', status: 'fail' }, { id: 'c', status: 'fail', fix: 'caption' }, { id: 'd', status: 'pass', fix: 'hook' }] };
+    expect(nextFix(r).id).toBe('c');
+    expect(nextFix(r, new Set(['caption'])).id).toBe('a');
+    expect(nextFix(r, new Set(['caption', 'body']))).toBeNull();
+  });
+  it('formulaToast says the score and how many checks are left', () => {
+    expect(formulaToast(false, { score: 7, total: 7 })).toBe('Copy generated · Formula 7/7');
+    expect(formulaToast(true, { score: 6, total: 7 })).toBe('Copy regenerated · Formula 6/7 — 1 check left');
+    expect(formulaToast(false, { score: 5, total: 7 })).toBe('Copy generated · Formula 5/7 — 2 checks left');
+  });
+  it('one undo also puts back the cover and closing questions', () => {
+    const before = single({ formula: { coverQ: '', closeQ: 'Old?', coverType: 'personal' } }), snap = copySnapshot(before);
+    const after = applyFix(applyFix(before, 'coverQ', 'New?'), 'closeQ', 'X?');
+    const back = restoreCopy({ ...after, formula: { ...after.formula, coverType: 'side' } }, snap);
+    expect(back.formula).toEqual({ coverQ: '', closeQ: 'Old?', coverType: 'side' });
   });
 });

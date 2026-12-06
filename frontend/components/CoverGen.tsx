@@ -47,7 +47,7 @@ export default function CoverGen({ title, slug, ensurePrompt, onUse }: { title: 
       {ok && <div className="flex flex-wrap items-center gap-2"><span className={ck} title="Image model">{ai!.hf!.model}</span>{P && <><span className={ck} title="Aspect ratio measured on your covers">{P.ratio}</span><Swatch colors={P.palette} n={5} /></>}</div>}
       <div className="flex flex-wrap items-center gap-2">
         <PillBtn disabled={busy || !ok} onClick={gen}><Icon k="sparkles" size={16} />{busy ? "Generating image…" : cg.length ? "Generate another" : "Generate cover image"}</PillBtn>
-        {!ok && <span className="text-xs text-text-3">{!ai ? "Loading…" : user.role === "admin" ? <><Link href="/settings?s=cover" className="cursor-pointer text-accent">Set up Hugging Face</Link> to generate images.</> : "Ask the owner to connect Hugging Face."}</span>}
+        {!ok && <span className="text-xs text-text-3">{!ai ? "Loading…" : user.role === "admin" ? <><Link href="/blog/settings?s=cover" className="cursor-pointer text-accent">Set up Hugging Face</Link> to generate images.</> : "Ask the owner to connect Hugging Face."}</span>}
         {busy && <span className="text-xs text-text-3">This usually takes 10–40 seconds…</span>}
       </div>
       {(cg.length > 0 || busy) && (

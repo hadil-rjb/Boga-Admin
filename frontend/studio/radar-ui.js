@@ -137,7 +137,7 @@ export function installRadar(ctx) {
   const tag = (inner) => `<span class="st-mtag">${inner}</span>`;
   const sourceHTML = (s) => { const m = String(s || '').match(/https?:\/\/[^\s,;]+/i); return m ? `${esc(s.replace(m[0], '').trim())} <a href="${esc(m[0])}" target="_blank" rel="noopener noreferrer">${esc(m[0])}</a>` : esc(s); };
   const contentOf = (id) => (S.contents || []).find((c) => c.id === id);
-  function openContent(id, el) { if (STV.openContent) STV.openContent(id, el); else location.hash = '#/content/' + encodeURIComponent(id); }
+  function openContent(id, el) { if (STV.openContent) STV.openContent(id, el); else location.hash = '#/content?content=' + encodeURIComponent(id); }
   function makePost(e, from) {
     if (ro()) return toast('View only: ask an Owner or Editor');
     const have = e.contentId && contentOf(e.contentId);

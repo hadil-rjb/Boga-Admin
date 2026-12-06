@@ -88,6 +88,19 @@ describe("parseContentAnswer draft and pillars", () => {
     expect(d.user).toMatch(/ANGLE-X[\s\S]*WHY-Y[\s\S]*S-Z/);
     expect(buildContentPrompt({ ...base, action: "pillars" }).system).toContain("3 to 6");
   });
+  it("writes the draft to the Content Formula from the start", () => {
+    const s = buildContentPrompt({ ...base, action: "draft" }).system;
+    expect(s).toMatch(/hook ends with one easy question/i);
+    expect(s).toMatch(/without swiping/i);
+    expect(s).toMatch(/caption.*line 1.*exact.*question/i);
+    expect(s).toMatch(/2 to 3 keyword lines/i);
+    expect(s).toMatch(/concrete detail.*number.*date.*month.*digits/i);
+    expect(s).toMatch(/buy\/sell.*forecasts.*urgency.*guarantees.*comment YES/i);
+    expect(s).not.toMatch(/15 to 25 words/);
+    const car = buildContentPrompt({ ...base, action: "draft", brief: { ...base.brief, format: "carousel" } as any }).system;
+    expect(car).toMatch(/15 to 25 words/);
+    expect(car).toMatch(/slide 1.*question/i);
+  });
 });
 
 describe("formula slides and gems", () => {

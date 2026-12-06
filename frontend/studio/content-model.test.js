@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { canMove, readyToSend, carouselSlides, ideaId, migrateIdeas, ideasFrom, designGone, newContent,
   starterSlides, editSlides, moveSlide, captionRoom, slideHint, statusMoves, newSlide, withBrandDefaults,
   CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, SLIDE_TYPES, SLIDE_LABELS, migrateSlideType, migrateSlides,
-  slideWords, CONTENT_TYPES, formulaPlan, applyPlan, sourceOk, VALUE_TYPES, Q_TYPES, coverRotation, captionWithQ } from './content-model.js';
+  slideWords, CONTENT_TYPES, formulaPlan, applyPlan, sourceOk, VALUE_TYPES, Q_TYPES, coverRotation, captionWithQ, briefSummary } from './content-model.js';
 
 describe('content model', () => {
   it('only Owners approve', () => {
@@ -293,5 +293,29 @@ describe('question helper', () => {
     expect(captionWithQ('', 'Guess?')).toBe('Guess?');
     expect(captionWithQ('Guess?\nBody', ' Guess? ')).toBe('Guess?\nBody');
     expect(captionWithQ('Body', '')).toBe('Body');
+  });
+});
+
+describe('briefSummary', () => {
+  const PF = { instagram: { n: 'Instagram' }, linkedin: { n: 'LinkedIn' } };
+  it('lists objective, format, networks, audience and type in order', () => {
+    const c = { brief: { objective: 'Leads', format: 'carousel', pf: ['linkedin', 'tiktok', 'instagram'], audience: '  Retail\n investors ' }, formula: { type: 'news' } };
+    expect(briefSummary(c, PF)).toEqual([
+      { k: 'objective', label: 'Leads' },
+      { k: 'format', label: 'Carousel' },
+      { k: 'networks', nets: ['linkedin', 'instagram'], label: 'LinkedIn, Instagram' },
+      { k: 'audience', label: 'Retail investors', full: 'Retail investors' },
+      { k: 'type', label: 'News' },
+    ]);
+  });
+  it('leaves missing items out; format is always there', () => {
+    expect(briefSummary({}, PF)).toEqual([{ k: 'format', label: 'Single' }]);
+    expect(briefSummary(null)).toEqual([{ k: 'format', label: 'Single' }]);
+    expect(briefSummary({ brief: { pf: ['nope'] }, formula: { type: 'other' } }, PF).map((x) => x.k)).toEqual(['format']);
+  });
+  it('clips a long audience', () => {
+    const a = 'Young professionals who just opened their first brokerage account';
+    const x = briefSummary({ brief: { audience: a } }, PF, 20).find((i) => i.k === 'audience');
+    expect(x.label.length).toBe(20); expect(x.label.endsWith('…')).toBe(true); expect(x.full).toBe(a);
   });
 });

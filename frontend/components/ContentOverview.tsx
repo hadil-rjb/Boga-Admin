@@ -73,7 +73,7 @@ export default function ContentOverview() {
 
       {!A.length ? (
         <EmptyState icon="chart" title="No articles yet" text="Your published, scheduled and draft articles will be charted here, month by month.">
-          <Button variant="primary" onClick={() => openNewArticle()}><Icon k="plus" />Write your first article</Button><LinkBtn href="/calendar?ideas=1">Get AI ideas</LinkBtn>
+          <Button variant="primary" onClick={() => openNewArticle()}><Icon k="plus" />Write your first article</Button><LinkBtn href="/blog/calendar?ideas=1">Get AI ideas</LinkBtn>
         </EmptyState>
       ) : <>
       {/* Indicateurs */}

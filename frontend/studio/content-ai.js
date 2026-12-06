@@ -1,23 +1,20 @@
 /* ============================================================
-   Studio Content AI: pure helpers for the AI rail (no DOM). Builds the POST /ai/social-content body from the content
-   and the brand, validates what comes back (it is untrusted text) and works out what Use / Insert / Fix would write,
-   so the UI never overwrites a field without a visible, undoable step. Unit-tested (content-ai.test.js).
+   Studio Content AI: pure helpers for the content modal's AI (no DOM). Builds the POST /ai/social-content body from the
+   content and the brand, validates what comes back (it is untrusted text) and works out what Generate / Regenerate and
+   a formula check's Fix write, so every AI change is one visible, undoable step. Unit-tested (content-ai.test.js).
    ============================================================ */
-import { carouselSlides, newSlide, migrateSlideType, sourceOk, VALUE_TYPES, Q_TYPES } from './content-model.js';
+import { carouselSlides, newSlide, migrateSlideType, Q_TYPES } from './content-model.js';
+import { coverQuestion, captionStartsWithQ, hasGemDetail } from './formula-check.js';
 
 const str = (v) => (v == null ? '' : String(v));
 const clip = (v, n) => str(v).slice(0, n);
 const NETS = ['ig', 'li', 'x', 'fb', 'tt', 'tg', 'yt'];
 
-/** Field label (rail and menu) -> content path; the server names fields hook/body/cta/caption/slides */
+/** Copy field -> content path; the server names fields hook/body/cta/caption/slides */
 export const AI_FIELDS = { hook: 'copy.hook', body: 'copy.body', cta: 'copy.cta', caption: 'copy.caption' };
 export const AI_FIELD_LABEL = { hook: 'Hook', body: 'Body', cta: 'Call to action', caption: 'Caption', slides: 'Slides', coverQ: 'Cover question', closeQ: 'Closing question' };
-/** The question helper's fields (rail cards) -> content path */
+/** The cover / closing question fields -> content path */
 export const Q_FIELDS = { coverQ: 'formula.coverQ', closeQ: 'formula.closeQ' };
-/** Field ✦ menu: label and what it sends (`style` set means action 'improve') */
-export const FIELD_STYLES = [['suggest', 'Suggest'], ['improve', 'Improve'], ['shorter', 'Shorter'], ['punchier', 'Punchier'], ['voice', 'Match brand voice']];
-/** Only body and caption take Insert (append on a new line) */
-export const canInsert = (field) => field === 'body' || field === 'caption';
 
 /** The request body. `field`/`text`/`style` are only for 'improve'; slides are the ones the page shows (links resolved) */
 export function aiRequest(action, content, brand = {}, extra = {}) {
@@ -36,14 +33,6 @@ export function aiRequest(action, content, brand = {}, extra = {}) {
   if (extra.text != null) body.text = clip(extra.text, 2200);
   if (extra.style) body.style = extra.style;
   return body;
-}
-
-/** The field menu choice as a request: Suggest asks for options for that field, the rest improve the typed text */
-export function fieldRequest(field, mode, content, brand) {
-  const path = Object.hasOwn(AI_FIELDS, field) ? AI_FIELDS[field] : null; if (!path) return null;
-  const text = path.split('.').reduce((x, k) => (x == null ? x : x[k]), content) || '';
-  if (mode === 'suggest') return aiRequest(field === 'hook' ? 'hooks' : field, content, brand);
-  return aiRequest('improve', content, brand, { field, text, style: mode });
 }
 
 /**
@@ -76,23 +65,6 @@ export function cleanSlides(r) {
   })).filter((s) => s.title || s.body);
 }
 
-/** The six gem patterns of the Content Formula (each value slide carries one) */
-export const GEM_PATTERNS = { last: 'The last time it happened', number: 'The number made real', daily: 'The link to daily life', why: 'The simple why', turn: 'The turning point', who: 'Who is behind it' };
-
-/** Gems from a response: known pattern and some text, at most 5 */
-export function cleanGems(r) {
-  return ((r && r.gems) || []).filter((g) => g && typeof g === 'object' && Object.hasOwn(GEM_PATTERNS, g.pattern) && str(g.text).trim())
-    .map((g) => ({ pattern: g.pattern, text: str(g.text).trim() })).slice(0, 5);
-}
-
-/** The 'gems' request: the normal body plus the content's sources (label and link) as facts to build on */
-export function gemsRequest(content, brand) {
-  const body = aiRequest('gems', content, brand);
-  const sources = ((content && content.sources) || []).filter(sourceOk).map((s) => clip(`${str(s.label).trim()} ${str(s.url).trim()}`.trim(), 200)).slice(0, 8);
-  if (sources.length) body.sources = sources;
-  return body;
-}
-
 /**
  * The 'questions' request for the cover or closing question (field cover|close): 3 questions of the hook type `qtype`
  * when it is allowed for that field (else any allowed type), built on the question typed so far.
@@ -105,40 +77,10 @@ export function questionsRequest(content, brand, field, qtype) {
   return body;
 }
 
-/**
- * The slide list with a gem placed: { slides, index }. It goes into the body of the first empty value slide
- * (why/story/timeline/didyouknow/comparison), else a new Did you know slide before a closing take (or at the end).
- * Other slides stay the same objects.
- */
-export function placeGem(list, text) {
-  const L = (list || []).slice(), t = str(text).trim();
-  const empty = (s) => !str(s.title).trim() && !str(s.body).trim();
-  const i = L.findIndex((s) => s && VALUE_TYPES.includes(migrateSlideType(s.type)) && empty(s));
-  if (i >= 0) { L[i] = { ...L[i], body: t }; return { slides: L, index: i }; }
-  const last = L[L.length - 1], at = last && migrateSlideType(last.type) === 'take' ? L.length - 1 : L.length;
-  L.splice(at, 0, newSlide('didyouknow', { body: t }));
-  return { slides: L, index: at };
-}
-
-/** Issues from a response; `fixable` when the field is a text field and a fix is given (slides: shown without Fix) */
-export function cleanIssues(r) {
-  return ((r && r.issues) || []).filter((i) => i && typeof i === 'object' && str(i.problem).trim()).map((i) => {
-    const field = str(i.field), fix = str(i.fix).trim();
-    return { field, problem: str(i.problem).trim(), fix, fixable: Object.hasOwn(AI_FIELDS, field) && !!fix };
-  });
-}
-
-/** The text a field gets from Use (replace) or Insert (append on a new line); `prev` stays for Undo */
-export function applyText(current, text, mode) {
-  const cur = str(current), t = str(text);
-  if (mode === 'insert') return cur.trim() ? cur.replace(/\s+$/, '') + '\n' + t : t;
-  return t;
-}
-
 /** A user-facing message for a failed call; a missing key points to Settings → AI */
 export function aiError(e) {
   const m = (e && e.message) || 'The AI could not answer';
-  return /api key|settings → ai/i.test(m) ? 'No AI key yet. Add a key in Settings → AI assistant to use suggestions.' : m;
+  return /api key|settings → ai/i.test(m) ? 'No AI key yet. Add a key in Settings → AI assistant to use the AI.' : m;
 }
 
 /** One source of a proposal as a short line: a string stays, a { kind, label } becomes its label */
@@ -169,28 +111,122 @@ export function applyDraft(content, draft) {
   return c;
 }
 
+const COPY_KEYS = ['hook', 'body', 'cta', 'caption'];
+/** Hook, body, CTA and caption all empty (a CTA that is only the brand's default counts as empty): Generate, else Regenerate */
+export function copyEmpty(content, brandCta = '') {
+  const cp = (content && content.copy) || {}, def = str(brandCta).trim();
+  return COPY_KEYS.every((k) => { const t = str(cp[k]).trim(); return !t || (k === 'cta' && !!def && t === def); });
+}
+
+/**
+ * Generate / Regenerate: a copy of the content with the 'draft' answer in it. Hook, body, CTA and caption are replaced
+ * (a field the AI left empty keeps its text), a carousel's slides are replaced by the new ones (when it sent some), an
+ * empty key message / audience is filled; Idea becomes Writing. null when the answer has no copy at all.
+ */
+export function applyGenerated(content, draft) {
+  const d = draft && typeof draft === 'object' ? draft : {}, dc = d.copy && typeof d.copy === 'object' ? d.copy : {};
+  const next = Object.fromEntries(COPY_KEYS.map((k) => [k, str(dc[k]).trim()]));
+  if (!COPY_KEYS.some((k) => next[k])) return null;
+  const c = { ...content, brief: { ...(content.brief || {}) }, copy: { ...(content.copy || {}) } };
+  for (const k of COPY_KEYS) if (next[k]) c.copy[k] = next[k];
+  for (const k of ['audience', 'message']) { const t = str((d.brief || {})[k]).trim(); if (t && !str(c.brief[k]).trim()) c.brief[k] = t; }
+  if (c.brief.format === 'carousel') {
+    const slides = cleanSlides(d).map((s) => newSlide(s.type, { title: s.title, body: s.body, linked: false }));
+    if (slides.length) c.slides = slides;
+  }
+  if (c.status === 'Idea') c.status = 'Writing';
+  return c;
+}
+
+/**
+ * What Undo after Generate / Regenerate puts back: the copy, the slides, the brief's audience / key message, the cover
+ * and closing questions (the formula auto-fix may write them) and the status
+ */
+export function copySnapshot(content) {
+  const c = content || {}, b = c.brief || {}, f = c.formula || {};
+  return { copy: { ...(c.copy || {}) }, slides: (c.slides || []).map((s) => ({ ...s })), audience: b.audience, message: b.message, coverQ: f.coverQ, closeQ: f.closeQ, status: c.status };
+}
+/** A copy of the content with a snapshot put back (Writing goes back to Idea only when the snapshot was an Idea) */
+export function restoreCopy(content, snap) {
+  const c = { ...content, brief: { ...(content.brief || {}), audience: snap.audience, message: snap.message }, copy: { ...snap.copy }, slides: snap.slides.map((s) => ({ ...s })) };
+  if ('coverQ' in snap || 'closeQ' in snap) {
+    const f = { ...(content.formula || {}) };
+    for (const k of ['coverQ', 'closeQ']) { if (snap[k] === undefined) delete f[k]; else f[k] = snap[k]; }
+    c.formula = f;
+  }
+  if (snap.status === 'Idea' && c.status === 'Writing') c.status = 'Idea';
+  return c;
+}
+
+/* ---------- Generate to the formula: deterministic fixes, then at most 2 AI fixes, one Undo ---------- */
+const NUM_WORDS = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+const NUM_RX = new RegExp(String.raw`(?<![\p{L}\p{N}-])(${Object.keys(NUM_WORDS).join('|')})(?![\p{L}\p{N}-])`, 'iu');
+
+/**
+ * The safe, meaning-keeping fixes after Generate: the caption gets the cover question (the same one check 9 reads) as
+ * line 1, moved up rather than repeated; a single post's body with no concrete detail gets its first spelled-out number
+ * (two to twelve) in digits. Returns { content, fixed } (fixed: the fields changed; the same content when none).
+ */
+export function autoFormula(content) {
+  let c = content || {}; const fixed = [];
+  const q = coverQuestion(c), cap = str((c.copy || {}).caption).trim();
+  if (q && cap && !captionStartsWithQ(cap, q)) {
+    const rest = cap.split('\n').map((l) => (l.includes(q) ? l.replace(q, '').trim() || null : l)).filter((l) => l !== null);
+    c = { ...c, copy: { ...c.copy, caption: [q, ...rest].join('\n') } }; fixed.push('caption');
+  }
+  const body = str((c.copy || {}).body);
+  if ((c.brief || {}).format !== 'carousel' && body.trim() && !hasGemDetail(body) && NUM_RX.test(body)) {
+    c = { ...c, copy: { ...c.copy, body: body.replace(NUM_RX, (w) => String(NUM_WORDS[w.toLowerCase()])) } }; fixed.push('body');
+  }
+  return { content: c, fixed };
+}
+
+/** A copy of the content with an AI fix written into its field (copy field or cover / closing question); unknown field: unchanged */
+export function applyFix(content, field, text) {
+  const path = AI_FIELDS[field] || Q_FIELDS[field]; if (!path) return content;
+  const [k1, k2] = path.split('.');
+  return { ...content, [k1]: { ...(content[k1] || {}), [k2]: str(text) } };
+}
+
+/** The next check the AI should fix after Generate: failing before warning, with a fix field not tried yet; null when none */
+export function nextFix(result, tried = new Set()) {
+  const open = ((result && result.checks) || []).filter((x) => (x.status === 'fail' || x.status === 'warn') && x.fix && !tried.has(x.fix));
+  return open.find((x) => x.status === 'fail') || open[0] || null;
+}
+
+/** The toast after Generate: "Copy generated · Formula 7/7", or "… · Formula 6/7 — 1 check left" */
+export function formulaToast(regen, r) {
+  const left = r.total - r.score;
+  return `Copy ${regen ? 'regenerated' : 'generated'} · Formula ${r.score}/${r.total}${left > 0 ? ` — ${left} check${left > 1 ? 's' : ''} left` : ''}`;
+}
+
 /**
  * What the Studio Agent is asked when content is sent to Studio with AI: design the post from scratch on a blank
  * canvas, in the brand's style, with the content's words exactly (the caption stays out: it is the post text).
  */
 export function agentDesignPrompt(content, brand = {}, { ratio = '4:5', note = '' } = {}) {
   const c = content || {}, b = (c.brief || {}), cp = (c.copy || {}), q = (v) => `“${str(v).trim()}”`;
+  const words = (v) => str(v).trim().split(/\s+/).filter(Boolean).length;
   const carousel = b.format === 'carousel', slides = carousel ? carouselSlides(c).filter((s) => str(s.title).trim() || str(s.body).trim()) : [];
   const what = carousel && slides.length > 1 ? `a ${slides.length}-slide carousel` : 'a single post';
   const lines = [
     `Design ${what} (${ratio}) for ${str(brand.name).trim() || 'our brand'} from scratch on this blank canvas: no template.`,
-    'Use our brand style: apply the brand background, our colours, fonts and logo from the design system, and a clear hierarchy with plenty of space.',
-    'Use this text exactly as written (fix nothing, add no claims):',
+    'Use our brand style: the brand background, colours, fonts and logo from the design system.',
+    'Keep the image simple and bold: one focal visual, one big headline (8 words or fewer), lots of empty space. At most 3 text blocks (headline, one short line, a small call to action) plus the logo. No paragraphs on the image.',
   ];
-  if (slides.length > 1) slides.forEach((s, i) => lines.push(`Slide ${i + 1}${s.type ? ` (${s.type})` : ''}: ${q(s.title)}${str(s.body).trim() ? ` — ${q(s.body)}` : ''}`));
-  else {
-    if (str(cp.hook).trim()) lines.push(`Headline: ${q(cp.hook)}`);
-    if (str(cp.body).trim()) lines.push(`Body: ${q(cp.body)}`);
-    if (str(cp.cta).trim()) lines.push(`Call to action: ${q(cp.cta)}`);
+  if (slides.length > 1) {
+    lines.push('Slide text (one idea per slide; a title of 8 words or fewer and at most 20 words in all per slide — shorten longer text, keep the meaning, add no claims):');
+    slides.forEach((s, i) => lines.push(`Slide ${i + 1}${s.type ? ` (${s.type})` : ''}: ${q(s.title)}${str(s.body).trim() ? ` — ${q(s.body)}` : ''}${words(s.title) + words(s.body) > 20 ? ' (shorten)' : ''}`));
+  } else {
+    const hook = str(cp.hook).trim();
+    if (hook) lines.push(words(hook) <= 8 ? `Headline: ${q(hook)}` : `Headline: shorten this to 8 words or fewer for the image, keep the meaning and the brand voice, add no claims: ${q(hook)}`);
+    if (str(b.message).trim() || str(cp.body).trim()) lines.push('Optional supporting line (12 words or fewer), only if it helps: take it from the key message, not the whole body.');
+    if (str(cp.cta).trim()) lines.push(`Call to action (small, optional): ${q(cp.cta)}`);
+    if (str(cp.body).trim()) lines.push(`Context only, not on the image (it goes in the caption): ${q(str(cp.body).slice(0, 600))}`);
   }
   const ctx = [b.objective && `Goal: ${str(b.objective)}`, b.audience && `Audience: ${str(b.audience).slice(0, 200)}`, b.message && `Key message: ${str(b.message).slice(0, 200)}`].filter(Boolean);
   if (ctx.length) lines.push(ctx.join('. ') + '.');
   if (str(note).trim()) lines.push(`Style note: ${str(note).trim().slice(0, 300)}`);
-  lines.push('When done, look at each slide (view_slide) and run check_design, then fix anything that is cut off, too small, low in contrast or off-brand.');
+  lines.push('When done, look at each slide (view_slide) and run check_design, then fix anything that is cut off, too small, crowded, low in contrast or off-brand. If a slide feels busy, remove text rather than shrinking it.');
   return lines.join('\n');
 }

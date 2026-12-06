@@ -42,7 +42,7 @@ export function useIdeas() {
     try {
       const a = await api("/ai/ideas/" + id + "/article", { method: "POST", body: date ? { date } : {} });
       setIdeas((x) => x.filter((i) => i._id !== id)); await reload(); toast("Draft ready — review it before publishing");
-      router.push(`/articles?edit=${encodeURIComponent(a.slug)}`);
+      router.push(`/blog/articles?edit=${encodeURIComponent(a.slug)}`);
     } catch (e: any) { toast(e.message); }
     setBusy((b) => b.filter((x) => x !== id));
   }, [can, busy, toast, reload, router]);
@@ -65,7 +65,7 @@ export function IdeasPanel({ h, onDrag, onEnd }: { h: Ideas; onDrag: (id: string
         {can && rd && <PillBtn disabled={gen} onClick={h.generate}>{gen ? "Generating…" : ideas.length ? "More ideas" : "Generate ideas"}</PillBtn>}
       </div>
       {!ai ? <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-2.5">{sk(3)}</div>
-        : !rd ? <div className={empty}><p>{h.own ? "Add your Claude or Groq API key and the AI will suggest article ideas from your data, then write full drafts." : "Ask the owner to connect an AI provider in Settings → AI."}</p>{h.own && <Cta onClick={() => router.push("/settings?s=ai")}>Connect AI</Cta>}</div>
+        : !rd ? <div className={empty}><p>{h.own ? "Add your Claude or Groq API key and the AI will suggest article ideas from your data, then write full drafts." : "Ask the owner to connect an AI provider in Settings → AI."}</p>{h.own && <Cta onClick={() => router.push("/blog/settings?s=ai")}>Connect AI</Cta>}</div>
         : !ideas.length && !gen ? <div className={empty}><p>No ideas yet. The AI studies your articles and Search Console data to suggest what to publish next.</p>{can && <Cta onClick={h.generate}>Generate ideas</Cta>}</div>
         : <>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-2.5">

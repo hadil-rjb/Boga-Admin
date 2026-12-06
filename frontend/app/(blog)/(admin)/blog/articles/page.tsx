@@ -31,7 +31,7 @@ function Articles() {
   const [sort, setSort] = useState<Sort>({ k: "date", d: -1 });
   const [page, setPage] = useState(1);
   const edit = sp.get("edit"), isNew = sp.get("new") === "1", nd = sp.get("date") || undefined;
-  const closeDrawer = () => router.replace("/articles");
+  const closeDrawer = () => router.replace("/blog/articles");
   const { data: perf } = usePerf(28);
   const clicks = (slug: string) => perf?.pages.find((x) => x.key.includes("/blog/" + slug))?.clicks ?? null;
   const cats = useMemo(() => [...new Set(A.map((a) => a.cat))].sort(), [A]);
@@ -58,7 +58,7 @@ function Articles() {
         <Select  value={cat} onChange={(v) => { setCat(v); setPage(1); }}>
           <option value="">All categories</option>{cats.map((c) => <option key={c}>{c}</option>)}
         </Select>
-        <Select aria-label="Needs attention" className={issue ? "!border-accent" : ""} value={issue} onChange={(v) => { setIssue(v); setPage(1); router.replace(v ? `/articles?issue=${v}` : "/articles"); }}>
+        <Select aria-label="Needs attention" className={issue ? "!border-accent" : ""} value={issue} onChange={(v) => { setIssue(v); setPage(1); router.replace(v ? `/blog/articles?issue=${v}` : "/blog/articles"); }}>
           <option value="">Needs attention</option>
           <option value="any">All issues ({anyIssue})</option>
           {ISSUES.map(([k, l, i]) => <option key={k} value={k}>{l} ({issueCount(i)})</option>)}
@@ -74,7 +74,7 @@ function Articles() {
             {rows.map((a) => {
               const s = score(a), c = clicks(a.slug);
               return (
-                <tr key={a.slug} onClick={() => router.push(`/articles?edit=${encodeURIComponent(a.slug)}`)} className="cursor-pointer [&:hover>td]:bg-icon">
+                <tr key={a.slug} onClick={() => router.push(`/blog/articles?edit=${encodeURIComponent(a.slug)}`)} className="cursor-pointer [&:hover>td]:bg-icon">
                   <Td cls="w-[76px] !pr-0">{a.img ? <img src={a.img} alt="" className="block size-10 rounded-10 bg-pill object-cover" /> : <span className="grid size-11 place-items-center rounded-10 bg-pill font-jakarta text-base font-semibold text-text-3">{(a.title || "?")[0]}</span>}</Td>
                   <Td><Ttl>{a.title}</Ttl><Sub>/blog/{a.slug}</Sub></Td>
                   <Td cls="max-[640px]:hidden"><span className="inline-block whitespace-nowrap rounded-full bg-pill px-2.5 py-1 text-xs text-text-2">{a.cat}</span></Td>
