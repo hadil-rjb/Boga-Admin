@@ -195,6 +195,86 @@ describe("Figma import: styles", () => {
     expect(out.rasters).toEqual([]);
   });
 
+  it("keeps the background blur of a glass panel Figma has to render: a glass layer under its picture", () => {
+    const clear = { r: 1, g: 1, b: 1, a: 0 }, white = { r: 1, g: 1, b: 1, a: 1 };
+    const grad = { type: "GRADIENT_LINEAR", gradientHandlePositions: [{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }], gradientStops: [{ color: clear, position: 0 }, { color: white, position: 1 }] };
+    const d = "M0 0L902 0L902 618L0 618Z", geo = { fillGeometry: [{ path: d, windingRule: "NONZERO" }], strokeGeometry: [{ path: d, windingRule: "NONZERO" }] };
+    const look = { opacity: 0.8, fills: [grad], strokes: [grad], strokeWeight: 4.61, strokeAlign: "INSIDE", effects: [{ type: "BACKGROUND_BLUR", visible: true, radius: 138.15 }] };
+    const post = (child: any) => convert({ id: "0:1", type: "FRAME", name: "Post", ...at(0, 0, 1920, 1080), fills: [], children: [child] });
+    const under = (out: ReturnType<typeof convert>) => {
+      const pic = out.layers.find((l) => String(l.fill).includes("{{raster:"))!, glass = out.layers.find((l) => l.bbl)!;
+      expect(out.layers.indexOf(glass)).toBeLessThan(out.layers.indexOf(pic));
+      expect(glass.pid).toBe(pic.pid); // they move together
+      expect(out.layers.find((l) => l.id === pic.pid)?.type).toBe("group");
+      expect(glass).toMatchObject({ x: 80, y: 170, w: 902, h: 618, op: 0.8, bbl: 69.1 });
+      return glass;
+    };
+    // a vector: its outline
+    expect(under(post({ id: "1:1", type: "VECTOR", name: "Panel", ...at(80, 170, 902, 618), ...geo, ...look }))).toMatchObject({ type: "path", d, fill: "none" });
+    // the same in a group drawn only with vectors, rendered as one picture
+    expect(under(post({ id: "1:0", type: "GROUP", name: "Panel", ...at(80, 170, 902, 618), children: [{ id: "1:1", type: "VECTOR", name: "Glass", ...at(80, 170, 902, 618), relativeTransform: [[1, 0, 0], [0, 1, 0]], ...geo, ...look }] }))).toMatchObject({ type: "path" });
+    // a box with borders on some sides only: its corners
+    expect(under(post({ id: "1:1", type: "RECTANGLE", name: "Panel", ...at(80, 170, 902, 618), ...look, rectangleCornerRadii: [0, 60, 60, 0], individualStrokeWeights: { top: 4, right: 4, bottom: 4, left: 0 } })))
+      .toMatchObject({ type: "rect", r: 60, rs: [0, 60, 60, 0], fill: "transparent" });
+  });
+
+  it("keeps a background blur set on a group: glass with the outline of the group's shapes, under its content", () => {
+    const d = "M0 0L902 0L902 618L0 618Z", geo = { fillGeometry: [{ path: d, windingRule: "NONZERO" }], strokeGeometry: [{ path: d, windingRule: "NONZERO" }] };
+    const effects = [{ type: "DROP_SHADOW", visible: false, radius: 4 }, { type: "BACKGROUND_BLUR", visible: true, radius: 138.15 }];
+    const grad = { type: "GRADIENT_LINEAR", gradientStops: [{ color: { r: 1, g: 1, b: 1, a: 0 }, position: 0 }, { color: { r: 1, g: 1, b: 1, a: 1 }, position: 1 }] };
+    const inG = (x: number, y: number, w: number, h: number) => ({ ...at(80 + x, 170 + y, w, h), relativeTransform: [[1, 0, x], [0, 1, y]] });
+    const panel = { id: "2:1", type: "VECTOR", name: "Panel", ...inG(0, 0, 902, 618), ...geo, fills: [grad], strokes: [grad], strokeWeight: 4.61, strokeAlign: "INSIDE", effects: [{ type: "DROP_SHADOW", visible: true, radius: 4, color: { r: 0, g: 0, b: 0, a: 0.2 } }] };
+    const pill = { id: "2:2", type: "RECTANGLE", name: "Pill", ...inG(130, 70, 530, 130), cornerRadius: 60, fills: [solid(1, 1, 1)] };
+    const post = (children: any[], extra: any = {}) => convert({ id: "0:1", type: "FRAME", name: "Post", ...at(0, 0, 1920, 1080), fills: [], children: [{ id: "1:1", type: "GROUP", name: "Card", ...at(80, 170, 902, 618), opacity: 0.8, effects, children, ...extra }] });
+    const check = (out: ReturnType<typeof convert>) => {
+      const glass = out.layers.filter((l) => l.bbl), pic = out.layers.find((l) => String(l.fill).includes("{{raster:"))!;
+      expect(glass.length).toBe(1); // the pill lies inside the panel: frosted once
+      expect(glass[0]).toMatchObject({ type: "path", d, x: 80, y: 170, w: 902, h: 618, bbl: 69.1 });
+      expect(out.layers.indexOf(glass[0])).toBeLessThan(out.layers.indexOf(pic));
+      return glass[0];
+    };
+    // with texts: the group stays, and carries its opacity
+    const out = post([panel, pill, text("2:3", "Title", inG(60, 260, 780, 300))]), g = byName(out, "Card");
+    expect(check(out)).toMatchObject({ pid: g.id, op: 1 });
+    expect(g.op).toBe(0.8);
+    // only vectors: one picture, the glass carries the opacity
+    expect(check(post([panel]))).toMatchObject({ op: 0.8 });
+    // a blend mode on the panel doesn't lose the blur
+    expect(check(post([{ ...panel, blendMode: "OVERLAY" }, text("2:3", "Title", inG(60, 260, 780, 300))])).blend).toBeUndefined();
+  });
+
+  it("keeps a background blur set on a group: a glass layer with the outline of its mask, or of its shapes", () => {
+    const box = at(80, 177, 902, 618), inside = { ...box, relativeTransform: [[1, 0, 0], [0, 1, 0]] }, d = "M60 0L842 0L902 60L902 618L0 618L0 60Z";
+    const geo = { fillGeometry: [{ path: d, windingRule: "NONZERO" }] }, effects = [{ type: "DROP_SHADOW", visible: false }, { type: "BACKGROUND_BLUR", visible: true, radius: 138.15 }];
+    const tint = { id: "2:2", type: "VECTOR", name: "Tint", ...inside, ...geo, fills: [solid(0, 0, 0, 0.3)] }, grain = { id: "2:3", type: "RECTANGLE", name: "Grain", ...inside, cornerRadius: 78, fills: [{ type: "IMAGE", imageRef: "x", scaleMode: "FILL" }] };
+    const post = (children: any[]) => convert({ id: "0:1", type: "FRAME", name: "Post", ...at(0, 0, 1920, 1080), fills: [], children: [{ id: "1:1", type: "GROUP", name: "Panel", ...box, opacity: 0.8, effects, children }] });
+
+    const out = post([{ id: "2:1", type: "VECTOR", name: "Shape", isMask: true, maskType: "ALPHA", ...inside, ...geo, fills: [solid(1, 1, 1)] }, tint, grain]);
+    const g = byName(out, "Panel"), glass = out.layers.filter((l) => l.bbl);
+    expect(g).toMatchObject({ type: "group", op: 0.8 });
+    expect(glass).toHaveLength(1);
+    expect(glass[0]).toMatchObject({ type: "path", pid: g.id, d, x: 80, y: 177, w: 902, h: 618, op: 1, bbl: 69.1, fill: "none" }); // the group fades it
+    expect(out.layers.indexOf(glass[0])).toBe(out.layers.indexOf(g) + 1); // under the mask and all it masks
+
+    const bare = post([grain, tint]).layers.filter((l) => l.bbl); // same box twice: frosted once
+    expect(bare).toHaveLength(1);
+    expect(bare[0]).toMatchObject({ type: "rect", r: 78 });
+    // a group of vectors with effects, rendered by Figma
+    const pic = post([tint]);
+    expect(pic.rasters).toHaveLength(1);
+    expect(pic.layers.filter((l) => l.bbl)).toMatchObject([{ type: "path", op: 0.8 }]);
+  });
+
+  it("adds no glass where Figma shows none: hidden blur, or a shape without fill", () => {
+    const d = "M0 0L100 0L100 100L0 100Z", geo = { fillGeometry: [{ path: d, windingRule: "NONZERO" }] };
+    const blur = (visible: boolean) => [{ type: "BACKGROUND_BLUR", visible, radius: 20 }], pic = { type: "IMAGE", imageRef: "x", scaleMode: "FILL" };
+    for (const look of [{ fills: [pic], effects: blur(false) }, { fills: [], strokes: [solid(1, 1, 1)], strokeAlign: "OUTSIDE", effects: blur(true) }]) {
+      const out = convert({ id: "0:1", type: "FRAME", name: "Post", ...at(0, 0, 500, 500), fills: [], children: [{ id: "1:1", type: "VECTOR", name: "V", ...at(0, 0, 100, 100), ...geo, ...look }] });
+      expect(out.rasters.length).toBe(1);
+      expect(out.layers.map((l) => l.type)).toEqual(["rect", "image"]);
+    }
+  });
+
   it("places a turned, blended background bigger than the frame at its full size (not squeezed into the frame)", () => {
     // Figma's render bounds stop at the frame; its render of the node doesn't
     const out = convert({

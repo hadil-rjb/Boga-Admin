@@ -14,7 +14,8 @@
  * Vectors, stars, polygons, lines and boolean operations (and groups drawn only with them: logos, icons) become path
  * layers drawn from Figma's geometry when the studio can paint them the same.
  * Anything the studio can't express (rotated frames, image fills on vectors) is rendered by Figma and
- * placed as an image; frames that hold text are never flattened (what can't be drawn is simplified, with a note).
+ * placed as an image, over a glass layer when it blurs what is behind it; frames that hold text are never flattened
+ * (what can't be drawn is simplified, with a note).
  *
  * Fills that need pixels are emitted as placeholders and resolved by the caller:
  *   {{raster:<nodeId>}}  rendered node      {{image:<imageRef>}}  image fill
@@ -356,11 +357,67 @@ export function convertFrame(frame: any, uid: () => string, fontFor: (family: st
     return { x: r1((x0 - fbb.x) * k + offX), y: r1((y0 - fbb.y) * k + offY), w: r1((x1 - x0) * k), h: r1((y1 - y0) * k) };
   };
 
-  /** A node rendered by Figma, placed as an image (the frames around it clip it in the studio, like in Figma) */
-  const raster = (n: any, pid?: string) => {
+  const bgBlurOf = (n: any) => Math.max(0, ...(n.effects || []).filter((e: any) => e.visible !== false && e.type === "BACKGROUND_BLUR").map((e: any) => e.radius || 0));
+  /** A see-through glass layer with the outline of one shape (mm: its own transform), or null when the outline can't be read */
+  const glassLayer = (n: any, mm: M, op: number, radius: number): any | null => {
+    const g = placed(n, mm), base = { id: uid(), name: `${nameOf(n, "Glass")} blur`.slice(0, 60), ...g, op: r3(op), bbl: r1((radius * k) / 2) };
+    const arc = n.arcData && (n.arcData.endingAngle - n.arcData.startingAngle < 6.28 || n.arcData.innerRadius > 0);
+    if (n.type === "ELLIPSE" && !arc) return { ...base, type: "ellipse", fill: "transparent", r: 0 };
+    if (n.type === "RECTANGLE" || CONTAINERS.has(n.type)) return { ...base, type: "rect", fill: "transparent", ...radiusOf(n) };
+    const o = geometry(n.fillGeometry); // no readable outline: no glass, rather than a frosted box around the shape
+    return o && g.w >= 1 && g.h >= 1 ? { ...base, type: "path", d: toD(o.segs), vw: r3(g.w / k), vh: r3(g.h / k), fill: "none", ...(o.fr === "evenodd" ? { fr: "evenodd" } : {}) } : null;
+  };
+  /**
+   * A background blur set on a group: it frosts what is behind the group's shapes. One glass layer per filled shape, but for
+   * the ones inside a bigger one (already frosted); content cut by a mask: the mask's shape. m: the group's own transform.
+   */
+  const groupGlass = (n: any, m: M, op: number): any[] => {
+    const radius = bgBlurOf(n), out: any[] = [];
+    if (!(radius > 0)) return out;
+    const scan = (x: any, pm: M) => {
+      if (x.visible === false || (x.opacity ?? 1) <= 0.001 || x.type === "TEXT") return;
+      const mm = mul(pm, relOf(x));
+      if (x.type !== "GROUP" && (x.isMask || visiblePaints(x.fills).length)) { const l = glassLayer(x, mm, op, radius); if (l) out.push(l); return; }
+      for (const c of x.children || []) { scan(c, mm); if (c.isMask) break; } // what follows a mask stays inside it
+    };
+    for (const c of n.children || []) { scan(c, m); if (c.isMask) break; }
+    const inside = (a: any, b: any) => a.x >= b.x - 1 && a.y >= b.y - 1 && a.x + a.w <= b.x + b.w + 1 && a.y + a.h <= b.y + b.h + 1;
+    return out.sort((a, b) => b.w * b.h - a.w * a.h).filter((a, i) => !out.slice(0, i).some((b) => inside(a, b)));
+  };
+
+  /**
+   * The frosted glass inside a node that Figma renders: one see-through layer per background blur, with the outline of the
+   * shape it blurs. m: transform of the node's parent; op: opacity of the rendered nodes around it.
+   */
+  const glassOf = (n: any, m: M, op = 1): any[] => {
+    if (n.visible === false || n.isMask) return [];
+    const mm = mul(m, relOf(n)), o = op * (n.opacity ?? 1), out: any[] = [], radius = bgBlurOf(n);
+    if (o <= 0.001) return out;
+    if (n.type === "GROUP") out.push(...groupGlass(n, mm, o));
+    else if (radius > 0 && n.type !== "TEXT" && visiblePaints(n.fills).length) { // without a fill, it frosts nothing in Figma
+      const l = glassLayer(n, mm, o, radius); if (l) out.push(l);
+    }
+    const kids: any[] = n.children || [];
+    // what a mask or a clipping frame cuts can't be told from here: those blurs stay out rather than spill over
+    if (!kids.some((c) => c.isMask) && !(CONTAINERS.has(n.type) && n.clipsContent !== false && overflows(n)) && n.type !== "BOOLEAN_OPERATION") kids.forEach((c) => out.push(...glassOf(c, mm, o)));
+    return out;
+  };
+
+  /**
+   * A node rendered by Figma, placed as an image (the frames around it clip it in the studio, like in Figma).
+   * Figma renders the node alone, with nothing behind it to blur: its background blurs are drawn by the studio, as glass
+   * layers under the picture, in one group. m: transform of the node's parent (not given for a mask, which shows nothing).
+   */
+  const raster = (n: any, pid?: string, m?: M) => {
     const b = renderBoxOf(n);
     if (!b || b.w < 0.5 || b.h < 0.5) return;
     rasters.push({ id: n.id, w: b.w, h: b.h });
+    const glass = m ? glassOf(n, m) : [];
+    if (glass.length) {
+      const g = { ...groupLayer(n, pid), op: 1 }; // the picture and the glass carry the opacity
+      layers.push(g, ...glass.map((l) => ({ ...l, pid: g.id })));
+      pid = g.id;
+    }
     layers.push({ id: uid(), type: "image", name: nameOf(n, "Image"), ...b, rot: 0, op: 1, ...blendOf(n), fill: `url({{raster:${n.id}}}) center/100% 100% no-repeat`, r: 0, ...(pid ? { pid } : {}) });
   };
 
@@ -722,7 +779,8 @@ export function convertFrame(frame: any, uid: () => string, fontFor: (family: st
     const gb = isCont && kids.length && BLEND[n.blendMode];
     if (gb) {
       emitContent(n, m, mm, par, clip, kids, isCont);
-      const drawn = layers.slice(from).filter((l) => l.type !== "group" && !l.mask);
+      // (a glass layer only blurs: it has nothing to blend)
+      const drawn = layers.slice(from).filter((l) => l.type !== "group" && !l.mask && !(l.bbl && /^(transparent|none)$/.test(l.fill)));
       drawn.forEach((l) => { if (!l.blend) l.blend = gb; });
       // one picture (the group rendered by Figma) blends exactly like the group: nothing to say
       if (drawn.length > 1) warn.add(`The blend mode of “${nameOf(n, "Group")}” is applied to each of its layers`);
@@ -733,7 +791,7 @@ export function convertFrame(frame: any, uid: () => string, fontFor: (family: st
 
   const emitContent = (n: any, m: M, mm: M, par: Par, clip: Clip | undefined, kids: any[], isCont: boolean) => {
     const pid = par.id, from = layers.length;
-    const R = () => { layers.length = from; raster(n, pid); };
+    const R = () => { layers.length = from; raster(n, pid, m); };
     if (isCont && vectorOnly(n) && !kids.some((c) => c.isMask) && !visiblePaints(n.fills).length && !visiblePaints(n.strokes).length) { // logo / icon
       const ls = vectorGroup(n, m, 1, true);
       if (!ls) return R();
@@ -746,7 +804,8 @@ export function convertFrame(frame: any, uid: () => string, fontFor: (family: st
     }
     if (n.type === "GROUP") {
       const g = groupLayer(n, pid);
-      layers.push(g);
+      layers.push(g, ...groupGlass(n, mm, 1).map((l) => ({ ...l, pid: g.id }))); // the group carries its opacity
+      if ((n.effects || []).some((e: any) => e.visible !== false && e.type !== "BACKGROUND_BLUR")) warn.add(`“${g.name}”: the group's own shadows and layer blur were left out`);
       // the children's transforms are relative to the group (a turned group turns its content)
       kidsWalk(n, kids, mm, { id: g.id }, clip);
       return;
