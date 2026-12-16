@@ -14,7 +14,7 @@ import { AUDIO_EXT, AUDIO_MAX, MUSIC_MODEL, audioFail, compose, sniffAudio } fro
 import { MusicDto, VoiceoverDto } from "./dto/ai.dto";
 
 const HOURLY_LIMIT = 40;
-const NO_TOKEN = "Add your Hugging Face token in Settings → Cover images to generate music.";
+const NO_TOKEN = "Add your Hugging Face token in Settings → AI images to generate music.";
 export const NO_VOICES = "No voice engine is installed on this server. Run backend/tts/setup.sh once, then restart the API.";
 
 /** Voice-overs (local, free: Kokoro and Piper), music made with AI, and the audio files of the video editor, hosted by the API */

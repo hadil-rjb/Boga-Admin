@@ -8,14 +8,14 @@ import { AiController } from "./ai.controller";
 import { AiService } from "./ai.service";
 import { AudioService } from "./audio.service";
 import { LocalTtsService } from "./local-tts.service";
-import { CoverImageService } from "./cover-image.service";
+import { ImageGenService } from "./image-gen.service";
 import { Idea, IdeaSchema } from "./idea.schema";
 import { AiUsage, AiUsageSchema, UsageService } from "./usage.service";
 
 @Module({
   imports: [GscModule, MongooseModule.forFeature([{ name: AiSettings.name, schema: AiSettingsSchema }, { name: Idea.name, schema: IdeaSchema }, { name: Article.name, schema: ArticleSchema }, { name: AiUsage.name, schema: AiUsageSchema }, { name: Media.name, schema: MediaSchema }])],
   controllers: [AiController],
-  providers: [AiService, CoverImageService, UsageService, AudioService, LocalTtsService],
+  providers: [AiService, ImageGenService, UsageService, AudioService, LocalTtsService],
   exports: [AiService, AudioService],
 })
 export class AiModule {}

@@ -53,6 +53,14 @@ are in `backend/README.md`.
   Blog Admin, ready to turn into posts ("Make post").
 - The theme (dark / light, `uxb.t`) is shared.
 
+## AI images
+
+**Settings → AI images** (in either workspace, same settings) holds the keys and models: FLUX Schnell through Hugging Face
+(default), Cloudflare Workers AI (free daily allowance), Google Gemini and OpenAI (both billed per image). Keys are checked, encrypted with `JWT_SECRET` and never sent back, so
+changing `JWT_SECRET` means saving them again. In an article, **Generate prompt** writes the whole cover in
+words from its content, and **Generate image** makes it (`components/CoverMaker.tsx`); in the Studio, *Uploads → Generate with AI* opens the generator window
+(`components/ImageGen.tsx`). Admins and editors can generate, 20 images an hour each.
+
 ## Frontend layout
 
 ```

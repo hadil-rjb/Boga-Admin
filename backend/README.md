@@ -58,9 +58,12 @@ Les écritures sur `/articles` exigent `admin` ou `editor` ; connexion/déconnex
 | POST | /ai/ideas/:id/article | owner / editor — `{date?}` → brouillon complet |
 | DELETE | /ai/ideas/:id | owner / editor — écarter une idée |
 | POST | /ai/cover-style/analyze | owner — analyse visuelle des dernières couvertures → guide de style |
-| POST | /ai/cover-prompt | owner / editor — `{title, cat?, meta?, sub?, t?, text?}` → `{coverPrompt, alt, ratio, hasStyle}` |
-| GET | /ai/image-models | owner — modèles text-to-image disponibles via Inference Providers |
-| POST | /ai/cover-image | owner / editor — `{prompt, ratio?, seed?}` → `{image (data URL WebP), width, height, bytes, model, seed, ratio, match}` |
+| POST | /ai/cover-style/ensure | owner / editor — apprend le style des couvertures publiées si ce n'est pas déjà fait |
+| POST | /ai/cover-prompt | owner / editor — `{title, cat?, meta?, sub?, t?, heads?, text?, avoid?}` → `{coverPrompt, alt}` : la couverture complète en mots (visuel, fond, composition, texte, logos, format) |
+| GET | /ai/image-models?provider=flux\|cloudflare\|gemini\|openai | owner — modèles text-to-image disponibles via Inference Providers |
+| GET | /ai/images/options | owner / editor — fournisseurs prêts, style du blog, images restantes cette heure (jamais de clé) |
+| POST | /ai/images | owner / editor — `{prompt, provider?: flux\|cloudflare\|gemini\|openai, ratio?, use?: blog\|social, style?, palette?}` → une image `{image (data URL WebP), width, height, bytes, model, ratio, match, left}` |
+| POST | /ai/images/test | owner — `{provider}` → vérifie la clé enregistrée sans générer d'image |
 | POST | /media/cover | owner / editor — `{dataUrl}` → ré-encode en WebP, stocke, renvoie `{url}` |
 | GET | /media/:id.webp | public — sert la couverture (cache 1 an) |
 
