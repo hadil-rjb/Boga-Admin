@@ -24,6 +24,7 @@ import { pillarIndex } from './strategy-view.js';
 import { installRadar } from './radar-ui.js';
 import { installImages } from './image-gen-ui.js';
 import { installAiImage } from './ai-image.js';
+import { installThumbnails } from './thumbnails-ui.js';
 import { brandFills, withFill } from './brand-fills.js';
 import { buildPages as buildTplPages, pageTemplates } from './content-fill.js';
 import * as PATH from './paths';
@@ -4429,7 +4430,7 @@ openEditor = function (id) { ED.agRun = (ED.agRun || 0) + 1; ED.agBusy = false; 
     return new Blob(chunks, { type: 'application/pdf' });
   }
   const fileBase = (d) => (d.name || 'design').trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'design';
-  RT.fileBase = (d) => fileBase(d); RT.download = (b, n) => download(b, n);
+  RT.fileBase = (d) => fileBase(d); RT.download = (b, n) => download(b, n); RT.zipStore = zipStore;
   function download(blob, name) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -13858,6 +13859,8 @@ installStrategyView({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, s
 installImages({ S, SP, SETS, ACT, AIS, ic, esc, api, user, toast, modal, busy, rerender, ui: { phead, fld, fgrid, acts, sbadge }, scope: runtime.scope }); // Settings → AI images
 /* AI images on the canvas: the prompt beside the selection, and the Agent's generate_image */
 RT.aiImage = installAiImage({ S, ACT, ED, ic, esc, api, user, brand, toast, canEdit, dim, curP, curL, Im, mutate, save: () => save(), redraw: () => edAll(), onSel: (fn) => { const _d = drawSel; drawSel = function () { const r = _d.apply(this, arguments); fn(); return r; }; }, scope: runtime.scope });
+/* thumbnails from video titles (Start from → Thumbnails) */
+installThumbnails({ S, ACT, RT, ic, esc, api, brand, toast, modal, busy, canEdit, rerender, createDesign, reIdPage, fitPage, ensureRatio, RATIOS, thumb, textHeight, syncTree, readImage, tplApi, persist, uid, save: () => save(), scope: runtime.scope });
 installRadar({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, STV, scope: runtime.scope });
 /* a design sent from Content opens with its fill notice: text that found no layer (Copy) and text longer than its box
    (Select). It is a panel over the canvas, not a modal, so Select can show the layer while every row stays; only OK or

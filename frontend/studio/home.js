@@ -19,6 +19,7 @@ export const SIZES = [
 
 /** [action, label, one line, icon, title] */
 export const STARTS = [
+  ['thumbs', 'Thumbnails', 'From your video titles', 'image', 'Paste your titles, get two thumbnails for each'],
   ['crTemplates', 'Template', 'Your brand templates', 'layout', 'Show your templates below'],
   ['crUpload', 'Upload a video', 'Add captions to your clip', 'upload', 'Opens an empty video and asks for your file'],
   ['ftNew', 'Match a reference', 'Copy a video’s look and captions', 'play37', 'Upload a clip and a reference video: copies the reference’s look and subtitles'],
