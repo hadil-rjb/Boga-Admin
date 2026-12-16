@@ -1,9 +1,9 @@
 /* ============================================================
    Thumbnails from titles, the window (Studio → Start from → Thumbnails), in three steps: the layouts (one per presenter, set
    up once), the titles, then two options per title to choose from. The markup functions are pure (tested); the rules are in
-   thumbnails.js. One run per brand is kept while the page is open, so closing the window loses nothing.
+   layouts.js. One run per brand is kept while the page is open, so closing the window loses nothing.
    ============================================================ */
-import { CATEGORY, RATIO, parseTitles, detectRoles, withRoles, rolesOf, missing, presenterName, choices, buildThumb, createRun, rescale } from './thumbnails.js';
+import { CATEGORY, RATIO, parseTitles, detectRoles, withRoles, rolesOf, missing, presenterName, choices, buildThumb, createRun, rescale } from './layouts.js';
 import { MODELS, modelsFor } from './ai-image.js';
 
 const SIZE = [1280, 720];

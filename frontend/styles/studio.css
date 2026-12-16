@@ -5060,7 +5060,7 @@ button.ct-slot:hover,button.ct-slot:focus-visible{color:var(--accent);border-col
 .upb-i i{display:block;aspect-ratio:1.5;border:1px solid var(--border);border-radius:12px;transition:box-shadow .15s}.upb-i:hover i{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 14%,transparent)}.upb-i.on i{box-shadow:0 0 0 2px var(--accent)}
 .upb-i span{padding:0 2px;font-size:11.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.upb-i:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:12px}
 .upb-all{color:var(--accent);font:500 12px var(--sans);letter-spacing:0;text-transform:none}.upb-all:hover{text-decoration:underline}
-/* thumbnails from titles (thumbnails-ui.js) */
+/* thumbnails from titles (layouts-ui.js) */
 .modal .mb.th{gap:20px}.modal.xl:focus{outline:0}
 .th h3{font:600 15px var(--jak)}.th section{display:flex;flex-direction:column;gap:10px}.th-none{color:var(--text-3);font-size:13px}
 .th-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}

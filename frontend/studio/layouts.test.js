@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseTitles, detectRoles, withRoles, rolesOf, missing, presenterName, fitTitle, buildThumb, createRun, rescale } from './thumbnails.js';
+import { parseTitles, detectRoles, withRoles, rolesOf, missing, presenterName, fitTitle, buildThumb, createRun, rescale } from './layouts.js';
 
 const SIZE = [1280, 720];
 const L = [

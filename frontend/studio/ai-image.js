@@ -168,5 +168,5 @@ export function installAiImage(ctx) {
     if (t.kind === 'new') { const l = Im(num(a.x, Math.round((W - t.w) / 2)), num(a.y, Math.round((H - t.h) / 2)), t.w, t.h, `url(${pic.url}) center/cover no-repeat`, { name: 'AI image' }); mutate(() => pg.layers.push(l)); return `Picture added as layer ${l.id}, on top: move it under the text with arrange_layers if needed. Look at it with view_slide.`; }
     return `Picture ${edit ? 'edited' : 'placed'} in layer ${put(d, { ...t, page }, pic)}${t.kind === 'page' ? ' (locked background, under everything)' : ''}. Look at it with view_slide.`;
   }
-  return { agent, make, ready, left: () => (opts ? opts.left : null) }; // make, ready, left: the Thumbnails window (thumbnails-ui.js)
+  return { agent, make, ready, left: () => (opts ? opts.left : null) }; // make, ready, left: the Thumbnails window (layouts-ui.js)
 }

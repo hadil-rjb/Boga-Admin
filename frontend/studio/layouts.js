@@ -1,5 +1,5 @@
 /* ============================================================
-   Thumbnails from titles, pure (no DOM; thumbnails-ui.js draws the window): the pasted titles, what a layout is made of,
+   Thumbnails from titles, pure (no DOM; layouts-ui.js draws the window): the pasted titles, what a layout is made of,
    a page built from layout + title + picture (so every change is a rebuild), and the queue that makes the pictures.
    ============================================================ */
 import { PICTURE, pictureOf } from './ai-image.js';

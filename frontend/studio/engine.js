@@ -24,7 +24,7 @@ import { pillarIndex } from './strategy-view.js';
 import { installRadar } from './radar-ui.js';
 import { installImages } from './image-gen-ui.js';
 import { installAiImage } from './ai-image.js';
-import { installThumbnails } from './thumbnails-ui.js';
+import { installThumbnails } from './layouts-ui.js';
 import { brandFills, withFill } from './brand-fills.js';
 import { buildPages as buildTplPages, pageTemplates } from './content-fill.js';
 import * as PATH from './paths';

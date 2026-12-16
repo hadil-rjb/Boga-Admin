@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { layoutsOf, setupHTML, titlesHTML, optionsHTML, footHTML, fileNames, saveName, ready } from './thumbnails-ui.js';
+import { layoutsOf, setupHTML, titlesHTML, optionsHTML, footHTML, fileNames, saveName, ready } from './layouts-ui.js';
 
 const h = { ic: (n) => `<i data-ic="${n}"></i>`, esc: (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') };
 const bg = { id: 'bg', type: 'image', name: 'image 709', x: 0, y: 0, w: 1280, h: 720, fill: 'url(/a.jpg) center/cover no-repeat', role: 'thumb-bg' };
