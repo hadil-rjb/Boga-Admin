@@ -2245,7 +2245,7 @@ Object.assign(ACT, {
     S.brands.push(nb); S.data[nb.id] = { designs, posts, platforms: { ...od.platforms }, ideas: [], contents: JSON.parse(JSON.stringify(od.contents || [])).map((c) => (c.designId && map[c.designId] ? { ...c, designId: map[c.designId] } : c)), articles: JSON.parse(JSON.stringify(od.articles)) };
     S.active = nb.id; save(); renderSide(); route(); toast('Brand duplicated. You are now in “' + nb.name + '”.');
     // templates have their own API: copy them once the new brand exists on the server (oldest first keeps the order)
-    if (!persist.readOnly && nb.templates.length) persist.flush().then(async () => { for (const t of [...nb.templates].reverse()) await tplApi(nb, '', { method: 'POST', body: { id: t.id, name: t.name, ratio: t.ratio, bg: t.bg, layers: t.layers, ...(t.live ? { live: t.live } : {}), ...((t.versions || []).length ? { versions: t.versions } : {}) } }); })
+    if (!persist.readOnly && nb.templates.length) persist.flush().then(async () => { for (const t of [...nb.templates].reverse()) await tplApi(nb, '', { method: 'POST', body: { id: t.id, name: t.name, ...(t.category ? { category: t.category } : {}), ratio: t.ratio, bg: t.bg, layers: t.layers, ...(t.live ? { live: t.live } : {}), ...((t.versions || []).length ? { versions: t.versions } : {}) } }); })
       .catch((e) => toast('Some templates were not copied: ' + e.message));
   },
   delBrand: (a) => {
@@ -11876,7 +11876,7 @@ function clipCss(l, frames) {
   const P = () => curP(), T0 = () => treeOf(P()), clone = (o) => JSON.parse(JSON.stringify(o));
   const lib = () => { const b = brand(); return b.components || (b.components = []); }, defOf = (id) => (brand().components || []).find((c) => c.id === id);
   // bookkeeping and placement are each layer's own; everything else follows the main unless overridden
-  const OWN = new Set(['id', 'pid', 'sid', 'comp', 'main', 'cv', 'ovr', '_x', '_y', '_w', '_h', 'x', 'y', 'locked', 'gid', 'fsv', 'tsv']);
+  const OWN = new Set(['id', 'pid', 'sid', 'comp', 'main', 'cv', 'ovr', '_x', '_y', '_w', '_h', 'x', 'y', 'locked', 'gid', 'fsv', 'tsv', 'fld', 'fk', 'fbox']);
   const isMain = (l) => !!(l && l.comp && l.main), isInst = (l) => !!(l && l.comp && !l.main);
   const instRoot = (T, l) => (isInst(l) ? l : ancestorsT(T, l).find(isInst));
   const mainRoot = (T, l) => (isMain(l) ? l : ancestorsT(T, l).find(isMain));
@@ -13860,7 +13860,7 @@ installImages({ S, SP, SETS, ACT, AIS, ic, esc, api, user, toast, modal, busy, r
 /* AI images on the canvas: the prompt beside the selection, and the Agent's generate_image */
 RT.aiImage = installAiImage({ S, ACT, ED, ic, esc, api, user, brand, toast, canEdit, dim, curP, curL, Im, mutate, save: () => save(), redraw: () => edAll(), onSel: (fn) => { const _d = drawSel; drawSel = function () { const r = _d.apply(this, arguments); fn(); return r; }; }, scope: runtime.scope });
 /* layouts: a design filled again and again (Start from → Layouts, "Use as layout") */
-installLayouts({ S, ACT, RT, ED, ic, esc, api, brand, toast, modal, busy, canEdit, rerender, createDesign, reIdPage, ensureRatio, RATIOS, thumb, textHeight, syncTree, readImage, tplApi, persist, uid, save: () => save(), curP, scope: runtime.scope });
+installLayouts({ S, ACT, RT, ED, ic, esc, api, brand, toast, modal, busy, canEdit, rerender, createDesign, reIdPage, ensureRatio, RATIOS, thumb, textHeight, syncTree, readImage, tplApi, tplDraft, persist, uid, save: () => save(), curP, scope: runtime.scope });
 installRadar({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, STV, scope: runtime.scope });
 /* a design sent from Content opens with its fill notice: text that found no layer (Copy) and text longer than its box
    (Select). It is a panel over the canvas, not a modal, so Select can show the layer while every row stays; only OK or

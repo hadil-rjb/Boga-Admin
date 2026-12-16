@@ -42,3 +42,11 @@ one row.
 - "Layouts" replaces the "Thumbnails" tile; the work of the two is one window.
 - AI backgrounds are told the brand's industry, the picture's shape and which side must stay calm, in place of today's fixed
   "financial news, presenter on the right".
+
+## Decided while building
+- A layout needs at least one text: a row is a line of text, and AI needs words to illustrate.
+- A one-line text first widens into the free room beside it, then shrinks.
+- Arabic words in a layout designed in English turn right, in the brand's Arabic font.
+- A version may have fields of its own; each gets a column.
+- A template with edits not yet saved in the template editor can't be changed as a layout until they are saved or discarded.
+- Saved designs stand alone: they carry no marks and no component links.

@@ -108,6 +108,41 @@ describe('a page from a row', () => {
   });
 });
 
+describe('texts that share a box', () => {
+  const T = (id, x, y, w, text, more = {}) => ({ id, type: 'text', name: id, x, y, w, h: 24, text, size: 20, lh: 1.2, ...more }), R = (id, x, y, w, h) => ({ id, type: 'rect', name: id, x, y, w, h, fill: '#fff' });
+  const row = [CARD[0], R('box', 60, 100, 600, 200), T('l', 80, 140, 200, 'left one'), T('r', 400, 140, 200, 'right one'), T('foot', 80, 230, 300, 'footer')], ff = (n, b = 'box') => ({ name: n, kind: 'text', layer: n, box: b });
+  const build = (ls, fs, values) => buildPage({ bg: '#000', layers: withFields(ls, fs) }, { values }, lines, SIZE), at = (r, id) => by(r.page.layers, id);
+  it('side by side, the longer one counts, once', () => {
+    const r = build(row, [ff('l'), ff('r')], { l: 'on two lines now', r: 'on two lines too' }); expect(at(r, 'box').h).toBe(224); expect(at(r, 'foot').y).toBe(254); expect(at(r, 'r').y).toBe(140);
+    const one = build(row, [ff('l'), ff('r')], { l: 'on two lines now', r: 'short' }); expect(at(one, 'box').h).toBe(224);
+  });
+  it('one of two emptied moves nothing; both emptied, the footer takes their place', () => {
+    const r = build(row, [ff('l'), ff('r')], { l: '', r: 'right one' }); expect(at(r, 'foot').y).toBe(230); expect(at(r, 'box').h).toBe(200);
+    const none = build(row, [ff('l'), ff('r')], { l: '', r: '' }); expect(at(none, 'foot').y).toBe(140); expect(at(none, 'box').h).toBe(110);
+  });
+  it('a box with nothing left in it goes', () => expect(at(build([CARD[0], R('box', 60, 100, 600, 200), T('l', 80, 140, 200, 'x y')], [ff('l')], { l: '' }), 'box').hidden).toBe(true));
+  it('a box inside a box pushes what is under it and the box around', () => {
+    const r = build([CARD[0], R('outer', 40, 80, 700, 400), R('box', 60, 100, 600, 100), T('l', 80, 130, 200, 'left one'), T('under', 80, 230, 300, 'below')], [ff('l')], { l: 'on two lines now' });
+    expect(at(r, 'box').h).toBe(124); expect(at(r, 'under').y).toBe(254); expect(at(r, 'outer').h).toBe(424);
+  });
+  it('a picture beside the texts does not hold them back', () => {
+    const r = build([...row.slice(0, 3), { ...T('foot', 80, 180, 200, 'footer') }, { ...CARD[5], id: 'pic', x: 450, y: 120, w: 180, h: 160 }], [ff('l')], { l: 'on two lines now' }); expect(at(r, 'foot').y).toBe(204); expect(at(r, 'pic').y).toBe(120);
+  });
+  it('in an auto layout without a box, a text keeps its lines', () => {
+    const r = build([CARD[0], { id: 'fr', type: 'frame', x: 60, y: 100, w: 600, h: 24, fill: 'transparent', al: { d: 'v', hh: true } }, T('l', 80, 100, 200, 'two lines here!!', { h: 48, pid: 'fr' })], [ff('l', null)], { l: 'three lines of text here' }); expect(r.long).toEqual(['l']);
+  });
+});
+
+describe('versions with fields of their own', () => {
+  const t = { id: 'a', name: 'News', ratio: '1:1', layers: withFields(CARD, F.slice(0, 1)), versions: [{ id: 'v1', name: 'Q', layers: withFields(CARD, [F[0], { ...F[1], name: 'Quote' }]) }] };
+  it('every field of every version has its column', () => expect(layoutsIn({ templates: [t] })[0].fields.map((f) => f.name)).toEqual(['Title', 'Quote']));
+  it('two layers of one name are one column, with the same words', () => {
+    const two = withFields(CARD, F.slice(0, 1)).map((l) => (l.id === 's' ? { ...l, fld: 'Title', fk: 'text' } : l)); expect(layoutsIn({ templates: [{ ...t, layers: two, versions: [] }] })[0].fields).toHaveLength(1);
+    const p = make({ Title: 'Same' }, {}, { bg: '#000', layers: two }).page; expect([by(p.layers, 't').text, by(p.layers, 's').text]).toEqual(['Same', 'Same']);
+  });
+  it('a version’s own name stays apart from how it is shown', () => expect(layoutsIn({ templates: [{ id: 'h', name: 'Hani', category: 'Thumbnails', ratio: '1280x720', layers: V.layers, versions: [{ id: 'v', name: 'Blue', layers: V.layers }] }] })[0].versions.map((v) => [v.name, v.raw])).toEqual([['Hani', 'Hani'], ['Hani · Blue', 'Blue']]));
+});
+
 describe('Arabic words in a layout designed in English', () => {
   const t = (o, text, v = V) => by(buildPage({ ...v, layers: v.layers.map((l) => (l.id === 't' ? { ...l, font: 'Inter', ...o } : l)) }, { values: { Title: text } }, lines, SIZE, undefined, { arabicFont: 'Tajawal' }).page.layers, 't');
   it('read from the right, in the brand’s Arabic font', () => {
@@ -214,5 +249,13 @@ describe('a run', () => {
   });
   it('keeps a person’s own picture for a field', async () => {
     const x = rig(1, undefined, { ai: false, options: 1 }); x.run.setOwn(x.run.items[0].id, 'Photo', '/p.png'); expect(x.run.items[0].own).toEqual({ Photo: '/p.png' });
+  });
+  it('a row whose version has no AI picture asks for none', async () => {
+    const x = rig(0, undefined, { rows: [{ values: { Title: 'A' }, version: 'a', ai: false }, { values: { Title: 'B' }, version: 'b' }] }); x.run.start(); await tick();
+    expect(x.asked[0].titles).toEqual(['B']); expect(x.calls).toHaveLength(2); expect(x.run.items[0].options[0].state).toBe('done');
+  });
+  it('renames a field in every row', () => { const x = rig(2, undefined, { ai: false, options: 1 }); x.run.rename(new Map([['Title', 'Headline']])); expect(x.run.items.map((i) => i.values)).toEqual([{ Headline: 'T0' }, { Headline: 'T1' }]); });
+  it('a screen that fails to draw does not keep a place', async () => {
+    let bad = false; const slots = createSlots(1), x = rig(1, undefined, { slots, options: 1, onChange: () => { if (bad) throw new Error('draw'); } }); x.run.start(); await tick(); bad = true; x.calls[0].ok('/a'); await tick(); expect(slots.take()).toBe(true);
   });
 });

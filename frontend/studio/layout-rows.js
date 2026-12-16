@@ -6,6 +6,12 @@ const MARK = /^\s*(?:[•*]\s*|[-–]\s+|[\d٠-٩]{1,2}(?:[.)]\s*(?![\d٠-٩])|\
 /** A line of a pasted list without its bullet or number */
 export const unlist = (s) => String(s).replace(INVISIBLE, '').replace(MARK, '').trim();
 
+/** Every line has a bullet, or they are numbered 1, 2, 3… : only then are the marks not part of the words */
+function isList(lines) {
+  if (lines.length < 2) return false; const L = lines.map((l) => l.replace(INVISIBLE, '')), digit = (c) => (c > '9' ? c.charCodeAt(0) - 0x660 : +c);
+  return L.every((l) => /^\s*(?:[•*]|[-–]\s)/.test(l)) || L.every((l, i) => { const m = /^\s*([\d٠-٩]{1,2})/.exec(l); return m && MARK.test(l) && [...m[1]].reduce((n, c) => n * 10 + digit(c), 0) === i + 1; });
+}
+
 /** Excel quotes a cell only when it holds a tab, a line break or a quote: "a ""b""" ; any other quote is text */
 export function parseCells(text) {
   const s = String(text || '').replace(/\r\n?/g, '\n'), rows = [[]]; let i = 0;
@@ -18,17 +24,18 @@ export function parseCells(text) {
     if (s[i] === '\n') rows.push([]); else if (s[i] === '\t' && i === s.length - 1) rows[rows.length - 1].push('');
     i++;
   }
-  const out = rows.filter((r) => r.some((c) => c));
-  return out.length > 1 && out.every((r) => r.length === 1) ? out.map(([c]) => [unlist(c)]).filter(([c]) => c) : out;
+  while (rows.length && !rows[rows.length - 1].some(Boolean)) rows.pop(); // an empty row inside stays: the columns beside it keep their level
+  const full = rows.filter((r) => r.some(Boolean)); return rows.every((r) => r.length === 1) && isList(full.map((r) => r[0])) ? full.map(([c]) => [unlist(c)]) : rows;
 }
 
 const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+/** version: null when the cells name none */
 export function fillRows(cells, fields, versions) {
   if (!cells.length) return [];
   const key = (c) => fields.find((f) => same(f, c)) || (same(c, 'version') ? 'Version' : null), head = cells.length > 1 && cells[0].every((c) => !c || key(c)) && cells[0].some(key);
-  const cols = head ? cells[0].map((c) => (c ? key(c) : null)) : [...fields, 'Version'], first = versions[0] ? versions[0].id : null;
+  const cols = head ? cells[0].map((c) => (c ? key(c) : null)) : [...fields, 'Version'];
   return cells.slice(head ? 1 : 0).map((r) => {
-    const row = { values: {}, version: first };
+    const row = { values: {}, version: null };
     r.forEach((c, i) => { if (cols[i] === 'Version' && !(fields.includes('Version') && head)) { const v = versions.find((x) => same(x.name, c)); if (v) row.version = v.id; } else if (cols[i]) row.values[cols[i]] = c; });
     return row;
   });

@@ -78,13 +78,15 @@ export function transfer(from, to) {
 
 /** A brand's layouts: its templates with fields. Those filed under "Thumbnails" are one layout, each a version (a presenter) */
 export function layoutsIn(brand) {
-  const of = (t, v, name) => ({ id: `${t.id}:${v ? v.id : ''}`, tid: t.id, vid: v ? v.id : '', name, ratio: (v && v.ratio) || t.ratio, bg: (v || t).bg, layers: (v || t).layers || [] }), out = []; let th = null;
+  const of = (t, v, name) => ({ raw: (v || t).name, id: `${t.id}:${v ? v.id : ''}`, tid: t.id, vid: v ? v.id : '', name, ratio: (v && v.ratio) || t.ratio, bg: (v || t).bg, layers: (v || t).layers || [] }), out = []; let th = null;
   ((brand && brand.templates) || []).forEach((t) => {
     if (t.live) return; const fields = fieldsOf(t.layers), vs = (t.versions || []).filter((v) => !v.live && fieldsOf(v.layers).length);
     if (!fields.length) return;
     if (t.category === THUMBS) { if (!th) out.push((th = { id: 'thumbs', name: THUMBS, ratio: t.ratio, fields, versions: [] })); th.versions.push(of(t, null, t.name), ...vs.map((v) => of(t, v, `${t.name} · ${v.name}`))); return; }
     out.push({ id: t.id, name: t.name, ratio: t.ratio, fields, versions: [of(t, null, vs.length ? 'Original' : t.name), ...vs.map((v) => of(t, v, v.name))] });
   });
+  // a version may have fields of its own: they get a column too
+  out.forEach((l) => { const all = new Map(); l.versions.forEach((v) => fieldsOf(v.layers).forEach((f) => { if (!all.has(f.name)) all.set(f.name, f); })); const list = [...all.values()]; l.fields = [...list.filter((f) => f.kind === 'text'), ...list.filter((f) => f.kind !== 'text')]; });
   return out;
 }
 export const lacking = (layout, version) => { const has = new Set(fieldsOf(version.layers).map((f) => f.name)); return layout.fields.filter((f) => !has.has(f.name)).map((f) => f.name); };
@@ -124,6 +126,37 @@ function room(layers, t, box, [W], size) {
   return a === 'right' ? { x: x0, w: t.x + t.w - x0 } : { x: t.x, w: x1 - t.x };
 }
 /**
+ * Boxes follow their texts. In the outermost box around a text, from top to bottom: each thing keeps its distance to what was
+ * above it (what is beside it doesn't count), takes the place of what was hidden there, and each box keeps its bottom padding.
+ * A box with nothing left is hidden. Inside an auto layout frame the engine does this: the frame's new height is foreseen.
+ */
+function flow(layers, was, fields, sized, size) {
+  const L = new Map(layers.map((l) => [l.id, l])), W = (l) => was.get(l.id), near = (a, b) => Math.abs(a - b) <= 2, area = (l) => W(l).w * W(l).h;
+  const twins = (a, b) => near(W(a).x, W(b).x) && near(W(a).y, W(b).y) && near(W(a).w, W(b).w) && near(W(a).h, W(b).h), inside = (l, b) => l !== b && W(l).x >= W(b).x - 4 && W(l).y >= W(b).y - 4 && W(l).x + W(l).w <= W(b).x + W(b).w + 4 && W(l).y + W(l).h <= W(b).y + W(b).h + 4;
+  const auto = (l) => { for (let p = L.get(l.pid), n = 0; p && n < 64; p = L.get(p.pid), n++) if (p.al) return p; return null; }, shape = (l) => isShape(l) && drawn(l) && !fillsPage(W(l), size);
+  const chain = (b) => layers.filter((l) => l === b || (shape(l) && !auto(l) && inside(b, l))), roots = new Map();
+  fields.forEach((f) => { const b = L.get(f.box), c = chain(b).filter((l) => !auto(l) && !l.al), root = c.sort((x, y) => area(y) - area(x))[0]; if (root) roots.set(root.id, new Set([...(roots.get(root.id) || []), ...c])); });
+  roots.forEach((boxes, rid) => {
+    const root = L.get(rid), grow = new Set(layers.filter((l) => l.type !== 'text' && !pictureOf(l) && [...boxes].some((b) => l === b || twins(l, b)))), top0 = (l) => (sized.get(l.id) || { top: W(l).y }).top, bot0 = (l) => { const z = sized.get(l.id); return z ? z.top + z.h0 : W(l).y + W(l).h; };
+    const els = layers.filter((l) => l.type !== 'group' && !twins(l, root) && inside(l, root) && !auto(l) && (!l.hidden || sized.has(l.id))).sort((a, b) => top0(a) - top0(b) || area(b) - area(a)), newTop = new Map(), done = new Map();
+    const within = (b) => els.filter((l) => !twins(l, b) && inside(l, b)), gone = (l) => !!l.hidden || (grow.has(l) && within(l).length > 0 && within(l).every(gone));
+    const bottom = (l) => {
+      if (done.has(l.id)) return done.get(l.id); let y; const z = sized.get(l.id);
+      if (grow.has(l)) { const c = within(l), old = Math.max(...c.map(bot0)), left = c.filter((x) => !gone(x)); y = !c.length ? newTop.get(l.id) + W(l).h : left.length ? Math.max(...left.map(bottom)) + W(l).y + W(l).h - old : newTop.get(l.id); }
+      else if (l.al) { const d = [...sized].filter(([id]) => auto(L.get(id)) === l).map(([id, s]) => (L.get(id).hidden ? -s.h0 - (l.al.g || 0) : s.h - s.h0)); y = newTop.get(l.id) + W(l).h + (d.length ? (l.al.d === 'h' ? Math.max(...d) : d.reduce((a, b) => a + b, 0)) : 0); } else y = newTop.get(l.id) + (z ? z.h : W(l).h);
+      done.set(l.id, y); return y;
+    };
+    els.forEach((l) => {
+      const above = els.filter((e) => e !== l && bot0(e) <= top0(l) + 2 && newTop.has(e.id)); let y = top0(l);
+      if (above.length) { const ref = Math.max(...above.map(bot0)), left = above.filter((e) => !gone(e)), lost = above.filter((e) => gone(e) && bot0(e) >= ref - 2); y = Math.max(...left.map((e) => bottom(e) + top0(l) - ref), ...lost.map((e) => newTop.get(e.id))); }
+      newTop.set(l.id, y);
+    });
+    newTop.set(rid, W(root).y); layers.filter((l) => twins(l, root)).forEach((l) => newTop.set(l.id, W(l).y));
+    els.forEach((l) => { l.y += newTop.get(l.id) - top0(l); });
+    grow.forEach((l) => { if (gone(l)) { l.hidden = true; return; } l.h = Math.max(1, bottom(l) - newTop.get(l.id)); });
+  });
+}
+/**
  * version: { bg, layers } with its fields. values: { field: text } ('' hides it, none keeps the layout's words);
  * pictures: { field: url }. measure(layer) → the height of its text. sync(page): the engine's auto layout.
  * arabicFont: for Arabic words in a text designed in another script.
@@ -135,30 +168,21 @@ export function buildPage(version, { values = {}, pictures = {} }, measure, size
     const l = L.get(f.layer); if (f.kind === 'ai' && (l.role === 'thumb-bg' || fillsPage(l, size))) { Object.assign(l, { x: 0, y: 0, w: size[0], h: size[1] }); delete l.rot; } else if (fillsPage(l, size)) Object.assign(l, { x: 0, y: 0, w: size[0], h: size[1] });
     l.fill = swapPicture(String(l.fill), pictures[f.name]);
   });
-  const texts = fields.filter((f) => f.kind === 'text' && values[f.name] != null).sort((a, b) => was.get(a.layer).y - was.get(b.layer).y), inside = (l, b) => l.x >= b.x - 4 && l.y >= b.y - 4 && l.x + l.w <= b.x + b.w + 4 && l.y + l.h <= b.y + b.h + 4;
+  const texts = fields.filter((f) => f.kind === 'text' && values[f.name] != null).sort((a, b) => was.get(a.layer).y - was.get(b.layer).y), sized = new Map();
   texts.forEach((f) => {
     const t = L.get(f.layer), b = f.box && L.get(f.box), par = L.get(t.pid), auto = !!(par && par.al), lh = t.lh || 1.2, size0 = t.size || 40, o = was.get(t.id), text = String(values[f.name]).trim();
-    const h0 = Math.min(o.h, measure(t)), n0 = Math.max(1, Math.round(h0 / (size0 * lh))), top = o.y + (t.va === 'middle' ? (o.h - h0) / 2 : t.va === 'bottom' ? o.h - h0 : 0), moved = t.y - o.y;
-    const under = b ? layers.filter((l) => { const p = was.get(l.id); return l !== t && l !== b && p.y >= top + h0 - 2 && inside(p, was.get(b.id)) && !(auto && l.pid === par.id); }) : [];
-    let grow = 0;
-    if (!text) { // hidden: what is under takes its place, or the box ends after the text above
-      t.hidden = true; const next = Math.min(...under.map((l) => was.get(l.id).y)), above = b ? layers.filter((l) => { const p = was.get(l.id); return l !== t && l !== b && p.y + p.h <= top + 2 && inside(p, was.get(b.id)); }).map((l) => was.get(l.id).y + was.get(l.id).h) : [];
-      grow = under.length ? top - next : above.length ? Math.max(...above) - top - h0 : -h0;
-    } else {
-      const turned = ARABIC.test(text) && !ARABIC.test(t.text); t.text = text; delete t.rt; delete t.runs; if (ARABIC.test(text)) t.dir = 'rtl'; else delete t.dir;
-      if (turned) { if ((t.align || 'left') === 'left') t.align = 'right'; if (arabicFont) t.font = arabicFont; } t.size = size0;
-      const grows = !!b || auto, max = grows ? Math.max(MAX_LINES, n0) : Math.max(n0, Math.floor((o.h + 1) / (size0 * lh))), min = Math.ceil(size0 * MIN_SIZE), lines = () => Math.round(measure(t) / (t.size * lh));
-      if (n0 === 1 && !auto && lines() > 1) Object.assign(t, room(layers, t, b, size, size));
-      while (lines() > max && t.size > min) t.size--;
-      if (lines() > max) long.add(f.name);
-      const h = measure(t); if (grows || t.ah) { t.y = top + moved; t.h = h; } grow = h - h0;
-    }
-    if (auto && !fillsPage(par, size)) par.al = { ...par.al, hh: true }; // it follows its texts: the engine sizes it and moves them
-    if (!b || (auto && (b === par || (b.al && b.type === 'frame')))) return;
-    const p = was.get(b.id), near = (x, y) => Math.abs(x - y) <= 2;
-    layers.forEach((l) => { const q = was.get(l.id); if (l === b || (l.type !== 'text' && !pictureOf(l) && near(q.x, p.x) && near(q.y, p.y) && near(q.w, p.w) && near(q.h, p.h))) l.h = Math.max(1, l.h + grow); });
-    under.forEach((l) => { l.y += grow; });
+    const h0 = Math.min(o.h, measure(t)), n0 = Math.max(1, Math.round(h0 / (size0 * lh))), top = o.y + (t.va === 'middle' ? (o.h - h0) / 2 : t.va === 'bottom' ? o.h - h0 : 0), z = { top, h0, h: h0 }; sized.set(t.id, z);
+    if (auto && b && !fillsPage(par, size)) par.al = { ...par.al, hh: true }; // it follows its texts: the engine sizes it and moves them
+    if (!text) { t.hidden = true; return; }
+    const turned = ARABIC.test(text) && !ARABIC.test(t.text); t.text = text; delete t.rt; delete t.runs; if (ARABIC.test(text)) t.dir = 'rtl'; else delete t.dir;
+    if (turned) { if ((t.align || 'left') === 'left') t.align = 'right'; if (arabicFont) t.font = arabicFont; }
+    t.size = size0; const max = b ? Math.max(MAX_LINES, n0) : Math.max(n0, Math.floor((o.h + 1) / (size0 * lh))), min = Math.ceil(size0 * MIN_SIZE), lines = () => Math.round(measure(t) / (t.size * lh));
+    if (n0 === 1 && !auto && lines() > 1) Object.assign(t, room(layers, t, b, size, size));
+    while (lines() > max && t.size > min) t.size--;
+    if (lines() > max) long.add(f.name);
+    z.h = measure(t); if (b || t.ah) { t.y = top; t.h = z.h; }
   });
+  flow(layers, was, texts.filter((f) => f.box && L.get(f.box)), sized, size);
   const page = { bg: version.bg || '#0b1220', layers }; if (sync) sync(page);
   const out = (id) => { const l = page.layers.find((x) => x.id === id); return l && !l.hidden && l.y + l.h > size[1] + 1; }, full = new Set();
   texts.forEach((f) => { if (out(f.layer)) long.add(f.name); else if (f.box && !full.has(f.box) && out(f.box)) { long.add(inOrder(texts.filter((x) => x.box === f.box), layers)[0].name); full.add(f.box); } });
@@ -168,10 +192,11 @@ export function buildPage(version, { values = {}, pictures = {} }, measure, size
 /* ---------- the pictures: every row's option A first, then the B's ---------- */
 /** Places for image requests, shared by every run: the API takes 4 at once from a person */
 export function createSlots(max = AT_ONCE) { const subs = new Set(); let n = 0; return { take: () => n < max && !!++n, free: () => { n--; subs.forEach((f) => f()); }, on: (f) => subs.add(f), off: (f) => subs.delete(f) }; }
+export const renamed = (o, names) => Object.fromEntries(Object.entries(o).map(([k, v]) => [names.get(k) || k, v]));
 let seq = 0;
 /** rows: [{ values, version }]. options: 1 or 2 pictures to choose from. ai: false makes none. scenes(words, avoid) → [[a, b]]; makePicture(scene, item) → { url }. items change in place, then onChange() */
 export function createRun({ rows, options = 2, ai = true, scenes, makePicture, onChange, slots = createSlots() }) {
-  const items = rows.map((r) => ({ id: 'th' + ++seq, values: { ...r.values }, version: r.version, pick: 0, own: {}, options: Array.from({ length: options }, () => ({ state: ai ? 'wait' : 'done', url: null, error: '' })) })), all = Array.from({ length: options }, (_, i) => i);
+  const items = rows.map((r) => ({ id: 'th' + ++seq, values: { ...r.values }, version: r.version, pick: 0, own: {}, options: Array.from({ length: options }, () => ({ state: ai && r.ai !== false ? 'wait' : 'done', url: null, error: '' })) })), all = Array.from({ length: options }, (_, i) => i);
   const inner = new Map(items.map((it) => [it.id, { picked: false, words: all.map(() => wordsOf(it.values)), scene: [null, null], turn: [0, 0] }])), queue = []; let stopped = false;
   const find = (id) => items.find((x) => x.id === id);
   const changed = () => { items.forEach((it) => { if (!inner.get(it.id).picked && options > 1 && it.options[0].state === 'error' && it.options[1].state === 'done') it.pick = 1; }); onChange(); };
@@ -182,7 +207,7 @@ export function createRun({ rows, options = 2, ai = true, scenes, makePicture, o
       const { it, i, turn } = queue[0], me = inner.get(it.id); if (me.turn[i] !== turn) { queue.shift(); continue; }
       if (!slots.take()) return; queue.shift(); it.options[i].state = 'busy';
       Promise.resolve().then(() => makePicture(me.scene[i], it)).then((p) => { if (me.turn[i] === turn) Object.assign(it.options[i], { state: 'done', url: p.url, error: '' }); }, (e) => { if (me.turn[i] === turn) failed(it, i, e); })
-        .then(() => { if (!stopped) changed(); slots.free(); });
+        .then(() => { try { if (!stopped) changed(); } finally { slots.free(); } }).catch(() => {});
     }
   }
   slots.on(pump);
@@ -190,10 +215,10 @@ export function createRun({ rows, options = 2, ai = true, scenes, makePicture, o
   return {
     items,
     async start() {
-      if (!ai) return changed();
-      const turns = items.map((it) => [...inner.get(it.id).turn]);
-      const mine = (n, i) => inner.get(items[n].id).turn[i] === turns[n][i];
-      try { const s = await scenes(items.map((it) => wordsOf(it.values)), []); items.forEach((it, n) => { inner.get(it.id).scene = [...s[n]]; }); all.forEach((i) => items.forEach((it, n) => { if (mine(n, i)) add(it, i); })); } catch (e) { items.forEach((it, n) => all.forEach((i) => { if (mine(n, i)) failed(it, i, e); })); }
+      const go = items.filter((it) => it.options[0].state === 'wait'); if (!go.length) return changed();
+      const turns = go.map((it) => [...inner.get(it.id).turn]);
+      const mine = (n, i) => inner.get(go[n].id).turn[i] === turns[n][i];
+      try { const s = await scenes(go.map((it) => wordsOf(it.values)), []); go.forEach((it, n) => { inner.get(it.id).scene = [...s[n]]; }); all.forEach((i) => go.forEach((it, n) => { if (mine(n, i)) add(it, i); })); } catch (e) { go.forEach((it, n) => all.forEach((i) => { if (mine(n, i)) failed(it, i, e); })); }
       if (stopped) return; pump(); changed();
     },
     /** Another picture for one option: a new scene when this one was drawn (or the words changed), else the same again */
@@ -212,6 +237,8 @@ export function createRun({ rows, options = 2, ai = true, scenes, makePicture, o
     set(id, p) { const it = find(id); if (!it) return; if (p.pick != null) inner.get(id).picked = true; Object.assign(it, { ...p, values: { ...it.values, ...p.values } }); changed(); },
     /** The person's own picture for a field that AI doesn't make */
     setOwn(id, field, url) { const it = find(id); if (it) { it.own = { ...it.own, [field]: url }; changed(); } },
+    /** names: old field name → new one */
+    rename(names) { items.forEach((it) => { it.values = renamed(it.values, names); it.own = renamed(it.own, names); }); },
     stop() { stopped = true; queue.length = 0; slots.off(pump); },
   };
 }
