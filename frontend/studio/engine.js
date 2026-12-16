@@ -522,6 +522,8 @@ function lstyle(l) {
   }
   return s;
 }
+/** A comma-separated CSS value → its parts (commas inside parentheses don't split) */
+const splitTop = (v) => { const out = []; let d = 0, cur = ''; for (const ch of String(v)) { if (ch === '(') d++; else if (ch === ')') d--; if (ch === ',' && !d) { out.push(cur.trim()); cur = ''; } else cur += ch; } if (cur.trim()) out.push(cur.trim()); return out; };
 let pathSeq = 0;
 /** A gradient parsed by RT.gParse → an SVG gradient in the layer's own pixels (same geometry as the CSS one) */
 function svgGrad(g, id, w, h) {
@@ -4331,8 +4333,38 @@ openEditor = function (id) { ED.agRun = (ED.agRun || 0) + 1; ED.agBusy = false; 
   const maxScale = (w, h) => Math.max(0.1, Math.min(16384 / w, 16384 / h, Math.sqrt(64e6 / (w * h))));
   /** Renders slide i of design d to a canvas at scale s */
   async function renderCanvas(d, i, s, opaque) { const [w, h] = RATIOS[d.ratio]; return renderPage(d.pages[i], w, h, s, opaque); }
+  /**
+   * Background blurs for an export. Browsers ignore backdrop-filter in an SVG drawn as an image, so what is under each
+   * glass layer is rendered, blurred, and set as the layer's own lowest background (bbImg: the part it covers, in the
+   * layer's own axes, so it turns and flips back with it). Returns the page to render; the design is left untouched.
+   */
+  const frosts = (l) => l.bbl > 0 && l.type !== 'text' && l.type !== 'group' && !l.icon && !l.hidden && !l.mask && !l.bbImg && l.w >= 1 && l.h >= 1;
+  async function frost(pg, w, h, s) {
+    if (!pg.layers.some(frosts)) return pg;
+    const layers = [...pg.layers];
+    for (let i = 0; i < layers.length; i++) {
+      const l = layers[i]; if (!frosts(l)) continue;
+      const k = Math.min(s, 1, Math.max(0.1, 4 / l.bbl)); // a blur needs no more detail than this
+      const under = await drawPage({ ...pg, layers: layers.slice(0, i) }, w, h, k, false), uw = under.width, uh = under.height, sd = (l.bbl * uw) / w, p = Math.ceil(sd * 3);
+      // mirrored past the canvas edges: the blur doesn't fade out along them
+      const m = document.createElement('canvas'); m.width = uw + 2 * p; m.height = uh + 2 * p; const mx = m.getContext('2d');
+      [0, -1, 1].forEach((ix) => [0, -1, 1].forEach((iy) => {
+        mx.setTransform(ix ? -1 : 1, 0, 0, iy ? -1 : 1, p + (ix < 0 ? 0 : ix > 0 ? 2 * uw : 0), p + (iy < 0 ? 0 : iy > 0 ? 2 * uh : 0)); mx.drawImage(under, 0, 0);
+      }));
+      const img = new Image(); // an SVG filter: Safari has no canvas filter
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${m.width}" height="${m.height}"><filter id="b" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${sd}"/></filter><image width="${m.width}" height="${m.height}" href="${m.toDataURL()}" filter="url(#b)"/></svg>`);
+      await img.decode();
+      const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(l.w * k)); c.height = Math.max(1, Math.round(l.h * k)); const x = c.getContext('2d');
+      x.scale(c.width / l.w, c.height / l.h); x.translate(l.w / 2, l.h / 2); x.scale(l.fx === true ? -1 : 1, l.fy === true ? -1 : 1); x.rotate((-(l.rot || 0) * Math.PI) / 180); x.translate(-(l.x + l.w / 2), -(l.y + l.h / 2));
+      x.drawImage(img, (-p * w) / uw, (-p * h) / uh, (m.width * w) / uw, (m.height * h) / uh);
+      layers[i] = { ...l, bbImg: c.toDataURL() };
+    }
+    return { ...pg, layers };
+  }
+  RT.frost = frost;
   /** Renders a page-like { bg, layers } of w × h at scale s (slides, and exported selections) */
-  async function renderPage(pg, w, h, s, opaque) {
+  async function renderPage(pg, w, h, s, opaque) { return drawPage(await frost(pg, w, h, s), w, h, s, opaque); }
+  async function drawPage(pg, w, h, s, opaque) {
     await fxReady(pg);
     s = Math.min(s, maxScale(w, h));
     const W = Math.round(w * s), H = Math.round(h * s);
@@ -6396,6 +6428,11 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
       else if (u && u.fail && !/filter:/.test(s)) s += `filter:${fxFallback(l.adj)};`;
     }
     if (l.ovs && l.ovs.some((x) => !x.h)) bg = `${ovCss(l)}, ${bg}`;
+    if (l.bbImg) { // an export: the blurred backdrop, under the fills (a plain color can only be the last background layer: a flat gradient)
+      const parts = splitTop(bg).filter((x) => !/^(none|transparent)$/i.test(x)), z = parts.length - 1;
+      if (z >= 0 && !/gradient\(|url\(/i.test(parts[z])) parts[z] = `linear-gradient(${parts[z]},${parts[z]})`;
+      bg = [...parts, `url(${l.bbImg}) 0 0/100% 100% no-repeat border-box`].join(', ');
+    }
     if (bg !== l.fill) { const k = `background:${l.fill};`, i = s.indexOf(k); if (i >= 0) s = s.slice(0, i) + `background:${bg};` + s.slice(i + k.length); }
     return s;
   };
@@ -6763,9 +6800,10 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
     if (l && l.type === 'text' && l.font && !BUILTIN.has(l.font)) loadFont(l.font, l.weight);
     let st = _ls19(l);
     if (l && l.bbl > 0 && l.type !== 'text') {
-      st += `backdrop-filter:blur(${l.bbl}px);-webkit-backdrop-filter:blur(${l.bbl}px);`; // background blur (frosted glass)
-      // a vector's glass: the blur shows inside its outline, not its whole box (unless a frame already clips the layer)
-      if (l.type === 'path' && !/clip-path:/.test(st)) { const d = PATH.toD(pathSegs(l)); if (d) st += `clip-path:path(${l.fr === 'evenodd' ? 'evenodd,' : ''}'${d}');`; }
+      if (!l.bbImg) st += `backdrop-filter:blur(${l.bbl}px);-webkit-backdrop-filter:blur(${l.bbl}px);`; // background blur (frosted glass)
+      else if (l.type === 'path') st += `background:url(${l.bbImg}) 0 0/100% 100% no-repeat;`; // exports: see frost (boxes: with their fills)
+      // a vector's glass: the blur shows inside its outline, not its whole box (on screen: by a mask, see v31)
+      if (l.bbImg && l.type === 'path' && !/clip-path:/.test(st)) { const d = PATH.toD(pathSegs(l)); if (d) st += `clip-path:path(${l.fr === 'evenodd' ? 'evenodd,' : ''}'${d}');`; }
     }
     return st;
   };
@@ -6779,7 +6817,7 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
     const r = _ep19.apply(this, arguments);
     if (ED.rtab === 'design') { // Effects: background blur, next to the layer blur
       const l = curL(), lb = l && l.type !== 'text' && $('#edProps .ps9[data-sec=fx] input[data-p=bl]');
-      if (lb) lb.closest('label').insertAdjacentHTML('afterend', `<label class="lab">Background blur<input type="range" min="0" max="40" data-p="bbl" value="${l.bbl || 0}"></label>`);
+      if (lb) lb.closest('label').insertAdjacentHTML('afterend', `<label class="lab">Background blur<input type="range" min="0" max="120" data-p="bbl" value="${l.bbl || 0}"></label>`);
     }
     if (ED.rtab !== 'layers') return r;
     const b = $('#edProps .body'); if (!b) return r;
@@ -10974,11 +11012,10 @@ function zoomToSelection() {
   };
 
   /* ---------- SVG export: real vector shapes and text, images embedded ---------- */
-  /** Top-level comma split (commas inside parentheses stay) */
-  const splitTop = (v) => { const out = []; let d = 0, cur = ''; for (const ch of String(v)) { if (ch === '(') d++; else if (ch === ')') d--; if (ch === ',' && !d) { out.push(cur.trim()); cur = ''; } else cur += ch; } if (cur.trim()) out.push(cur.trim()); return out; };
   async function slideSVG(d, i) { const [W, H] = RATIOS[d.ratio]; return pageSVG(d.pages[i], W, H); }
   /** SVG of a page-like { bg, layers } of W × H (a slide, or an exported selection) */
   async function pageSVG(pg, W, H) {
+    pg = await RT.frost(pg, W, H, 1); // background blurs as pictures: SVG has none
     const defs = []; let n = 0; const nid = () => 'e' + ++n;
     const host = document.createElement('div'); host.setAttribute('aria-hidden', 'true');
     host.style.cssText = `position:fixed;left:-100000px;top:0;width:${W}px;height:${H}px;visibility:hidden;pointer-events:none`;
@@ -11057,12 +11094,15 @@ function zoomToSelection() {
         if ((l.op ?? 1) * aop < 1) extra += ` opacity="${Math.round((l.op ?? 1) * aop * 1000) / 1000}"`;
         if (l.blend && l.blend !== 'normal') extra += ` style="mix-blend-mode:${l.blend}"`;
         if (l.type === 'text') inner = textSVG(l);
-        else if (l.type === 'path') inner = await RT.inlineUrls(pathHTML(l, { shadow: false })); // same drawing as the canvas; shadows: the group's filter else if (l.icon && IC[l.icon]) inner = `<svg width="${w}" height="${h}" viewBox="0 0 24 24" fill="none" stroke="${hex(l.fill)}" stroke-width="${l.isw || 2}" stroke-linecap="round" stroke-linejoin="round">${IC[l.icon]}</svg>`;
+        else if (l.type === 'path') {
+          inner = await RT.inlineUrls(pathHTML(l, { shadow: false })); // same drawing as the canvas; shadows: the group's filter
+          if (l.bbImg) { const id = nid(); defs.push(`<clipPath id="${id}"><path d="${PATH.toD(pathSegs(l))}"${l.fr === 'evenodd' ? ' clip-rule="evenodd"' : ''}/></clipPath>`); inner = `<image width="${w}" height="${h}" preserveAspectRatio="none" href="${l.bbImg}" clip-path="url(#${id})"/>${inner}`; }
+        } else if (l.icon && IC[l.icon]) inner = `<svg width="${w}" height="${h}" viewBox="0 0 24 24" fill="none" stroke="${hex(l.fill)}" stroke-width="${l.isw || 2}" stroke-linecap="round" stroke-linejoin="round">${IC[l.icon]}</svg>`;
         else {
           const ell = l.type === 'ellipse', rr = Math.min(l.r || 0, w / 2, h / 2), ov = RT.ovCss ? RT.ovCss(l) : '';
           const rs = !ell && radiiOf(l);
           const shape = (f, inset, more = '') => (ell ? `<ellipse cx="${w / 2}" cy="${h / 2}" rx="${w / 2 - inset}" ry="${h / 2 - inset}" fill="${esc(f)}"${more}/>` : rs ? `<path d="${rrectD(inset, inset, w - 2 * inset, h - 2 * inset, rs.map((v) => Math.max(0, v - inset)))}" fill="${esc(f)}"${more}/>` : `<rect x="${inset}" y="${inset}" width="${w - 2 * inset}" height="${h - 2 * inset}"${rr ? ` rx="${Math.max(0, rr - inset)}"` : ''} fill="${esc(f)}"${more}/>`);
-          (await fills((ov ? ov + ', ' : '') + String(l.fill || 'none'), w, h)).forEach((f) => { inner += shape(f, 0); });
+          (await fills((ov ? ov + ', ' : '') + String(l.fill || 'none') + (l.bbImg ? `, url(${l.bbImg}) 100% 100%` : ''), w, h)).forEach((f) => { inner += shape(f, 0); });
           // strokes, bottom first: inside (inset by half the width), centered on the edge, or outside (outset)
           [...strokesOf(l)].reverse().forEach((k) => {
             const dash = k.d === 'dash' ? ` stroke-dasharray="${k.w * 3} ${k.w * 2}"` : k.d === 'dot' ? ` stroke-dasharray="0 ${k.w * 2}" stroke-linecap="round"` : '';
@@ -11122,7 +11162,7 @@ function zoomToSelection() {
         + `<div class="r30-top"><input type="color" data-e30="fx:${i}:c" value="${hex(e.c)}">${num(`fx:${i}:o`, Math.round(e.o * 100), 'Opacity %', 1, 0)}</div></div>`;
     });
     if (l.bl) rows.push(`<div class="r30"><div class="r30-top"><b class="sm-t">Layer blur</b><span class="grow"></span>${del('e30Del', 'bl', 'blur')}</div><input type="range" min="0" max="60" data-e30="bl" value="${l.bl}" aria-label="Layer blur"></div>`);
-    if (l.bbl && !T) rows.push(`<div class="r30"><div class="r30-top"><b class="sm-t">Background blur</b><span class="grow"></span>${del('e30Del', 'bbl', 'blur')}</div><input type="range" min="0" max="40" data-e30="bbl" value="${l.bbl}" aria-label="Background blur"></div>`);
+    if (l.bbl && !T) rows.push(`<div class="r30"><div class="r30-top"><b class="sm-t">Background blur</b><span class="grow"></span>${del('e30Del', 'bbl', 'blur')}</div><input type="range" min="0" max="120" data-e30="bbl" value="${l.bbl}" aria-label="Background blur"></div>`);
     const add = [['drop', 'Drop shadow'], ...(noInner ? [] : [['inner', 'Inner shadow']]), ...(l.bl ? [] : [['bl', 'Layer blur']]), ...(l.bbl || T ? [] : [['bbl', 'Background blur']])];
     const menu = ED.e30Menu ? `<div class="chips m30">${add.map(([k, t]) => `<button type="button" class="chip" data-act="e30New" data-k="${k}">${t}</button>`).join('')}</div>` : '';
     return { head: plus('e30Add', 'Add effect'), body: menu + (rows.join('') || (menu ? '' : '<p class="xs-t muted">No effects.</p>')) };
@@ -11447,13 +11487,17 @@ function clipCss(l, frames) {
     let s = _ls31(l); if (!l) return s;
     if (l.mask) s += 'visibility:hidden;'; // a mask draws nothing: it shapes the layers above it
     const T = RT.tree || (ED.d ? treeOf(P()) : null);
-    if (l.mkCss) s += l.mkCss; else if (T && !l.mask) s += maskCss(l, masksOf(T, l)); // mkCss: baked for a layer drawn alone (video)
+    // Chrome drops a background blur cut by clip-path inside a rounded box that clips (every thumbnail): a glass layer is
+    // cut by masks instead, its own outline (a vector) and the frames around it
+    const glass = l.bbl > 0 && !l.bbImg && l.type !== 'text', vec = (m, o) => ({ ...m, ...o, mt: 'vec', op: 1 });
+    const cuts = glass && T && !l.mask ? [...(l.type === 'path' ? [vec(l)] : []), ...ancestorsT(T, l).filter((a) => a.type === 'frame' && !a.noclip).map((a) => vec(a, { type: 'rect', rot: 0 }))] : [];
+    if (l.mkCss) s += l.mkCss; else if (T && !l.mask) s += maskCss(l, [...cuts, ...masksOf(T, l)]); // mkCss: baked for a layer drawn alone (video)
     if (!l.pid || !T) return s;
     const anc = ancestorsT(T, l); if (!anc.length) return s;
     if (anc.some((a) => a.hidden)) return s + 'display:none;';
     const op = anc.reduce((k, a) => k * (a.op ?? 1), l.op ?? 1); if (op !== (l.op ?? 1)) s += `opacity:${Math.round(op * 1000) / 1000};`;
     if (anc.some((a) => a.locked)) s += 'pointer-events:none;';
-    const fr = anc.filter((a) => a.type === 'frame' && !a.noclip); if (fr.length) s += clipCss(l, fr);
+    const fr = anc.filter((a) => a.type === 'frame' && !a.noclip); if (fr.length && !glass) s += clipCss(l, fr);
     return s;
   };
   const _rl31 = refreshL; refreshL = function (l) { _rl31.apply(this, arguments); if (isContainer(l)) RT.treeLive(); };
