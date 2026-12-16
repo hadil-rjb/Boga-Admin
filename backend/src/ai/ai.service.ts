@@ -9,7 +9,7 @@ import { GscService } from "../gsc/gsc.service";
 import { Actor, ActivityService } from "../share/activity.service";
 import { AiSettings, AiSettingsDocument } from "./ai-settings.schema";
 import { Idea, IdeaDocument } from "./idea.schema";
-import { AgentStepDto, FixArticleDto, GenerateIdeasDto, ReviewArticleDto, SocialCaptionDto, SocialContentDto, UpdateAiSettingsDto, VoiceScriptDto, ImageProvider } from "./dto/ai.dto";
+import { AgentStepDto, FixArticleDto, GenerateIdeasDto, ReviewArticleDto, SocialCaptionDto, SocialContentDto, ThumbnailScenesDto, UpdateAiSettingsDto, VoiceScriptDto, ImageProvider } from "./dto/ai.dto";
 import { AgentCall, agentSystemPrompt, cleanMessages, toAnthropic, toOpenAi, toolsFor } from "./agent";
 import { cleanHtml, words } from "./html";
 import { fixPrompt, parseFix } from "./article-fix";
@@ -23,6 +23,7 @@ import { openAiImageModels } from "./openai-image";
 import { hfImageModels, hfWhoami } from "./hf";
 import { trackClaude } from "./usage";
 import { buildContentPrompt, parseContentAnswer } from "./social-content";
+import { buildScenesPrompt, parseScenes } from "./thumbnail-scenes";
 import { NoAnthropicKey, parseJsonLoose } from "../footage/caption-style";
 import { FIX_SYSTEM } from "../footage/transcript-fix";
 
@@ -323,6 +324,14 @@ Only state facts that appear on the slides; never invent figures, dates or promi
     const { system, user, maxTokens } = buildContentPrompt(d);
     const { text, model } = await this.complete(system, user, { maxTokens, feature: "Post content" });
     return { ...parseContentAnswer(d.action, text, d.brief?.format), model };
+  }
+
+  /** Two background scenes for each video title (thumbnail-scenes.ts) */
+  async thumbnailScenes(d: ThumbnailScenesDto, actor: Actor) {
+    this.throttle(actor.id ?? "anon");
+    const { system, user, maxTokens } = buildScenesPrompt(d.titles, d.avoid);
+    const { text, model } = await this.complete(system, user, { maxTokens, feature: "Thumbnails" });
+    return { scenes: parseScenes(text, d.titles.length), model };
   }
 
   /**

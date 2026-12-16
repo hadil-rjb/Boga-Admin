@@ -123,6 +123,11 @@ export class SocialContentDto {
   @IsOptional() @IsString() @MaxLength(2200) text?: string;
   @IsOptional() @IsIn(["improve", "shorter", "punchier", "voice"]) style?: "improve" | "shorter" | "punchier" | "voice";
 }
+/** Video titles to illustrate (a thumbnail's background); avoid: scenes already used */
+export class ThumbnailScenesDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(10) @IsString({ each: true }) @MinLength(3, { each: true }) @MaxLength(160, { each: true }) titles: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(600, { each: true }) avoid?: string[];
+}
 /** One generated image. ratio: between 1:3 and 3:1, decimals allowed (a design's own shape) */
 export class ImageDto {
   @IsString() @MinLength(3) @MaxLength(3000) prompt: string;
