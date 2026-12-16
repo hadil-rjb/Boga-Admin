@@ -3,11 +3,11 @@
    up once), the titles, then two options per title to choose from. The markup functions are pure (tested); the rules are in
    thumbnails.js. One run per brand is kept while the page is open, so closing the window loses nothing.
    ============================================================ */
-import { CATEGORY, RATIO, parseTitles, detectRoles, withRoles, rolesOf, missing, presenterName, choices, buildThumb, createRun } from './thumbnails.js';
+import { CATEGORY, RATIO, parseTitles, detectRoles, withRoles, rolesOf, missing, presenterName, choices, buildThumb, createRun, rescale } from './thumbnails.js';
 import { MODELS, modelsFor } from './ai-image.js';
 
 const SIZE = [1280, 720];
-export const layoutsOf = (b) => ((b && b.templates) || []).filter((t) => t.category === CATEGORY && t.ratio === RATIO && !t.live);
+export const layoutsOf = (b) => ((b && b.templates) || []).filter((t) => t.category === CATEGORY && t.ratio === RATIO && !t.live && !missing(t.layers || []).length);
 const plain = (s) => String(s || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -49,13 +49,13 @@ export function titleRowsHTML({ titles, extra, presenters, layouts, models, mode
 
 /* ---------- step 3: results ---------- */
 export const ready = (items) => items.filter((it) => it.options[it.pick].state === 'done' && it.options[it.pick].url);
-export function optionsHTML(it, { previews, fits }, { ic, esc }) {
+export function optionsHTML(it, { previews, fits, gone }, { ic, esc }) {
   return it.options.map((o, i) => {
     const L = 'AB'[i], wait = o.state === 'wait' || o.state === 'busy', none = !o.url;
     return `<div class="th-opt${it.pick === i ? ' on' : ''}${none ? ' none' : ''}"><label><input type="radio" name="o-${esc(it.id)}" data-th-o="${esc(it.id)}" value="${i}" ${it.pick === i ? 'checked' : ''} aria-label="Option ${L}"><span class="th-pv">${previews[i]}${wait ? '<i class="th-sh"></i>' : ''}<em>${it.pick === i ? ic('check', 13) : ''}${L}</em></span></label>
       ${wait ? `<p class="th-st" role="status"><i class="spin"></i>${o.state === 'busy' ? 'Making the background…' : 'Waiting…'}</p>` : o.error ? `<p class="th-st bad" role="alert">${esc(o.error)}</p>` : ''}
       <div class="th-oa"><button type="button" class="btn ghost sm" data-th="again" data-id="${esc(it.id)}" data-i="${i}" ${wait ? 'disabled' : ''}>${ic('refresh', 15)}${o.state === 'error' ? 'Try again' : 'New background'}</button><button type="button" class="btn ghost sm" data-th="upload" data-id="${esc(it.id)}" data-i="${i}" aria-label="Upload a background for option ${L}">${ic('upload', 15)}Upload</button></div></div>`;
-  }).join('') + (fits[it.pick] ? '' : `<p class="th-long" role="alert">${ic('alert', 15)}Shorten the title: it is too long for this layout.</p>`);
+  }).join('') + (gone ? `<p class="th-long" role="alert">${ic('alert', 15)}This layout was deleted. Choose a presenter.</p>` : fits[it.pick] ? '' : `<p class="th-long" role="alert">${ic('alert', 15)}Shorten the title: it is too long for this layout.</p>`);
 }
 const rowHTML = (it, layouts, h) => `<article class="th-item" data-item="${h.esc(it.id)}"><div class="th-ih"><input class="field" data-th-title="${h.esc(it.id)}" dir="auto" maxlength="160" aria-label="Title" value="${h.esc(it.title)}">${presenterPick(it.id, `Presenter for ${it.title}`, it.presenter, layouts, h)}</div><div class="th-opts" role="radiogroup" aria-label="Options for ${h.esc(it.title)}"></div></article>`;
 export const footHTML = ({ fresh, total }, { ic }) => `<button type="button" class="btn ghost" data-th="over">Start over</button><span class="grow"></span><button type="button" class="btn secondary" data-th="download" ${total ? '' : 'disabled'}>${ic('download', 16)}Download PNG</button><button type="button" class="btn primary" data-th="save" ${fresh ? '' : 'disabled'}>${fresh ? `Save ${fresh} to Designs` : total ? 'Saved' : 'Save to Designs'}</button>`;
@@ -78,14 +78,17 @@ export function installThumbnails(ctx) {
   const open = () => W.el && W.el.isConnected, mine = () => runs.get(W.bid), B = () => S.brands.find((b) => b.id === W.bid) || brand();
 
   /* ---------- pages ---------- */
-  const layoutOf = (b, id) => layoutsOf(b).find((t) => t.id === id) || layoutsOf(b)[0];
+  const layoutOf = (b, id) => layoutsOf(b).find((t) => t.id === id);
+  /** A layout's content as a short key, once per saved version (a save replaces its layers) */
+  const revs = new WeakMap();
+  const rev = (t) => { if (!t) return 0; if (!revs.has(t.layers)) { const x = JSON.stringify([t.bg, t.layers]); let n = 5381; for (let i = 0; i < x.length; i++) n = ((n * 33) ^ x.charCodeAt(i)) >>> 0; revs.set(t.layers, n); } return revs.get(t.layers); };
   function page(b, presenter, title, url) {
-    const t = layoutOf(b, presenter); if (!t) return { page: { bg: '#0b1220', layers: [] }, ok: true };
-    const key = JSON.stringify([b.id, t.id, t.v || 0, title, url]); if (pages.has(key)) return pages.get(key);
-    const r = buildThumb({ bg: t.bg, layers: t.layers }, { title, url }, textHeight, SIZE); syncTree(r.page);
+    const t = layoutOf(b, presenter); if (!t) return { page: { bg: '#0b1220', layers: [] }, ok: true, gone: true };
+    const key = JSON.stringify([b.id, t.id, rev(t), title, url]); if (pages.has(key)) return pages.get(key);
+    const r = buildThumb({ bg: t.bg, layers: t.layers }, { title, url }, textHeight, SIZE, syncTree);
     if (pages.size > 120) pages.clear(); pages.set(key, r); return r;
   }
-  const keyOf = (it) => JSON.stringify([it.presenter, it.title, it.options[it.pick].url]);
+  const keyOf = (it) => JSON.stringify([it.presenter, rev(layoutOf(B(), it.presenter)), it.title, it.options[it.pick].url]);
   // a font that arrives changes the measures: build again
   try { document.fonts.addEventListener('loadingdone', () => { pages.clear(); if (open() && W.step === 'results') W.el.querySelectorAll('.th-item').forEach((r) => drawOptions(r.dataset.item)); }); } catch (e) { /* no font events */ }
   async function fontsOf(b, it) { const t = layoutOf(b, it.presenter), l = t && t.layers.find((x) => x.role === 'title'); if (l && document.fonts) { try { await document.fonts.load(`${l.weight || 400} ${l.size || 40}px '${l.font}'`, it.title); } catch (e) { /* the fallback font */ } } }
@@ -95,7 +98,7 @@ export function installThumbnails(ctx) {
     if (!canEdit()) return; const b = brand(); if (open()) W.close();
     const l = last.get(b.id) || { text: '' };
     Object.assign(W, { bid: b.id, form: null, step: !layoutsOf(b).length ? 'layouts' : runs.has(b.id) ? 'results' : 'titles', text: l.text, presenters: [], titles: [], extra: 0 });
-    W.close = modal(`<div class="mh"><h2 id="thH"></h2><button type="button" class="btn ghost sm" data-th="layouts" id="thLay">Layouts</button><button type="button" class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div><div class="mb th"></div><div class="mf th-foot" hidden></div>`, { onMount: (bg) => { W.el = bg; $('.modal', bg).classList.add('xl'); $('.modal', bg).setAttribute('aria-labelledby', 'thH'); wire(bg); }, onClose: () => { W.el = null; } });
+    W.close = modal(`<div class="mh"><h2 id="thH"></h2><button type="button" class="btn ghost sm" data-th="layouts" id="thLay">Layouts</button><button type="button" class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div><div class="mb th"></div><div class="mf th-foot" hidden></div>`, { onMount: (bg) => { W.el = bg; $('.modal', bg).classList.add('xl'); $('.modal', bg).tabIndex = -1; $('.modal', bg).setAttribute('aria-labelledby', 'thH'); wire(bg); }, onClose: () => { W.el = null; } });
     draw(); models();
   };
   async function models() { try { W.models = await RT.aiImage.ready(true); } catch (e) { W.models = W.models || []; toast(e.message); } if (!W.models.includes(W.model)) W.model = modelsFor(W.models, false, null).cur; if (open() && W.step === 'titles') drawRows(); }
@@ -112,7 +115,7 @@ export function installThumbnails(ctx) {
     } else if (W.step === 'titles') { retitle(); mb.innerHTML = titlesHTML(view(), h); } else {
       mb.innerHTML = mine().run.items.map((it) => rowHTML(it, L, h)).join(''); mine().run.items.forEach((it) => drawOptions(it.id)); drawFoot();
     }
-    mb.scrollTop = 0;
+    mb.scrollTop = 0; ($('#thText', mb) || $('#thName', mb) || $('.modal', W.el)).focus({ preventScroll: true }); // Escape and Tab start inside the window
   }
   const view = () => ({ ...W, layouts: layoutsOf(B()), left: RT.aiImage.left() });
   function retitle() { const was = new Map(W.titles.map((t, i) => [t, W.presenters[i]])), L = layoutsOf(B()), want = (last.get(W.bid) || {}).presenter, def = L.some((l) => l.id === want) ? want : (L[0] || {}).id; Object.assign(W, parseTitles(W.text)); W.presenters = W.titles.map((t) => (L.some((l) => l.id === was.get(t)) ? was.get(t) : def)); }
@@ -123,7 +126,7 @@ export function installThumbnails(ctx) {
   function sources(b) {
     const wide = (r) => { const s = RATIOS[ensureRatio(r)]; return s && Math.abs(s[0] / s[1] - 16 / 9) < 0.02; }, D = (S.data[b.id] || {}).designs || [];
     return [...D.filter((d) => !d.editTpl && !d.footage && wide(d.ratio)).flatMap((d) => d.pages.map((p, i) => ({ name: d.name + (d.pages.length > 1 ? ` · ${i + 1}` : ''), ratio: d.ratio, page: p }))),
-      ...(b.templates || []).filter((t) => t.category !== CATEGORY && !t.live && wide(t.ratio)).flatMap((t) => [t, ...(t.versions || []).map((v) => ({ ...v, name: `${t.name} · ${v.name}`, ratio: v.ratio || t.ratio }))].filter((v) => wide(v.ratio)).map((v) => ({ name: v.name, ratio: v.ratio, page: { bg: v.bg || '#0b1220', layers: v.layers || [] } })))].filter((x) => x.page.layers.length).slice(0, 48);
+      ...(b.templates || []).filter((t) => !layoutsOf(b).includes(t) && !t.live && wide(t.ratio)).flatMap((t) => [t, ...(t.versions || []).map((v) => ({ ...v, name: `${t.name} · ${v.name}`, ratio: v.ratio || t.ratio }))].filter((v) => wide(v.ratio)).map((v) => ({ name: v.name, ratio: v.ratio, page: { bg: v.bg || '#0b1220', layers: v.layers || [] } })))].filter((x) => x.page.layers.length).slice(0, 48);
   }
   /** The layout with its three changing parts outlined */
   function outlined(f) {
@@ -146,11 +149,13 @@ export function installThumbnails(ctx) {
     const row = open() && W.step === 'results' && W.el.querySelector(`[data-item="${id}"]`), it = mine() && mine().run.items.find((x) => x.id === id); if (!row || !it) return;
     const box = $('.th-opts', row), a = document.activeElement, at = a && box.contains(a) ? (a.dataset.thO ? `[data-th-o][value="${it.pick}"]` : `[data-th="${a.dataset.th}"][data-i="${a.dataset.i}"]`) : '', w = optW();
     const built = it.options.map((o) => page(B(), it.presenter, it.title, o.url));
-    box.innerHTML = optionsHTML(it, { previews: built.map((p) => thumb(p.page, RATIO, w, w)), fits: built.map((p) => p.ok) }, h);
+    box.innerHTML = optionsHTML(it, { previews: built.map((p) => thumb(p.page, RATIO, w, w)), fits: built.map((p) => p.ok), gone: built[0].gone }, h);
     if (at) { const f = box.querySelector(at); if (f) f.focus({ preventScroll: true }); }
   }
-  const fresh = (m) => ready(m.run.items).filter((it) => !(m.saved.get(it.id) || new Set()).has(keyOf(it)));
-  function drawFoot() { const m = mine(); if (open() && m) $('.mf', W.el).innerHTML = footHTML({ fresh: fresh(m).length, total: ready(m.run.items).length }, h); }
+  /** The chosen options that can be saved: their picture is done and their layout still exists */
+  const usable = (m) => ready(m.run.items).filter((it) => layoutOf(B(), it.presenter));
+  const fresh = (m) => usable(m).filter((it) => !(m.saved.get(it.id) || new Set()).has(keyOf(it)));
+  function drawFoot() { const m = mine(); if (open() && m) $('.mf', W.el).innerHTML = footHTML({ fresh: fresh(m).length, total: usable(m).length }, h); }
   let shown = new Map();
   function changed(bid) {
     if (!open() || W.bid !== bid || W.step !== 'results') return; // the work goes on; opening the window draws it
@@ -162,10 +167,10 @@ export function installThumbnails(ctx) {
     const run = createRun({ titles: list, presenter: who[0], onChange: () => changed(bid),
       scenes: model ? async (titles, avoid) => (await api('/ai/thumbnail-scenes', { method: 'POST', body: { titles, ...(avoid.length ? { avoid } : {}) } })).scenes : none,
       makePicture: (scene) => RT.aiImage.make({ prompt: `${scene} Photorealistic, cinematic light, the right side calm. No people, no text or letters in the image.`, w: SIZE[0], h: SIZE[1], provider: model, styled: false }) });
-    run.items.forEach((it, i) => { it.presenter = who[i]; }); runs.set(bid, { run, saved: new Map() }); shown = new Map(); W.step = 'results'; draw(); run.start();
+    run.items.forEach((it, i) => { it.presenter = who[i]; }); runs.set(bid, { run, saved: new Map(), rest: W.rest || [] }); shown = new Map(); W.step = 'results'; draw(); run.start();
   }
   async function saveAll() {
-    const b = B(), m = mine(), list = fresh(m); if (!list.length || S.active !== W.bid) return;
+    flush(); const b = B(), m = mine(), list = fresh(m); if (!list.length) return; if (S.active !== W.bid) return toast(`Switch back to ${b.name} to save these thumbnails`);
     for (const it of list) await fontsOf(b, it);
     for (const it of [...list].reverse()) { // the newest design is first in the list: keep the order of the titles
       const p = reIdPage(copy(page(b, it.presenter, it.title, it.options[it.pick].url).page)), t = layoutOf(b, it.presenter);
@@ -175,7 +180,7 @@ export function installThumbnails(ctx) {
     save(); rerender(); drawFoot(); toast(`${plural(list.length, 'thumbnail')} saved to Designs`);
   }
   async function downloadAll(btn) {
-    const b = B(), list = ready(mine().run.items), names = fileNames(list.map((it) => it.title)); if (!list.length) return; busy(btn, true, 'Preparing…');
+    flush(); const b = B(), list = usable(mine()), names = fileNames(list.map((it) => it.title)); if (!list.length) return; busy(btn, true, 'Preparing…');
     try {
       const out = [];
       for (const [i, it] of list.entries()) { await fontsOf(b, it); const c = await RT.renderPage(page(b, it.presenter, it.title, it.options[it.pick].url).page, ...SIZE, 1, false); out.push({ name: names[i], blob: await RT.toBlob(c, 'image/png') }); }
@@ -191,7 +196,9 @@ export function installThumbnails(ctx) {
   }
 
   /* ---------- events ---------- */
-  const formOf = (p, ratio, name) => { const layers = ratio === RATIO ? copy(p.layers) : fitPage(copy(p.layers), RATIOS[ratio], SIZE), kept = layers.some((l) => l.role === 'thumb-bg'), ids = kept ? rolesOf(layers) : detectRoles(layers, SIZE); return { bg: p.bg, layers: withRoles(layers, ids), name: name != null ? name : presenterName(layers, ids.title) }; };
+  const typing = new Map(); // item id → a title being typed, applied after a pause or before it is used
+  function flush() { const m = mine(); [...typing].forEach(([id, x]) => { window.clearTimeout(x.at); const v = x.v.replace(/\s+/g, ' ').trim(); if (v.length > 2 && m) m.run.set(id, { title: v }); }); typing.clear(); }
+  const formOf = (p, ratio, name) => { const layers = ratio === RATIO ? copy(p.layers) : rescale(fitPage(copy(p.layers), RATIOS[ratio], SIZE), SIZE[0] / RATIOS[ratio][0]), kept = layers.some((l) => l.role === 'thumb-bg'), ids = kept ? rolesOf(layers) : detectRoles(layers, SIZE); return { bg: p.bg, layers: withRoles(layers, ids), name: name != null ? name : presenterName(layers, ids.title) }; };
   const act = {
     layouts: () => { W.form = null; W.step = W.step !== 'layouts' ? 'layouts' : runs.has(W.bid) ? 'results' : 'titles'; draw(); },
     figma: () => { W.close(); ACT.figma(); },
@@ -200,17 +207,17 @@ export function installThumbnails(ctx) {
     formBack: () => { W.form = null; draw(); }, saveLayout,
     create, again: (el) => mine().run.retry(el.dataset.id, +el.dataset.i), upload: (el) => upload(el.dataset.id, +el.dataset.i), save: saveAll, download: downloadAll,
     over: () => {
-      const m = mine(), go = () => { m.run.stop(); runs.delete(W.bid); last.set(W.bid, { ...last.get(W.bid), text: '' }); W.text = ''; W.step = 'titles'; draw(); }, n = fresh(m).length; if (!n) return go();
+      const m = mine(), go = () => { m.run.stop(); runs.delete(W.bid); W.text = m.rest.join('\n'); last.set(W.bid, { ...last.get(W.bid), text: W.text }); W.step = 'titles'; draw(); }, n = fresh(m).length; if (!n) return go();
       modal(`<div class="mh"><h2>Start over?</h2></div><div class="mb"><p class="sm-t">${plural(n, 'thumbnail')} not saved yet will be lost.</p></div><div class="mf"><button type="button" class="btn secondary" data-close>Keep them</button><button type="button" class="btn danger" id="thOver">Start over</button></div>`, { onMount: (bg, close) => $('#thOver', bg).addEventListener('click', () => { close(); go(); }) });
     },
   };
   function wire(bg) {
     bg.addEventListener('click', (e) => { const x = e.target.closest('[data-th]'); if (x && !x.disabled && act[x.dataset.th]) act[x.dataset.th](x); });
     bg.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); W.close(); } });
-    let typing = 0;
+    bg.addEventListener('focusout', (e) => { const id = e.target.dataset && e.target.dataset.thTitle, it = id && mine() && mine().run.items.find((x) => x.id === id); if (it) { flush(); e.target.value = it.title; } }); // an emptied title comes back
     bg.addEventListener('input', (e) => {
       const t = e.target;
-      if (t.id === 'thText') { W.text = t.value; last.set(W.bid, { ...last.get(W.bid), text: W.text }); retitle(); drawRows(); } else if (t.id === 'thName') { W.form.name = t.value; $('[data-th="saveLayout"]', bg).disabled = !t.value.trim() || missing(W.form.layers).length > 0; } else if (t.dataset.thTitle) { window.clearTimeout(typing); typing = window.setTimeout(() => { const v = t.value.replace(/\s+/g, ' ').trim(); if (v.length > 2 && mine()) mine().run.set(t.dataset.thTitle, { title: v }); }, 250); }
+      if (t.id === 'thText') { W.text = t.value; last.set(W.bid, { ...last.get(W.bid), text: W.text }); retitle(); drawRows(); } else if (t.id === 'thName') { W.form.name = t.value; $('[data-th="saveLayout"]', bg).disabled = !t.value.trim() || missing(W.form.layers).length > 0; } else if (t.dataset.thTitle) { const id = t.dataset.thTitle; window.clearTimeout((typing.get(id) || {}).at); typing.set(id, { v: t.value, at: window.setTimeout(flush, 250) }); }
     });
     bg.addEventListener('change', (e) => {
       const t = e.target, d = t.dataset;

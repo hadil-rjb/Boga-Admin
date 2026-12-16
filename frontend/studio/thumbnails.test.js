@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseTitles, detectRoles, withRoles, rolesOf, missing, presenterName, fitTitle, buildThumb, createRun } from './thumbnails.js';
+import { parseTitles, detectRoles, withRoles, rolesOf, missing, presenterName, fitTitle, buildThumb, createRun, rescale } from './thumbnails.js';
 
 const SIZE = [1280, 720];
 const L = [
@@ -22,6 +22,13 @@ describe('titles', () => {
     const r = parseTitles(Array.from({ length: 12 }, (_, i) => 'Title ' + i).join('\n'));
     expect(r.titles).toHaveLength(10); expect(r.extra).toBe(2);
   });
+});
+
+describe('titles as people paste them', () => {
+  it('drops more kinds of list marks, not numbers that belong to the title', () => {
+    expect(parseTitles('1- Gold\n2 - Oil\n3.Silver\n\u200f4. الفضة\n2.5 million barrels\n3-year bonds\n- 5 reasons').titles).toEqual(['Gold', 'Oil', 'Silver', 'الفضة', '2.5 million barrels', '3-year bonds', '5 reasons']);
+  });
+  it('keeps the titles past 10 for the next run', () => expect(parseTitles(Array.from({ length: 12 }, (_, i) => 'Title ' + i).join('\n')).rest).toEqual(['Title 10', 'Title 11']));
 });
 
 describe('layouts', () => {
@@ -82,6 +89,27 @@ describe('building a thumbnail', () => {
   });
 });
 
+describe('layouts as Figma makes them', () => {
+  const layout = (layers) => ({ bg: '#000', layers });
+  it('forgets the boxes the engine remembered, so nothing is moved twice', () => {
+    const L2 = [...R, { id: 'g', type: 'group', x: 10, y: 10, w: 20, h: 20, _x: 1, _y: 2, _w: 3, _h: 4 }], g = by(buildThumb(layout(L2), { title: 'Gold', url: null }, () => 60, SIZE).page.layers, 'g');
+    expect(g).toEqual({ id: 'g', type: 'group', x: 10, y: 10, w: 20, h: 20 });
+  });
+  it('an auto layout box of fixed height hugs the title, and is checked once sized', () => {
+    const al = layout(R.map((l) => (l.id === 'box' ? { ...l, type: 'frame', al: { d: 'v', hh: false } } : l.id === 't' ? { ...l, pid: 'box' } : l)));
+    const sized = (h) => buildThumb(al, { title: 'Gold', url: null }, () => 60, SIZE, (pg) => { const b = by(pg.layers, 'box'); if (b.al.hh) b.h = h; });
+    expect(by(sized(240).page.layers, 'box')).toMatchObject({ h: 240, al: { hh: true } }); expect(sized(240).ok).toBe(true); expect(sized(700).ok).toBe(false);
+  });
+  it('a title centred or at the bottom of its text box stays where it is drawn', () => {
+    const at = (va) => by(fitTitle(R.map((l) => (l.id === 't' ? { ...l, h: 200, va } : l)), () => 120, SIZE).layers, 't').y;
+    expect(at('middle')).toBe(260); expect(at('bottom')).toBe(300); expect(at(undefined)).toBe(220);
+  });
+  it('rescales what a resized page leaves out: mixed text sizes and cropped pictures', () => {
+    const [x] = rescale([{ id: 'a', _x: 1, _w: 2, runs: [{ s: 0, e: 2, size: 60, ls: 3 }], fill: 'url(/a-30px.png) -150px 0px/1500.5px 900px no-repeat' }], 2 / 3);
+    expect(x).toEqual({ id: 'a', runs: [{ s: 0, e: 2, size: 40, ls: 2 }], fill: 'url(/a-30px.png) -100px 0px/1000.33px 600px no-repeat' });
+  });
+});
+
 /** makePicture under the test's control: calls[i].ok(url) / .no(message) */
 function rig(n = 5, scenes) {
   const calls = [], asked = []; let now = 0, most = 0;
@@ -133,6 +161,11 @@ describe('a run', () => {
   it('picks B only when A failed, and never after the person picked', async () => {
     const a = rig(1); a.run.start(); await tick(); a.calls[1].ok('/b'); await tick(); expect(a.run.items[0].pick).toBe(0); a.calls[0].no('x'); await tick(); expect(a.run.items[0].pick).toBe(1);
     const b = rig(1); b.run.start(); await tick(); b.run.set(b.run.items[0].id, { pick: 0 }); b.calls[0].no('x'); b.calls[1].ok('/b'); await tick(); expect(b.run.items[0].pick).toBe(0);
+  });
+  it('both options of a changed title get scenes for the new title', async () => {
+    const x = rig(1); x.run.start(); await tick(); x.calls[0].no('x'); x.calls[1].no('x'); await tick();
+    const id = x.run.items[0].id; x.run.set(id, { title: 'New' }); x.run.retry(id, 0); await tick(); x.run.retry(id, 1); await tick();
+    expect(x.calls.slice(2).map((c) => c.prompt.split(' ')[0])).toEqual(['New', 'New']);
   });
   it('stop asks for no more pictures', async () => {
     const x = rig(5); x.run.start(); await tick(); x.run.stop(); x.calls[0].ok('/0'); await tick(); expect(x.calls).toHaveLength(3);

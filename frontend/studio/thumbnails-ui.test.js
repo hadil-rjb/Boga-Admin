@@ -8,7 +8,7 @@ const layouts = [{ id: 'a', name: 'Hani' }, { id: 'b', name: 'Milad' }];
 
 describe('layouts', () => {
   it('are the brand templates filed under Thumbnails at 1280 × 720', () => {
-    const b = { templates: [{ id: '1', category: 'Thumbnails', ratio: '1280x720' }, { id: '2', category: 'News', ratio: '1280x720' }, { id: '3', category: 'Thumbnails', ratio: '1:1' }, { id: '4', category: 'Thumbnails', ratio: '1280x720', live: {} }] };
+    const layers = [bg, t], b = { templates: [{ id: '1', category: 'Thumbnails', ratio: '1280x720', layers }, { id: '0', category: 'Thumbnails', ratio: '1280x720', layers: [t] }, { id: '2', category: 'News', ratio: '1280x720' }, { id: '3', category: 'Thumbnails', ratio: '1:1' }, { id: '4', category: 'Thumbnails', ratio: '1280x720', layers, live: {} }] };
     expect(layoutsOf(b).map((x) => x.id)).toEqual(['1']); expect(layoutsOf({})).toEqual([]);
   });
   it('without anything to choose from, offers the Figma import', () => expect(setupHTML({ layouts: [], sources: [], form: null }, h)).toContain('data-th="figma"'));
@@ -43,6 +43,7 @@ describe('results', () => {
   const item = (a, b, pick = 0) => ({ id: 'i', title: 'Gold', presenter: 'a', pick, options: [a, b] }), done = { state: 'done', url: '/a', error: '' }, bad = { state: 'error', url: null, error: 'You reached the limit' };
   it('a failed option shows why, with a retry', () => { const html = optionsHTML(item(done, bad), { previews: ['', ''], fits: [true, true] }, h); expect(html).toContain('You reached the limit'); expect(html).toContain('Try again'); });
   it('a title that doesn’t fit asks to be shortened', () => { expect(optionsHTML(item(done, done), { previews: ['', ''], fits: [false, false] }, h)).toContain('Shorten the title'); expect(optionsHTML(item(done, done), { previews: ['', ''], fits: [true, true] }, h)).not.toContain('Shorten'); });
+  it('a deleted layout asks for another presenter instead of showing someone else', () => { const html = optionsHTML(item(done, done), { previews: ['', ''], fits: [true, true], gone: true }, h); expect(html).toContain('Choose a presenter'); });
   it('only a chosen option that is done can be saved', () => { expect(ready([item(done, bad), item(bad, done), item(bad, done, 1)]).map((x) => x.pick)).toEqual([0, 1]); });
   it('the footer counts what is saved and downloaded', () => {
     expect(footHTML({ fresh: 2, total: 3 }, h)).toContain('Save 2'); expect(footHTML({ fresh: 0, total: 3 }, h)).toMatch(/data-th="save"[^>]*disabled[^>]*>.*Saved/); expect(footHTML({ fresh: 0, total: 0 }, h)).toMatch(/data-th="download"[^>]*disabled/);
