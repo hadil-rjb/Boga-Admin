@@ -1,43 +1,96 @@
 /* ============================================================
-   Thumbnails from titles, pure (no DOM; layouts-ui.js draws the window): the pasted titles, what a layout is made of,
-   a page built from layout + title + picture (so every change is a rebuild), and the queue that makes the pictures.
+   Layouts (pure, no DOM; layouts-ui.js draws the window): a brand template whose changing parts are marked on its layers, a
+   page built from layout + row (so every change is a rebuild), and the queue that makes the pictures.
+   Marks on a layer: fld, the field's name; fk, 'text' | 'ai' (a picture made for each design) | 'own' (uploaded for each);
+   fbox, the names of the text fields whose box it is (it follows their height).
    ============================================================ */
 import { PICTURE, pictureOf } from './ai-image.js';
 
-export const CATEGORY = 'Thumbnails', RATIO = '1280x720', MAX_TITLES = 10;
+export const THUMBS = 'Thumbnails', LIMIT = { text: 8, picture: 4 }, MAX_ROWS = { ai: 10, text: 30 };
 const AT_ONCE = 3, MAX_LINES = 3, MIN_SIZE = 0.7;
+const ARABIC = /[֐-ࣿ]/;
 
-const MARK = /^\s*(?:[•*]\s*|[-–]\s+|[\d٠-٩]{1,2}(?:[.)]\s*(?![\d٠-٩])|\s*[-–]\s+))/, INVISIBLE = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
-/** One title per line, without list marks, blank lines and repeats. rest: the titles past the 10 taken, extra: how many */
-export function parseTitles(text) {
-  const all = [...new Set(String(text || '').split('\n').map((l) => l.replace(INVISIBLE, '').replace(MARK, '').replace(/\s+/g, ' ').trim().slice(0, 160)).filter((l) => l.length > 2))];
-  const rest = all.slice(MAX_TITLES); return { titles: all.slice(0, MAX_TITLES), rest, extra: rest.length };
-}
-
-/* ---------- layouts: which layer is the title (role 'title'), the background ('thumb-bg') and the box ('thumb-box') ---------- */
-const ROLE = { title: 'title', bg: 'thumb-bg', box: 'thumb-box' };
+/* ---------- geometry ---------- */
 const plain = (l) => String(l.text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 const overlap = (l, [W, H]) => Math.max(0, Math.min(W, l.x + l.w) - Math.max(0, l.x)) * Math.max(0, Math.min(H, l.y + l.h) - Math.max(0, l.y));
 const fillsPage = (l, size) => overlap(l, size) >= size[0] * size[1] * 0.9;
-const texts = (layers) => layers.filter((l) => l.type === 'text' && !l.hidden && plain(l));
-/** Layers a person may choose for each role */
-export const choices = (layers) => ({ title: texts(layers), bg: layers.filter((l) => !l.hidden && pictureOf(l)), box: layers.filter((l) => !l.hidden && !['text', 'group'].includes(l.type) && !l.icon && !l.mask && !pictureOf(l)) });
+const isText = (l) => l.type === 'text' && !l.hidden && !!plain(l);
+const isShape = (l) => !l.hidden && !['text', 'group'].includes(l.type) && !l.icon && !l.mask && !pictureOf(l);
+const drawn = (l) => l.bbl > 0 || (l.fill && !/^(transparent|none)$/.test(l.fill));
+/** The box a text sits in: the smallest visible shape around it, not the page's own background */
+function boxOf(layers, t, size) {
+  const cx = t.x + t.w / 2, cy = t.y + t.h / 2;
+  const b = layers.filter((l) => isShape(l) && drawn(l) && !fillsPage(l, size) && l.x <= cx && l.x + l.w >= cx && l.y <= cy && l.y + l.h >= cy && l.w >= t.w * 0.9 && l.h >= t.h * 0.9).sort((a, c) => a.w * a.h - c.w * c.h)[0];
+  return b ? b.id : null;
+}
+/** The shapes a person may choose as a text's box */
+export const boxesFor = (layers) => layers.filter((l) => isShape(l) && drawn(l));
 
-export function detectRoles(layers, size) {
-  const c = choices(layers), title = [...c.title].sort((a, b) => plain(b).length - plain(a).length)[0] || null;
-  const bg = c.bg.find((l) => fillsPage(l, size)) || null, seen = (l) => l.bbl > 0 || (l.fill && !/^(transparent|none)$/.test(l.fill));
-  const cx = title && title.x + title.w / 2, cy = title && title.y + title.h / 2;
-  const box = title && c.box.filter((l) => seen(l) && !fillsPage(l, size) && l.x <= cx && l.x + l.w >= cx && l.y <= cy && l.y + l.h >= cy && l.w >= title.w * 0.9 && l.h >= title.h * 0.9).sort((a, b) => a.w * a.h - b.w * b.h)[0];
-  return { title: title && title.id, bg: bg && bg.id, box: box ? box.id : null };
+/* ---------- fields ---------- */
+/** The biggest text first, the other texts from top to bottom, then the pictures */
+function inOrder(fields, layers) {
+  const L = new Map(layers.map((l) => [l.id, l])), at = (f) => L.get(f.layer), texts = fields.filter((f) => f.kind === 'text'), main = [...texts].sort((a, b) => (at(b).size || 0) - (at(a).size || 0) || at(a).y - at(b).y)[0];
+  return [...(main ? [main] : []), ...texts.filter((f) => f !== main).sort((a, b) => at(a).y - at(b).y || at(a).x - at(b).x), ...fields.filter((f) => f.kind !== 'text')];
 }
-export function withRoles(layers, ids) {
-  const mine = Object.values(ROLE);
-  return layers.map((l) => { const k = Object.keys(ROLE).find((x) => ids[x] === l.id), n = { ...l }; if (k) n.role = ROLE[k]; else if (mine.includes(n.role)) delete n.role; return n; });
+/** → [{ name, kind, layer, box }]. Thumbnail layouts made before fields existed are read by their roles */
+export function fieldsOf(layers) {
+  const L = layers || [], box = (n) => (L.find((l) => (l.fbox || []).includes(n)) || {}).id || null, marked = L.filter((l) => l.fld);
+  if (marked.length) return inOrder(marked.map((l) => ({ name: l.fld, kind: l.fk || (l.type === 'text' ? 'text' : 'own'), layer: l.id, box: box(l.fld) })), L);
+  const by = (r) => L.find((l) => l.role === r), bg = by('thumb-bg'), t = by('title'), b = by('thumb-box');
+  return bg && t ? [{ name: 'Title', kind: 'text', layer: t.id, box: b ? b.id : null }, { name: 'Background', kind: 'ai', layer: bg.id, box: null }] : [];
 }
-export const rolesOf = (layers) => Object.fromEntries(Object.entries(ROLE).map(([k, r]) => [k, (layers.find((l) => l.role === r) || {}).id || null]));
-export function missing(layers) { const r = rolesOf(layers); return [...(r.title ? [] : ['title']), ...(r.bg ? [] : ['background picture'])]; }
-/** The presenter's name, from the name tag: the first short text that isn't the title */
-export function presenterName(layers, titleId) { const l = texts(layers).find((x) => x.id !== titleId && plain(x).length <= 40); return l ? plain(l) : ''; }
+export function withFields(layers, fields) {
+  return layers.map((l) => {
+    const { fld, fk, fbox, ...n } = l, f = fields.find((x) => x.layer === l.id), boxes = fields.filter((x) => x.box === l.id).map((x) => x.name);
+    if (/^thumb-/.test(n.role || '')) delete n.role;
+    return { ...n, ...(f ? { fld: f.name.trim(), fk: f.kind } : {}), ...(boxes.length ? { fbox: boxes.map((x) => x.trim()) } : {}) };
+  });
+}
+/** Everything that could change, with a name; `on`: the layout's own choices, or a first suggestion */
+export function candidates(layers, size) {
+  const saved = fieldsOf(layers), texts = layers.filter(isText), pics = layers.filter((l) => !l.hidden && !l.mask && pictureOf(l)), bg = pics.find((l) => fillsPage(l, size));
+  const own = (l) => { const n = String(l.name || '').trim(); return n && n.length <= 24 && !plain(l).startsWith(n) && !/^(text|layer|frame|group|image|img|picture|rectangle|shape|vector|untitled)\b|\d{3,}/i.test(n) ? n : ''; };
+  const list = inOrder([...texts.map((l) => ({ kind: 'text', layer: l.id, box: boxOf(layers, l, size) })), ...pics.map((l) => ({ kind: l === bg ? 'ai' : 'own', layer: l.id, box: null }))], layers), used = new Set(saved.map((f) => f.name.toLowerCase())); let nt = 0, np = 0;
+  return list.map((c, i) => {
+    const f = saved.find((x) => x.layer === c.layer), l = layers.find((x) => x.id === c.layer); if (c.kind === 'text') nt++; else if (l !== bg) np++;
+    if (f) return { ...f, on: true };
+    let name = c.kind === 'text' ? (i ? own(l) || `Text ${nt}` : 'Title') : l === bg ? 'Background' : own(l) || (np > 1 ? `Photo ${np}` : 'Photo'); const base = name; for (let k = 2; used.has(name.toLowerCase()); k++) name = `${base} ${k}`; used.add(name.toLowerCase());
+    const words = plain(l), fixed = words.length <= 24 || /@|www\.|https?:|\.(com|net|org|ae|io)\b/i.test(words) || l.role === 'risk';
+    return { ...c, name, on: saved.length ? false : c.kind === 'text' ? !i || (!fixed && nt <= LIMIT.text) : l === bg };
+  });
+}
+export function problems(fields) {
+  const t = fields.filter((f) => f.kind === 'text'), p = fields.filter((f) => f.kind !== 'text'), names = fields.map((f) => f.name.trim().toLowerCase()), twice = fields.find((f, i) => names.indexOf(names[i]) !== i);
+  return [!t.length && 'Tick at least one text that changes', names.includes('') && 'Every field needs a name', twice && twice.name.trim() && `Two fields are called “${twice.name.trim()}”`, names.includes('version') && '“Version” is taken: choose another name',
+    p.filter((f) => f.kind === 'ai').length > 1 && 'Only one picture can be made by AI', t.length > LIMIT.text && `A layout takes ${LIMIT.text} texts at most`, p.length > LIMIT.picture && `A layout takes ${LIMIT.picture} pictures at most`].filter(Boolean);
+}
+/** The fields of one page marked on another version of it: the layer of the same name, else the one at the same place in the order */
+export function transfer(from, to) {
+  const kind = (L, text) => (text ? L.filter(isText) : L.filter((l) => !l.hidden && pictureOf(l))), taken = new Set(), name = (l) => String((l && l.name) || '').trim().toLowerCase(), out = [];
+  const pairs = fieldsOf(from).map((f) => { const src = from.find((l) => l.id === f.layer), A = kind(from, f.kind === 'text'), B = kind(to, f.kind === 'text'), twin = B.filter((l) => name(l) && name(l) === name(src))[A.filter((l) => name(l) === name(src)).indexOf(src)]; if (twin) taken.add(twin.id); return { f, A, B, src, l: twin }; });
+  pairs.forEach(({ f, A, B, src, l }) => {
+    const x = l || (A.length === B.length ? B[A.indexOf(src)] : null); if (!x || (!l && taken.has(x.id))) return; taken.add(x.id);
+    const fb = from.find((y) => y.id === f.box), twin = fb && to.find((y) => isShape(y) && name(y) && name(y) === name(fb)), i = fb ? boxesFor(from).indexOf(fb) : -1;
+    out.push({ ...f, layer: x.id, box: fb ? (twin || boxesFor(to)[i] || {}).id || null : null });
+  });
+  return withFields(to, out);
+}
+
+/** A brand's layouts: its templates with fields. Those filed under "Thumbnails" are one layout, each a version (a presenter) */
+export function layoutsIn(brand) {
+  const of = (t, v, name) => ({ id: `${t.id}:${v ? v.id : ''}`, tid: t.id, vid: v ? v.id : '', name, ratio: (v && v.ratio) || t.ratio, bg: (v || t).bg, layers: (v || t).layers || [] }), out = []; let th = null;
+  ((brand && brand.templates) || []).forEach((t) => {
+    if (t.live) return; const fields = fieldsOf(t.layers), vs = (t.versions || []).filter((v) => !v.live && fieldsOf(v.layers).length);
+    if (!fields.length) return;
+    if (t.category === THUMBS) { if (!th) out.push((th = { id: 'thumbs', name: THUMBS, ratio: t.ratio, fields, versions: [] })); th.versions.push(of(t, null, t.name), ...vs.map((v) => of(t, v, `${t.name} · ${v.name}`))); return; }
+    out.push({ id: t.id, name: t.name, ratio: t.ratio, fields, versions: [of(t, null, vs.length ? 'Original' : t.name), ...vs.map((v) => of(t, v, v.name))] });
+  });
+  return out;
+}
+export const lacking = (layout, version) => { const has = new Set(fieldsOf(version.layers).map((f) => f.name)); return layout.fields.filter((f) => !has.has(f.name)).map((f) => f.name); };
+export const hasAi = (layout) => layout.fields.some((f) => f.kind === 'ai');
+/** The words of a row, the main text first */
+export const wordsOf = (values) => Object.values(values).map((v) => String(v || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join('. ').slice(0, 300);
 
 /* ---------- a page ---------- */
 /** The engine remembers each container's last box to move its content along: forgotten, or a new box would move it twice */
@@ -52,85 +105,111 @@ export function rescale(layers, k) {
     return n;
   });
 }
-/**
- * The title in its box: its top stays, its size too up to 3 lines, then it shrinks (to 70%). The box follows its height.
- * measure(layer) → the height of its text. In an auto layout frame the engine sizes the box (syncTree). `text`: a new title.
- */
-export function fitTitle(layers, measure, size, text) {
-  const H = size[1];
-  const r = rolesOf(layers), t0 = layers.find((l) => l.id === r.title); if (!t0) return { layers, ok: false };
-  const h0 = Math.min(t0.h, measure(t0)), t = { ...t0 }, lh = t.lh || 1.2, min = Math.ceil((t0.size || 40) * MIN_SIZE); // a text box taller than its text: the empty part doesn't count
-  if (text != null) { t.text = text; delete t.rt; delete t.runs; if (/[֐-ࣿ]/.test(text)) t.dir = 'rtl'; else delete t.dir; }
-  if (t.va === 'middle') t.y += (t0.h - h0) / 2; else if (t.va === 'bottom') t.y += t0.h - h0; // where its first line is drawn
-  t.size = t0.size || 40; const lines = () => Math.round(measure(t) / (t.size * lh));
-  while (lines() > MAX_LINES && t.size > min) t.size--;
-  t.h = measure(t);
-  const box = layers.find((l) => l.id === r.box), par = layers.find((l) => l.id === t.pid), auto = par && par.al, grow = t.h - h0, near = (a, b) => Math.abs(a - b) <= 2;
-  const same = (l) => box && !auto && l.type !== 'text' && !pictureOf(l) && near(l.x, box.x) && near(l.y, box.y) && near(l.w, box.w) && near(l.h, box.h);
-  const out = layers.map((l) => (l === t0 ? t : auto && l === par && !fillsPage(l, size) ? { ...l, al: { ...l.al, hh: true } } : same(l) ? { ...l, h: Math.max(1, l.h + grow) } : l)), end = box && !auto ? box.y + box.h + grow : t.y + t.h;
-  return { layers: out, ok: lines() <= MAX_LINES && end <= H };
-}
-/** layout: a template ({ bg, layers }) with its roles. url null: the layout's own picture stays. sync(page): the engine's auto layout */
-export function buildThumb(layout, { title, url }, measure, size, sync) {
-  let layers = JSON.parse(JSON.stringify(layout.layers)).map(forget); const bg = layers.find((l) => l.role === ROLE.bg);
-  if (bg && url) {
-    Object.assign(bg, { x: 0, y: 0, w: size[0], h: size[1], fill: shades(String(bg.fill), `url(${url}) center/cover no-repeat`) });
-    delete bg.rot;
-  }
-  const fit = fitTitle(layers, measure, size, title); layers = fit.layers;
-  const page = { bg: layout.bg || '#0b1220', layers }; if (sync) sync(page);
-  const inside = page.layers.every((l) => ![ROLE.title, ROLE.box].includes(l.role) || l.y + l.h <= size[1] + 1);
-  return { page, ok: fit.ok && inside };
-}
-/** The fills of a layer with its picture replaced; a shade drawn over it stays */
-function shades(fill, picture) {
+/** The fills of a layer with its picture replaced, fitted as it was; a shade drawn over it stays */
+function swapPicture(fill, url) {
   const parts = []; let depth = 0, from = 0;
   [...fill].forEach((c, i) => { if (c === '(') depth++; else if (c === ')') depth--; else if (c === ',' && !depth) { parts.push(fill.slice(from, i).trim()); from = i + 1; } });
   parts.push(fill.slice(from).trim());
-  return parts.map((p) => (PICTURE.test(p) ? picture : p)).join(', ');
+  return parts.map((p) => (PICTURE.test(p) ? `url(${url}) center/${/\bcontain\b/.test(p.replace(PICTURE, '')) ? 'contain' : 'cover'} no-repeat` : p)).join(', ');
+}
+/** Where a one-line text may widen to before it wraps: up to its box's padding, the page's margin or the next thing beside it */
+function room(layers, t, box, [W], size) {
+  const pad = box ? Math.max(0, Math.min(t.x - box.x, box.x + box.w - t.x - t.w)) : Math.min(W * 0.05, Math.max(0, t.x), Math.max(0, W - t.x - t.w)); let x0 = (box ? box.x : 0) + pad, x1 = (box ? box.x + box.w : W) - pad;
+  layers.forEach((l) => {
+    if (l === t || l === box || l.hidden || l.type === 'group' || fillsPage(l, size) || l.y >= t.y + t.h || l.y + l.h <= t.y || (l.x <= t.x && l.x + l.w >= t.x + t.w)) return;
+    if (l.x >= t.x + t.w - 2) x1 = Math.min(x1, l.x - 16); else if (l.x + l.w <= t.x + 2) x0 = Math.max(x0, l.x + l.w + 16);
+  });
+  x0 = Math.min(x0, t.x); x1 = Math.max(x1, t.x + t.w); const a = t.align || (t.dir === 'rtl' ? 'right' : 'left');
+  if (a === 'center') { const c = t.x + t.w / 2, half = Math.min(c - x0, x1 - c); return { x: c - half, w: half * 2 }; }
+  return a === 'right' ? { x: x0, w: t.x + t.w - x0 } : { x: t.x, w: x1 - t.x };
+}
+/**
+ * version: { bg, layers } with its fields. values: { field: text } ('' hides it, none keeps the layout's words);
+ * pictures: { field: url }. measure(layer) → the height of its text. sync(page): the engine's auto layout.
+ * → { page, long: the texts that don't fit }
+ */
+export function buildPage(version, { values = {}, pictures = {} }, measure, size, sync) {
+  const layers = JSON.parse(JSON.stringify(version.layers)).map(forget), L = new Map(layers.map((l) => [l.id, l])), fields = fieldsOf(layers), was = new Map(layers.map((l) => [l.id, { x: l.x, y: l.y, w: l.w, h: l.h }])), long = new Set();
+  fields.filter((f) => f.kind !== 'text' && pictures[f.name]).forEach((f) => {
+    const l = L.get(f.layer); if (f.kind === 'ai' && (l.role === 'thumb-bg' || fillsPage(l, size))) { Object.assign(l, { x: 0, y: 0, w: size[0], h: size[1] }); delete l.rot; } else if (fillsPage(l, size)) Object.assign(l, { x: 0, y: 0, w: size[0], h: size[1] });
+    l.fill = swapPicture(String(l.fill), pictures[f.name]);
+  });
+  const texts = fields.filter((f) => f.kind === 'text' && values[f.name] != null).sort((a, b) => was.get(a.layer).y - was.get(b.layer).y), inside = (l, b) => l.x >= b.x - 4 && l.y >= b.y - 4 && l.x + l.w <= b.x + b.w + 4 && l.y + l.h <= b.y + b.h + 4;
+  texts.forEach((f) => {
+    const t = L.get(f.layer), b = f.box && L.get(f.box), par = L.get(t.pid), auto = !!(par && par.al), lh = t.lh || 1.2, size0 = t.size || 40, o = was.get(t.id), text = String(values[f.name]).trim();
+    const h0 = Math.min(o.h, measure(t)), n0 = Math.max(1, Math.round(h0 / (size0 * lh))), top = o.y + (t.va === 'middle' ? (o.h - h0) / 2 : t.va === 'bottom' ? o.h - h0 : 0), moved = t.y - o.y;
+    const under = b ? layers.filter((l) => { const p = was.get(l.id); return l !== t && l !== b && p.y >= top + h0 - 2 && inside(p, was.get(b.id)) && !(auto && l.pid === par.id); }) : [];
+    let grow = 0;
+    if (!text) { // hidden: what is under takes its place, or the box ends after the text above
+      t.hidden = true; const next = Math.min(...under.map((l) => was.get(l.id).y)), above = b ? layers.filter((l) => { const p = was.get(l.id); return l !== t && l !== b && p.y + p.h <= top + 2 && inside(p, was.get(b.id)); }).map((l) => was.get(l.id).y + was.get(l.id).h) : [];
+      grow = under.length ? top - next : above.length ? Math.max(...above) - top - h0 : -h0;
+    } else {
+      t.text = text; delete t.rt; delete t.runs; if (ARABIC.test(text)) t.dir = 'rtl'; else delete t.dir; t.size = size0;
+      const grows = !!b || auto, max = grows ? Math.max(MAX_LINES, n0) : Math.max(n0, Math.floor((o.h + 1) / (size0 * lh))), min = Math.ceil(size0 * MIN_SIZE), lines = () => Math.round(measure(t) / (t.size * lh));
+      if (n0 === 1 && !auto && lines() > 1) Object.assign(t, room(layers, t, b, size, size));
+      while (lines() > max && t.size > min) t.size--;
+      if (lines() > max) long.add(f.name);
+      const h = measure(t); if (grows || t.ah) { t.y = top + moved; t.h = h; } grow = h - h0;
+    }
+    if (auto && !fillsPage(par, size)) par.al = { ...par.al, hh: true }; // it follows its texts: the engine sizes it and moves them
+    if (!b || (auto && (b === par || (b.al && b.type === 'frame')))) return;
+    const p = was.get(b.id), near = (x, y) => Math.abs(x - y) <= 2;
+    layers.forEach((l) => { const q = was.get(l.id); if (l === b || (l.type !== 'text' && !pictureOf(l) && near(q.x, p.x) && near(q.y, p.y) && near(q.w, p.w) && near(q.h, p.h))) l.h = Math.max(1, l.h + grow); });
+    under.forEach((l) => { l.y += grow; });
+  });
+  const page = { bg: version.bg || '#0b1220', layers }; if (sync) sync(page);
+  const out = (id) => { const l = page.layers.find((x) => x.id === id); return l && !l.hidden && l.y + l.h > size[1] + 1; }, full = new Set();
+  texts.forEach((f) => { if (out(f.layer)) long.add(f.name); else if (f.box && !full.has(f.box) && out(f.box)) { long.add(inOrder(texts.filter((x) => x.box === f.box), layers)[0].name); full.add(f.box); } });
+  return { page, long: [...long] };
 }
 
-/* ---------- the pictures: every title's option A first, then the B's ---------- */
+/* ---------- the pictures: every row's option A first, then the B's ---------- */
+/** Places for image requests, shared by every run: the API takes 4 at once from a person */
+export function createSlots(max = AT_ONCE) { const subs = new Set(); let n = 0; return { take: () => n < max && !!++n, free: () => { n--; subs.forEach((f) => f()); }, on: (f) => subs.add(f), off: (f) => subs.delete(f) }; }
 let seq = 0;
-/** scenes(titles, avoid) → [[a, b]]; makePicture(scene) → { url }. items change in place, then onChange() */
-export function createRun({ titles, presenter, scenes, makePicture, onChange }) {
-  const items = titles.map((title) => ({ id: 'th' + ++seq, title, presenter, pick: 0, options: [0, 1].map(() => ({ state: 'wait', url: null, error: '' })) }));
-  const inner = new Map(items.map((it) => [it.id, { picked: false, forTitle: [it.title, it.title], scene: [null, null], turn: [0, 0] }])), queue = []; let busy = 0, stopped = false;
+/** rows: [{ values, version }]. options: 1 or 2 pictures to choose from. ai: false makes none. scenes(words, avoid) → [[a, b]]; makePicture(scene, item) → { url }. items change in place, then onChange() */
+export function createRun({ rows, options = 2, ai = true, scenes, makePicture, onChange, slots = createSlots() }) {
+  const items = rows.map((r) => ({ id: 'th' + ++seq, values: { ...r.values }, version: r.version, pick: 0, own: {}, options: Array.from({ length: options }, () => ({ state: ai ? 'wait' : 'done', url: null, error: '' })) })), all = Array.from({ length: options }, (_, i) => i);
+  const inner = new Map(items.map((it) => [it.id, { picked: false, words: all.map(() => wordsOf(it.values)), scene: [null, null], turn: [0, 0] }])), queue = []; let stopped = false;
   const find = (id) => items.find((x) => x.id === id);
-  const changed = () => { items.forEach((it) => { if (!inner.get(it.id).picked && it.options[0].state === 'error' && it.options[1].state === 'done') it.pick = 1; }); onChange(); };
+  const changed = () => { items.forEach((it) => { if (!inner.get(it.id).picked && options > 1 && it.options[0].state === 'error' && it.options[1].state === 'done') it.pick = 1; }); onChange(); };
   /** A failure leaves the picture that was there */
   const failed = (it, i, e) => Object.assign(it.options[i], { state: it.options[i].url ? 'done' : 'error', error: (e && e.message) || 'This image could not be made' });
   function pump() {
-    while (!stopped && busy < AT_ONCE && queue.length) {
-      const { it, i, turn } = queue.shift(), me = inner.get(it.id); if (me.turn[i] !== turn) continue;
-      busy++; it.options[i].state = 'busy';
-      Promise.resolve().then(() => makePicture(me.scene[i])).then((p) => { if (me.turn[i] === turn) Object.assign(it.options[i], { state: 'done', url: p.url, error: '' }); }, (e) => { if (me.turn[i] === turn) failed(it, i, e); })
-        .then(() => { busy--; if (stopped) return; pump(); changed(); });
+    while (!stopped && queue.length) {
+      const { it, i, turn } = queue[0], me = inner.get(it.id); if (me.turn[i] !== turn) { queue.shift(); continue; }
+      if (!slots.take()) return; queue.shift(); it.options[i].state = 'busy';
+      Promise.resolve().then(() => makePicture(me.scene[i], it)).then((p) => { if (me.turn[i] === turn) Object.assign(it.options[i], { state: 'done', url: p.url, error: '' }); }, (e) => { if (me.turn[i] === turn) failed(it, i, e); })
+        .then(() => { if (!stopped) changed(); slots.free(); });
     }
   }
+  slots.on(pump);
   const add = (it, i) => queue.push({ it, i, turn: inner.get(it.id).turn[i] });
   return {
     items,
     async start() {
+      if (!ai) return changed();
       const turns = items.map((it) => [...inner.get(it.id).turn]);
       const mine = (n, i) => inner.get(items[n].id).turn[i] === turns[n][i];
-      try { const s = await scenes(items.map((it) => it.title), []); items.forEach((it, n) => { inner.get(it.id).scene = [...s[n]]; }); [0, 1].forEach((i) => items.forEach((it, n) => { if (mine(n, i)) add(it, i); })); } catch (e) { items.forEach((it, n) => [0, 1].forEach((i) => { if (mine(n, i)) failed(it, i, e); })); }
+      try { const s = await scenes(items.map((it) => wordsOf(it.values)), []); items.forEach((it, n) => { inner.get(it.id).scene = [...s[n]]; }); all.forEach((i) => items.forEach((it, n) => { if (mine(n, i)) add(it, i); })); } catch (e) { items.forEach((it, n) => all.forEach((i) => { if (mine(n, i)) failed(it, i, e); })); }
       if (stopped) return; pump(); changed();
     },
-    /** Another picture for one option: a new scene when this one was drawn (or the title changed), else the same again */
+    /** Another picture for one option: a new scene when this one was drawn (or the words changed), else the same again */
     async retry(id, i) {
-      const it = find(id); if (!it || it.options[i].state === 'busy' || it.options[i].state === 'wait') return;
-      const me = inner.get(id), turn = ++me.turn[i], again = me.scene[i] && !it.options[i].url && me.forTitle[i] === it.title;
+      const it = find(id); if (!ai || !it || it.options[i].state === 'busy' || it.options[i].state === 'wait') return;
+      const me = inner.get(id), turn = ++me.turn[i], again = me.scene[i] && !it.options[i].url && me.words[i] === wordsOf(it.values);
       Object.assign(it.options[i], { state: 'wait', error: '' }); changed();
       if (!again) {
-        const title = it.title;
-        try { const s = await scenes([title], me.scene.filter(Boolean)); if (me.turn[i] !== turn) return; me.scene[i] = s[0][i]; me.forTitle[i] = title; } catch (e) { if (me.turn[i] === turn) { failed(it, i, e); changed(); } return; }
+        const words = wordsOf(it.values);
+        try { const s = await scenes([words], me.scene.filter(Boolean)); if (me.turn[i] !== turn) return; me.scene[i] = s[0][i]; me.words[i] = words; } catch (e) { if (me.turn[i] === turn) { failed(it, i, e); changed(); } return; }
       }
       add(it, i); pump(); changed();
     },
     /** The person's own picture */
     setPicture(id, i, url) { const it = find(id); if (!it) return; inner.get(id).turn[i]++; Object.assign(it.options[i], { state: 'done', url, error: '' }); changed(); },
-    set(id, p) { const it = find(id); if (!it) return; if (p.pick != null) inner.get(id).picked = true; Object.assign(it, p); changed(); },
-    stop() { stopped = true; queue.length = 0; },
+    set(id, p) { const it = find(id); if (!it) return; if (p.pick != null) inner.get(id).picked = true; Object.assign(it, { ...p, values: { ...it.values, ...p.values } }); changed(); },
+    /** The person's own picture for a field that AI doesn't make */
+    setOwn(id, field, url) { const it = find(id); if (it) { it.own = { ...it.own, [field]: url }; changed(); } },
+    stop() { stopped = true; queue.length = 0; slots.off(pump); },
   };
 }
