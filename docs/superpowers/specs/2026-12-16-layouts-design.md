@@ -1,0 +1,44 @@
+# Layouts: one design, many contents
+
+Approved in chat on 2026-12-16. Extends [thumbnails from titles](2026-12-16-title-thumbnails-design.md).
+
+**Why:** every brand repeats designs (quotes, news, market updates, events, stories, thumbnails). Only some words and one
+picture change. Success: set a layout up once, paste the content, choose, save, for any brand and any size.
+
+## What the person does
+1. **Make a layout, once.** "Use as layout" on a design, a template or in the editor. Studio suggests what changes; the person
+   ticks, names and corrects it. Everything not ticked stays as designed.
+2. **Fill it.** Studio → Start from → **Layouts**: choose a layout, then type in a table or paste from Excel or Google Sheets.
+   One row makes one design. Columns: the layout's fields, then Version when it has several.
+3. **Choose and save.** As in Thumbnails: edit any field, A or B when AI makes the picture, one result otherwise. Save to
+   Designs or download PNG.
+
+## Rules
+- **Fields:** text (8 at most) or picture (4 at most). A picture is *Made by AI*, *Uploaded for each design*, or *Not a field*.
+  One AI picture at most per layout. A layout needs at least one field.
+- **Text in a box** (a card, a frosted panel): the box grows and shrinks, and what is under the text in that box moves with it.
+  **Text on its own** keeps the lines it was designed with. Both shrink to 70% at least, then say "Shorten the …".
+- **An empty cell hides that text.** A row with no text at all is skipped.
+- **Pictures** fill the place they had, with its corners and mask. Only one that covered the page covers it again.
+- **Versions** (Hani / Milad, blue / dark, English / Arabic) are the template's versions. A field is matched by its name; setup
+  says when a version lacks one. A version may have its own size.
+- **Pasting:** columns go to fields in order, or by name when the first row holds the field names.
+- **Sizes:** any. A layout keeps its own; nothing is converted to 1280 × 720 any more.
+- **Limits:** 10 rows when AI makes the picture (20 images an hour), else 30.
+- **Thumbnail layouts already made keep working:** they show as one layout, "Thumbnails", with each presenter as a version.
+- A layout without an AI picture never calls an AI.
+
+## Not included
+Carousels (next), videos and live-data templates, AI writing the words, filling from the Content calendar, several sizes from
+one row.
+
+## Approaches
+1. **Extend the Thumbnails engine (picked):** exact designs, no AI needed for text, most of it exists and is tested.
+2. The Studio Agent adapts each design: flexible, but slower, paid per design, and layouts drift.
+3. One tool per type (quotes, news…): simple each, but every new idea needs new code.
+
+## My calls
+- A layout is a brand template whose layers are marked, so it also stays usable as a normal template. No new collection.
+- "Layouts" replaces the "Thumbnails" tile; the work of the two is one window.
+- AI backgrounds are told the brand's industry, the picture's shape and which side must stay calm, in place of today's fixed
+  "financial news, presenter on the right".
