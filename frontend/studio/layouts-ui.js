@@ -1,9 +1,10 @@
 /* ============================================================
-   Layouts, the window (Studio → Start from → Layouts; "Use as layout" on a design, a template or a page). Four steps: choose
-   a layout, mark what changes in it (once), fill its table, then choose and save. The markup functions are pure (tested); the
+   Layouts, the window (Studio → Start from → Layouts; "Use as layout" on a design, a template or a page). Select designs and their
+   layouts are found (layout-detect.js); then fill the table, choose and save. What changes in a layout can be corrected. The markup functions are pure (tested); the
    rules are in layouts.js, the table's in layout-rows.js. One run per brand and layout is kept while the page is open.
    ============================================================ */
 import { THUMBS, MAX_ROWS, candidates, fieldsOf, withFields, transfer, problems, lacking, layoutsIn, hasAi, boxesFor, buildPage, createRun, createSlots, calmSide, renamed } from './layouts.js';
+import { detectLayouts } from './layout-detect.js';
 import { parseCells, fillRows, cleanRows } from './layout-rows.js';
 import { MODELS, modelsFor } from './ai-image.js';
 
@@ -11,14 +12,18 @@ const plain = (s) => String(s || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const warn = (text, { ic }) => `<div class="note warn">${ic('alert', 16)}<span>${text}</span></div>`;
 
-/* ---------- step 1: choose ---------- */
+/* ---------- step 1: choose a layout, or select designs to find more ---------- */
 export function pickHTML({ layouts, sources }, h) {
-  const { ic, esc } = h;
-  const card = (x) => `<div class="ly-card"><button type="button" class="th-src" data-th="open" data-k="${esc(x.k)}">${x.preview}<b dir="auto">${esc(x.name)}</b><small>${esc(x.size)}${x.versions > 1 ? ` · ${x.versions} versions` : ''}${x.busy ? ' · <em>In progress</em>' : ''}</small><small class="ly-fl">${esc(x.fields.join(', '))}</small></button><button type="button" class="btn ghost icon sm" data-th="edit" data-k="${esc(x.k)}" title="Change what this layout fills" aria-label="Edit ${esc(x.name)}">${ic('pencil', 16)}</button></div>`;
-  return (layouts.length ? `<section><div class="th-grid">${layouts.map(card).join('')}</div></section>` : '')
-    + `<section><h3>${layouts.length ? 'Make another layout' : 'Choose a design to reuse'}</h3><p class="sm-t muted">A layout is a design that fits again and again: a quote, a news post, a thumbnail. You say what changes, the rest stays as designed.</p>
-      ${sources.length ? `<div class="th-grid">${sources.map((x) => `<button type="button" class="th-src" data-th="useSource" data-k="${esc(x.k)}">${x.preview}<b dir="auto">${esc(x.name)}</b></button>`).join('')}</div>` : '<p class="th-none">No design here yet.</p>'}
-      <div class="th-acts start"><button type="button" class="btn ${sources.length ? 'secondary' : 'primary'}" data-th="figma">${ic('figma', 16)}Import from Figma</button></div></section>`;
+  const { ic, esc } = h, all = sources.length > 0 && sources.every((x) => x.on);
+  const card = (x) => `<div class="ly-card"><button type="button" class="th-src" data-th="open" data-k="${esc(x.k)}">${x.preview}<b dir="auto">${esc(x.name)}</b><small>${x.fresh ? '<em>New</em> · ' : ''}${esc(x.size)}${x.versions > 1 ? ` · ${x.versions} versions` : ''}${x.busy ? ' · <em>In progress</em>' : ''}</small><small class="ly-fl">${esc(x.fields.join(', '))}</small></button><span class="ly-ca"><button type="button" class="btn ghost icon sm" data-th="edit" data-k="${esc(x.k)}" title="What changes in this layout" aria-label="What changes in ${esc(x.name)}">${ic('pencil', 16)}</button>${x.removable ? `<button type="button" class="btn ghost icon sm" data-th="remove" data-k="${esc(x.k)}" title="Remove this layout" aria-label="Remove ${esc(x.name)}">${ic('trash', 16)}</button>` : ''}</span></div>`;
+  return (layouts.length ? `<section><h3>Your layouts</h3><div class="th-grid">${layouts.map(card).join('')}</div></section>` : '')
+    + `<section><div class="ly-sh"><h3>${layouts.length ? 'Find more layouts' : 'Select designs'}</h3>${sources.length ? `<button type="button" class="btn ghost sm" data-th="all">${all ? 'Clear' : 'Select all'}</button>` : ''}</div><p class="sm-t muted">Select designs you made several times. Studio finds the layouts they share and what changes in each.</p>
+      ${sources.length ? `<div class="th-grid">${sources.map((x) => `<label class="th-src ly-sel"><input type="checkbox" data-ly-pick="${esc(x.k)}"${x.on ? ' checked' : ''}><span class="ly-pv">${x.preview}<i>${ic('check', 14)}</i></span><b dir="auto">${esc(x.name)}</b></label>`).join('')}</div>` : `<p class="th-none">No other design here.</p><div class="th-acts start"><button type="button" class="btn secondary" data-th="figma">${ic('figma', 16)}Import from Figma</button></div>`}</section>`;
+}
+export const pickFootHTML = (n) => `<span class="grow sm-t muted">${n ? `${n} selected` : 'Select one or more designs'}</span><button type="button" class="btn primary" data-th="detect"${n ? '' : ' disabled'}>${n > 1 ? `Find layouts in ${n} designs` : n ? 'Find the layout in 1 design' : 'Find layouts'}</button>`;
+export function foundText(found) {
+  const made = found.filter((x) => !x.into), into = found.filter((x) => x.into), had = into.filter((x) => !x.versions.length), n = made.reduce((s, x) => s + x.from.length, 0); if (!found.length) return 'No text found in these designs: a layout needs at least one';
+  return [...(made.length ? [`${plural(made.length, 'layout')} found in ${plural(n, 'design')}`] : []), ...into.filter((x) => x.versions.length).map((x) => `${plural(x.versions.length, 'version')} added to “${x.name}”`), ...(had.length > 1 ? [`${plural(had.reduce((s, x) => s + x.from.length, 0), 'design')} fit layouts you already have`] : had.map((x) => `Already in “${x.name}”`))].join('. ');
 }
 
 /* ---------- step 2: what changes ---------- */
@@ -32,8 +37,7 @@ export function fieldsHTML(f, h) {
   };
   return `<div class="th-form"><div class="th-pv">${f.preview}</div><div class="th-fs">
     ${(f.editions || []).length > 1 ? `<label class="th-f"><span>Version to check</span><select class="field" id="lyEd">${f.editions.map((v) => `<option value="${esc(v.id)}" ${v.id === f.vkey ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>` : ''}
-    ${(f.targets || []).length ? `<label class="th-f"><span>Save as</span><select class="field" id="lyInto"><option value="">A new layout</option>${f.targets.map((t) => `<option value="${esc(t.id)}" ${t.id === f.into ? 'selected' : ''}>A version of ${esc(t.name)}</option>`).join('')}</select></label>` : ''}
-    <label class="th-f"><span>${f.into ? 'Version name' : 'Name'}</span><input class="field" id="lyName" maxlength="80" dir="auto" value="${esc(f.name)}"></label>
+    <label class="th-f"><span>Name</span><input class="field" id="lyName" maxlength="80" dir="auto" value="${esc(f.name)}"></label>
     <fieldset class="ly-what"><legend>What changes in each design?</legend><ul>${f.cands.map(row).join('')}</ul></fieldset>
     <div id="lyProbs">${probsHTML(f, h)}</div></div></div>`;
 }
@@ -50,7 +54,7 @@ export function rowsHTML({ fields, versions, rows }, from, h) {
   return rows.slice(from).map((r, n) => { const i = from + n; return `<tr>${fields.map((f, k) => cell(r, i, f, k, h)).join('')}${versions.length > 1 ? `<td data-label="Version"><select class="field" data-ly-v="${i}" aria-label="Version, row ${i + 1}">${versions.map((v) => `<option value="${esc(v.id)}" ${v.id === r.version ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></td>` : ''}<td class="ly-x"><button type="button" class="btn ghost icon sm" data-th="delRow" data-i="${i}" aria-label="Remove row ${i + 1}">${ic('x', 15)}</button></td></tr>`; }).join('');
 }
 export function tableHTML(st, h) {
-  return `<p class="sm-t muted">One row makes one design. Type, or paste rows from Excel or Google Sheets. An empty cell hides that text.</p>
+  return `<p class="sm-t muted">One row makes one design. Type, or paste rows from Excel or Google Sheets. An empty cell hides that text. <button type="button" class="ly-link" data-th="edit" data-k="${h.esc(st.lid || '')}">What changes in this layout?</button></p>
     <div class="ly-tw"><table class="ly-t"><thead><tr>${st.fields.map((f) => `<th scope="col">${h.esc(f)}</th>`).join('')}${st.versions.length > 1 ? '<th scope="col">Version</th>' : ''}<th class="ly-x"><span class="ly-sr">Remove</span></th></tr></thead><tbody id="lyRows">${rowsHTML(st, 0, h)}</tbody></table></div><div id="lyFoot"></div>`;
 }
 export function tableFootHTML({ count, over, max, ai, models, model, left }, h) {
@@ -101,7 +105,8 @@ export function installLayouts(ctx) {
   const { S, ACT, RT, ED, ic, esc, api, brand, toast, modal, busy, canEdit, rerender, createDesign, reIdPage, ensureRatio, RATIOS, thumb, textHeight, syncTree, readImage, tplApi, tplDraft, persist, uid, save, curP, scope } = ctx;
   const { document, window } = scope, h = { ic, esc }, $ = (q, r = document) => r.querySelector(q), copy = (x) => JSON.parse(JSON.stringify(x));
   const runs = new Map(), drafts = new Map(), slots = createSlots(); // brand + layout → { run, saved, rest, ai } ; its table
-  const W = { el: null, close: null, step: 'pick', bid: null, lid: null, form: null, sources: [], models: null, model: null };
+  const W = { el: null, close: null, step: 'pick', bid: null, lid: null, form: null, sources: [], picked: new Set(), fresh: new Set(), models: null, model: null };
+  const placed = new Map(); // brand id → designs whose layout was found already: no need to show them again
   const pages = new Map(), typing = new Map(); // what a preview shows → the built page ; texts being typed, applied after a pause or before they are used
   const open = () => W.el && W.el.isConnected, B = () => S.brands.find((b) => b.id === W.bid) || brand(), key = (lid = W.lid) => W.bid + '|' + lid, mine = () => runs.get(key());
   const layout = (b = B(), lid = W.lid) => layoutsIn(b).find((l) => l.id === lid), sizeOf = (r) => RATIOS[ensureRatio(r)] || [1080, 1080], sizeText = (r) => sizeOf(r).join(' × ');
@@ -110,11 +115,18 @@ export function installLayouts(ctx) {
   const revs = new WeakMap();
   /** A version's content as a short key, once per save (a save replaces its layers) */
   const rev = (v) => { if (!v) return 0; if (!revs.has(v.layers)) { const x = JSON.stringify([v.bg, v.layers]); let n = 5381; for (let i = 0; i < x.length; i++) n = ((n * 33) ^ x.charCodeAt(i)) >>> 0; revs.set(v.layers, n); } return revs.get(v.layers); };
+  let ruler = null;
+  /** The width of a text's last line, as the browser breaks it */
+  function lastLine(t) {
+    if (!ruler || !ruler.isConnected) { ruler = document.createElement('div'); ruler.setAttribute('aria-hidden', 'true'); document.body.append(ruler); }
+    ruler.style.cssText = `position:absolute;left:-10000px;top:0;visibility:hidden;width:${t.w}px;font:${t.it ? 'italic ' : ''}${t.weight || 400} ${t.size}px/${t.lh || 1.2} '${t.font}',sans-serif;letter-spacing:${t.ls || 0}px;direction:${t.dir || 'ltr'};white-space:pre-wrap;word-break:break-word;${t.up ? 'text-transform:uppercase;' : ''}`; ruler.textContent = t.text;
+    const r = document.createRange(); r.selectNodeContents(ruler); const L = [...r.getClientRects()].filter((x) => x.width > 0); if (!L.length) return 0; const y = Math.max(...L.map((x) => x.top)), line = L.filter((x) => y - x.top < t.size / 2); return Math.max(...line.map((x) => x.right)) - Math.min(...line.map((x) => x.left));
+  }
   const versionOf = (l, it) => l && l.versions.find((v) => v.id === it.version);
   function pageOf(l, it, i) {
     const v = versionOf(l, it); if (!v) return { page: { bg: '#0b1220', layers: [] }, long: [], gone: true, ratio: (l && l.ratio) || '1:1' };
     const F = fieldsOf(v.layers), ai = F.find((f) => f.kind === 'ai'), url = it.options[i].url, blank = Object.fromEntries(F.filter((f) => f.kind === 'text').map((f) => [f.name, ''])), k = JSON.stringify([v.id, rev(v), it.values, it.own, url]); if (pages.has(k)) return pages.get(k);
-    const r = { ...buildPage(v, { values: { ...blank, ...it.values }, pictures: { ...it.own, ...(ai && url ? { [ai.name]: url } : {}) } }, textHeight, sizeOf(v.ratio), syncTree, { arabicFont: (B().fonts || {}).arabic || 'Cairo' }), ratio: v.ratio };
+    const r = { ...buildPage(v, { values: { ...blank, ...it.values }, pictures: { ...it.own, ...(ai && url ? { [ai.name]: url } : {}) } }, textHeight, sizeOf(v.ratio), syncTree, { arabicFont: (B().fonts || {}).arabic || 'Cairo', lastLine }), ratio: v.ratio };
     if (pages.size > 160) pages.clear(); pages.set(k, r); return r;
   }
   /** The item's version has a picture made by AI (another version may not) */
@@ -127,17 +139,17 @@ export function installLayouts(ctx) {
   /* ---------- the window ---------- */
   function show(step, p = {}) {
     if (!canEdit()) return; const b = brand(), from = document.activeElement; if (open()) W.close();
-    Object.assign(W, { bid: b.id, lid: null, form: null, ...p, step });
+    Object.assign(W, { bid: b.id, lid: null, form: null, picked: new Set(), fresh: new Set(), ...p, step });
     W.close = modal(`<div class="mh"><button type="button" class="btn ghost icon sm" data-th="back" id="lyBack" aria-label="All layouts" title="All layouts">${ic('chevL', 18)}</button><h2 id="thH"></h2><button type="button" class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div><div class="mb th"></div><div class="mf th-foot" hidden></div>`, { onMount: (bg) => { W.el = bg; const m = $('.modal', bg); m.classList.add('xl'); m.setAttribute('aria-labelledby', 'thH'); m.tabIndex = -1; wire(bg); }, onClose: () => { flush(); W.el = null; if (from && from.isConnected && from.focus) from.focus({ preventScroll: true }); } });
     draw();
   }
   async function models() { try { W.models = await RT.aiImage.ready(true); } catch (e) { W.models = W.models || []; toast(e.message); } if (!W.models.includes(W.model)) W.model = modelsFor(W.models, false, null).cur; if (open() && W.step === 'fill') drawFill(); }
   function draw() {
     if (!open()) return; const mb = $('.mb', W.el), b = B(), all = layoutsIn(b), l = layout(b); if ((W.step === 'fill' || W.step === 'results') && !l) W.step = 'pick';
-    $('#thH', W.el).textContent = W.step === 'form' ? 'What changes?' : W.step === 'pick' ? 'Layouts' : l.name; $('#lyBack', W.el).hidden = W.step === 'pick'; $('.mf', W.el).hidden = W.step !== 'results';
+    $('#thH', W.el).textContent = W.step === 'form' ? 'What changes?' : W.step === 'pick' ? 'Layouts' : l.name; $('#lyBack', W.el).hidden = W.step === 'pick'; $('.mf', W.el).hidden = !['pick', 'results'].includes(W.step);
     if (W.step === 'pick') {
       W.sources = sources(b); const pv = (p, r) => thumb(p, r, 220, 190);
-      mb.innerHTML = pickHTML({ layouts: all.map((x) => ({ k: x.id, name: x.name, size: sizeText(x.ratio), fields: x.fields.map((f) => f.name), versions: x.versions.length, busy: runs.has(key(x.id)), preview: pv(x.versions[0], ensureRatio(x.ratio)) })), sources: W.sources.map((x, i) => ({ k: i, name: x.name, preview: pv(x.page, x.ratio) })) }, h);
+      mb.innerHTML = pickHTML({ layouts: all.map((x) => ({ k: x.id, name: x.name, size: sizeText(x.ratio), fields: x.fields.map((f) => f.name), versions: x.versions.length, busy: runs.has(key(x.id)), fresh: W.fresh.has(x.id), removable: x.id !== 'thumbs', preview: pv(x.versions[0], ensureRatio(x.ratio)) })), sources: W.sources.map((x) => ({ k: x.k, name: x.name, on: W.picked.has(x.k), preview: pv(x.page, x.ratio) })) }, h); drawPick();
     } else if (W.step === 'form') drawForm();
     else if (W.step === 'fill') { mb.innerHTML = tableHTML(table(l), h); drawFill(); if (hasAi(l)) models(); } else {
       const n = columnsFor(aspect(l.ratio), mine().ai), facts = { texts: l.fields.filter((f) => f.kind === 'text').map((f) => f.name), own: l.fields.filter((f) => f.kind === 'own').map((f) => f.name), versions: l.versions };
@@ -146,29 +158,47 @@ export function installLayouts(ctx) {
     }
     mb.scrollTop = 0; ($('#lyName', mb) || $('#lyRows textarea', mb) || $('.modal', W.el)).focus({ preventScroll: true }); // Escape and Tab start inside the window
   }
+  const drawPick = () => { $('.mf', W.el).innerHTML = pickFootHTML(W.sources.filter((x) => W.picked.has(x.k)).length); };
   const aspect = (r) => { const s = sizeOf(r); return s[0] / s[1]; };
 
   /* ---------- what changes ---------- */
-  /** Pages of the designs and plain templates, the newest first */
+  /** Pages of the designs and plain templates, the newest first; not those made from a layout, nor those a layout was found in */
   function sources(b) {
-    const D = (S.data[b.id] || {}).designs || [], used = new Set(layoutsIn(b).flatMap((l) => l.versions.map((v) => v.tid)));
-    return [...D.filter((d) => !d.editTpl && !d.footage && !d.motion).flatMap((d) => d.pages.map((p, i) => ({ name: d.name + (d.pages.length > 1 ? ` · ${i + 1}` : ''), ratio: ensureRatio(d.ratio), page: p })).filter((x) => !x.page.live)),
-      ...(b.templates || []).filter((t) => !t.live && !used.has(t.id)).map((t) => ({ name: t.name, ratio: ensureRatio(t.ratio), page: { bg: t.bg || '#0b1220', layers: t.layers || [] }, tid: t.id }))].filter((x) => x.page.layers.length).slice(0, 48);
+    const D = (S.data[b.id] || {}).designs || [], used = new Set(layoutsIn(b).flatMap((l) => l.versions.map((v) => v.tid))), gone = placed.get(b.id) || new Set();
+    return [...D.filter((d) => !d.editTpl && !d.footage && !d.motion && !used.has(d.fromTpl)).flatMap((d) => d.pages.map((p, i) => ({ k: `d:${d.id}:${p.id || i}`, name: d.name + (d.pages.length > 1 ? ` · ${i + 1}` : ''), ratio: ensureRatio(d.ratio), page: p })).filter((x) => !x.page.live)),
+      ...(b.templates || []).filter((t) => !t.live && !used.has(t.id)).map((t) => ({ k: `t:${t.id}`, name: t.name, ratio: ensureRatio(t.ratio), page: { bg: t.bg || '#0b1220', layers: t.layers || [] }, tid: t.id }))].filter((x) => x.page.layers.length && !gone.has(x.k)).slice(0, 80);
+  }
+  /** Finds the layouts of these designs, saves them, then opens the only one, or shows them all */
+  async function detect(list, btn) {
+    const b = B(), bid = b.id, had = layoutsIn(b), found = detectLayouts(list, { size: sizeOf, layouts: had, taken: (b.templates || []).map((t) => t.name) }), ids = []; if (!found.length) return toast(foundText(found));
+    if (btn) busy(btn, true, 'Finding layouts…');
+    const fresh = (v, name) => { const L = reIdPage({ layers: copy(v.layers) }).layers; if (name) { const x = L.find((l) => l.fld); if (x) x.fvn = name; } return L; };
+    try {
+      await persist.flush(); // a brand created a moment ago must exist on the server first
+      for (const f of found) {
+        const [v0, ...more] = f.versions, as = (v) => ({ id: 'v' + uid(), name: v.name, ratio: v.ratio, bg: v.bg, layers: fresh(v) }), src = f.from.length === 1 && list[f.from[0]].tid;
+        if (f.into === 'thumbs') for (const v of f.versions) { const body = { id: 't' + uid(), name: v.name, category: THUMBS, ratio: v.ratio, bg: v.bg, layers: fresh(v) }; b.templates = [...b.templates, (await tplApi(b, '', { method: 'POST', body })) || body]; }
+        else if (f.into) { if (f.versions.length && tplDraft(f.into)) throw new Error(`“${f.name}”: ${DRAFT}`); for (const v of f.versions) { const r = await tplApi(b, `/${encodeURIComponent(f.into)}/versions`, { method: 'POST', body: as(v) }), t = b.templates.find((x) => x.id === f.into); t.versions = (r && r.versions) || t.versions; } }
+        else if (src) { if (tplDraft(src)) throw new Error(`“${f.name}”: ${DRAFT}`); const t = b.templates.find((x) => x.id === src), body = { layers: v0.layers, ...((t.versions || []).length ? { versions: t.versions.map((v) => (v.live ? v : { ...v, layers: transfer(v0.layers, v.layers || []) })) } : {}) }; Object.assign(t, (await tplApi(b, '/' + encodeURIComponent(src), { method: 'PATCH', body })) || body); ids.push(src); }
+        else { const body = { id: 't' + uid(), name: f.name, category: 'Layouts', ratio: f.ratio, bg: v0.bg, layers: fresh(v0, more.length ? v0.name : ''), ...(more.length ? { versions: more.map(as) } : {}) }; b.templates = [(await tplApi(b, '', { method: 'POST', body })) || body, ...b.templates]; ids.push(body.id); }
+        if (f.into) ids.push(f.into); const gone = placed.get(bid) || new Set(); f.from.forEach((i) => list[i].k && gone.add(list[i].k)); placed.set(bid, gone);
+      }
+      toast(foundText(found));
+    } catch (e) { toast('Could not save the layouts: ' + e.message); }
+    save(); if (!open() || W.bid !== bid) return; W.picked.clear(); W.fresh = new Set(ids.filter((x) => !found.some((f) => f.into === x && !f.versions.length))); if (ids.length === 1) { W.lid = ids[0]; W.step = runs.has(key()) ? 'results' : 'fill'; } else W.step = 'pick'; draw();
   }
   const swatch = (l) => (l && l.type !== 'text' ? `<i class="ly-sw" style="background:${esc(String(l.fill || ''))}"></i>` : '');
-  /** A form: { name, ratio, bg, layers, cands, tid?, vid?, editions?, vkey?, into, targets } */
+  /** A form: { name, ratio, bg, layers, cands, tid, vid?, editions, vkey } */
   function makeForm(p) {
     const layers = copy(p.layers), size = sizeOf(p.ratio), cands = candidates(layers, size).map((c) => { const l = layers.find((x) => x.id === c.layer); return { ...c, words: c.kind === 'text' ? plain(l.text) : l.name || 'Picture', swatch: swatch(l) }; });
-    return { ...p, from: p.layers, layers, cands, boxes: boxesFor(layers).map((l) => ({ id: l.id, name: String(l.name || 'Box').slice(0, 30) })), into: '', targets: p.tid ? [] : layoutsIn(B()).map((l) => ({ id: l.id, name: l.name })), probs: [], lacks: [] };
+    return { ...p, from: p.layers, layers, cands, boxes: boxesFor(layers).map((l) => ({ id: l.id, name: String(l.name || 'Box').slice(0, 30) })), probs: [], lacks: [] };
   }
   const extra = (l, names) => { const has = new Set(l.versions.flatMap((v) => fieldsOf(v.layers).map((x) => x.name))); return [...names].filter((n) => !has.has(n)).map((n) => `Only this version has ${n}. Use the same name as in the others to share a column`); };
   const DRAFT = 'it has edits not saved to the template yet. Open it, then save or discard them first';
   function check() {
     const f = W.form, on = f.cands.filter((c) => c.on); f.probs = problems(on); f.lacks = []; if (f.probs.length) return; const names = new Set(on.map((c) => c.name.trim()));
-    const t = f.into && layoutsIn(B()).find((l) => l.id === f.into);
-    if (t) { const mineHas = { layers: withFields(f.layers, on) }; f.lacks = lacking(t, mineHas).map((n) => `This version has no ${n}: it is left out there`).concat(extra(t, names)); }
-    else if (f.editions && f.editions.length > 1 && (f.vid || f.lid === 'thumbs')) f.lacks = extra({ versions: f.editions.filter((v) => v.id !== f.vkey) }, names);
-    else if (f.tid && !f.vid) f.lacks = others(f).flatMap((v) => { const has = new Set(fieldsOf(v.layers).map((x) => x.name)); return [...names].filter((n) => !has.has(n)).map((n) => `${v.name} has no ${n}: it is left out there`); });
+    if (f.editions.length > 1 && (f.vid || f.lid === 'thumbs')) f.lacks = extra({ versions: f.editions.filter((v) => v.id !== f.vkey) }, names);
+    else if (!f.vid) f.lacks = others(f).flatMap((v) => { const has = new Set(fieldsOf(v.layers).map((x) => x.name)); return [...names].filter((n) => !has.has(n)).map((n) => `${v.name} has no ${n}: it is left out there`); });
   }
   /** The other versions of the template being changed, marked like it: their own marks stay when they name the same fields */
   function others(f) {
@@ -182,16 +212,14 @@ export function installLayouts(ctx) {
   }
   async function saveForm(btn) {
     const b = B(), f = W.form, name = f.name.trim().slice(0, 80), on = f.cands.filter((c) => c.on); if (!name || problems(on).length) return; busy(btn, true, 'Saving…');
-    const layers = withFields(f.layers, on), t = f.tid && b.templates.find((x) => x.id === f.tid), into = f.into && layoutsIn(b).find((l) => l.id === f.into), fresh = () => reIdPage({ layers: copy(layers) }).layers;
+    const layers = withFields(f.layers, on), t = b.templates.find((x) => x.id === f.tid), lid = f.lid;
     try {
-      await persist.flush(); let lid = f.tid; // a brand created a moment ago must exist on the server first
-      if (f.tid && !t) throw new Error('this template was deleted'); if (tplDraft(f.tid || (into && into.id !== 'thumbs' ? into.id : ''))) throw new Error(DRAFT);
-      if (t) { const body = f.vid ? { versions: t.versions.map((v) => (v.id === f.vid ? { ...v, name, layers } : v)) } : { name, layers, ...((t.versions || []).length ? { versions: (() => { const o = new Map(others(f).map((v) => [v.id, v])); return t.versions.map((v) => o.get(v.id) || v); })() } : {}) }; Object.assign(t, (await tplApi(b, '/' + encodeURIComponent(t.id), { method: 'PATCH', body })) || body); if (t.category === THUMBS) lid = 'thumbs'; }
-      else if (into && into.id !== 'thumbs') { const r = await tplApi(b, `/${encodeURIComponent(into.id)}/versions`, { method: 'POST', body: { name, ratio: f.ratio, bg: f.bg, layers: fresh() } }), x = b.templates.find((y) => y.id === into.id); x.versions = (r && r.versions) || x.versions; lid = into.id; }
-      else { const body = { id: 't' + uid(), name, category: into ? THUMBS : 'Layouts', ratio: f.ratio, bg: f.bg, layers: fresh() }, r = await tplApi(b, '', { method: 'POST', body }); b.templates = [r || body, ...b.templates]; lid = into ? 'thumbs' : body.id; }
+      if (!t) throw new Error('this template was deleted'); if (tplDraft(f.tid)) throw new Error(DRAFT); await persist.flush();
+      const body = f.vid ? { versions: t.versions.map((v) => (v.id === f.vid ? { ...v, name, layers } : v)) } : { name, layers, ...((t.versions || []).length ? { versions: (() => { const o = new Map(others(f).map((v) => [v.id, v])); return t.versions.map((v) => o.get(v.id) || v); })() } : {}) };
+      Object.assign(t, (await tplApi(b, '/' + encodeURIComponent(t.id), { method: 'PATCH', body })) || body);
       // a renamed field keeps what was typed in the table and in the designs being made
       const was = new Map(fieldsOf(f.from).map((x) => [x.layer, x.name])), names = new Map(on.filter((c) => was.has(c.layer) && was.get(c.layer) !== c.name.trim()).map((c) => [was.get(c.layer), c.name.trim()])), k = key(lid);
-      if (f.tid && names.size) { if (drafts.has(k)) drafts.get(k).rows.forEach((r) => { r.values = renamed(r.values, names); }); if (runs.has(k)) runs.get(k).run.rename(names); }
+      if (names.size) { if (drafts.has(k)) drafts.get(k).rows.forEach((r) => { r.values = renamed(r.values, names); }); if (runs.has(k)) runs.get(k).run.rename(names); }
       save(); W.form = null; toast(`${name}: layout saved`); W.lid = lid; W.step = runs.has(key()) ? 'results' : 'fill'; draw();
     } catch (e) { busy(btn, false); toast('Could not save the layout: ' + e.message); }
   }
@@ -201,7 +229,7 @@ export function installLayouts(ctx) {
     let d = drafts.get(key()); if (!d) drafts.set(key(), (d = { rows: [] }));
     const ids = new Set(l.versions.map((v) => v.id)); d.rows.forEach((r) => { if (!ids.has(r.version)) r.version = l.versions[0].id; });
     const max = MAX_ROWS[hasAi(l) ? 'ai' : 'text'], filled = (r) => Object.values(r.values).some((v) => String(v).trim()); while (d.rows.length < 3 || filled(d.rows[d.rows.length - 1])) d.rows.push({ values: {}, version: (d.rows[d.rows.length - 1] || { version: l.versions[0].id }).version });
-    return { fields: l.fields.filter((f) => f.kind === 'text').map((f) => f.name), versions: l.versions, rows: d.rows, max };
+    return { lid: l.id, fields: l.fields.filter((f) => f.kind === 'text').map((f) => f.name), versions: l.versions, rows: d.rows, max };
   }
   function drawFill() { const l = layout(), t = l && table(l), foot = $('#lyFoot', W.el); if (!t || !foot) return; const c = cleanRows(t.rows.map((r) => pickFields(r, t.fields)), t.max), ai = hasAi(l); foot.innerHTML = tableFootHTML({ count: c.rows.length, over: c.over, max: t.max, ai, models: W.models, model: W.model, left: ai ? RT.aiImage.left() : null }, h); const n = W.el.querySelectorAll('#lyRows tr').length; if (n < t.rows.length) $('#lyRows', W.el).insertAdjacentHTML('beforeend', rowsHTML(t, n, h)); }
   /** A row in the order of the layout's texts, every one given: an empty cell hides its text */
@@ -242,7 +270,7 @@ export function installLayouts(ctx) {
     flush(); const b = B(), l = layout(), m = mine(), list = fresh(m); if (!list.length) return; if (S.active !== W.bid) return toast(`Switch back to ${b.name} to save these designs`);
     busy(btn, true, 'Saving…'); await Promise.all(list.map((it) => fontsOf(l, it)));
     for (const it of [...list].reverse()) { // the newest design is first in the list: keep the order of the rows
-      const v = versionOf(l, it), p = reIdPage(copy(pageOf(l, it, it.pick).page)); p.layers.forEach((x) => { ['fld', 'fk', 'fbox', 'comp', 'main', 'cv', 'sid', 'ovr'].forEach((k2) => delete x[k2]); }); // a design of its own: a component updated later must not bring the layout's words back
+      const v = versionOf(l, it), p = reIdPage(copy(pageOf(l, it, it.pick).page)); p.layers.forEach((x) => { ['fld', 'fk', 'fbox', 'fvn', 'comp', 'main', 'cv', 'sid', 'ovr'].forEach((k2) => delete x[k2]); }); // a design of its own: a component updated later must not bring the layout's words back
       createDesign({ name: saveName(titleOf(it)) || l.name, ratio: ensureRatio(v.ratio), mutate: (d) => { d.pages = [{ id: uid(), ...p }]; d.fromTpl = v.tid; d.named = true; } });
       m.saved.set(it.id, (m.saved.get(it.id) || new Set()).add(keyOf(l, it)));
     }
@@ -268,7 +296,9 @@ export function installLayouts(ctx) {
   const act = {
     back: () => { flush(); W.form = null; W.step = 'pick'; draw(); }, figma: () => { W.close(); ACT.figma(); },
     open: (el) => { W.lid = el.dataset.k; W.step = runs.has(key()) ? 'results' : 'fill'; draw(); },
-    edit: (el) => edit(el.dataset.k), useSource: (el) => { const s = W.sources[+el.dataset.k]; W.form = makeForm({ name: s.name.slice(0, 80), ratio: s.ratio, bg: s.page.bg, layers: s.page.layers, tid: s.tid }); W.step = 'form'; draw(); },
+    edit: (el) => edit(el.dataset.k),
+    all: () => { const all = W.sources.every((x) => W.picked.has(x.k)); W.sources.forEach((x) => (all ? W.picked.delete(x.k) : W.picked.add(x.k))); W.el.querySelectorAll('[data-ly-pick]').forEach((x) => { x.checked = !all; }); const a = $('[data-th="all"]', W.el); a.textContent = all ? 'Select all' : 'Clear'; drawPick(); },
+    detect: (el) => detect(W.sources.filter((x) => W.picked.has(x.k)), el), remove: (el) => removeLayout(el.dataset.k),
     saveForm, create, save: saveAll, download: downloadAll, again: (el) => { flush(); mine().run.retry(el.dataset.id, +el.dataset.i); },
     upload: (el) => { const r = mine().run; upload((url) => r.setPicture(el.dataset.id, +el.dataset.i, url)); }, own: (el) => { const r = mine().run; upload((url) => r.setOwn(el.dataset.id, el.dataset.f, url)); },
     delRow: (el) => { const i = +el.dataset.i; drafts.get(key()).rows.splice(i, 1); draw(); const x = $(`[data-ly-r="${i}"]`, W.el); if (x) x.focus(); },
@@ -278,6 +308,18 @@ export function installLayouts(ctx) {
     },
   };
   function edit(lid, vkey) { const l = layout(B(), lid); if (!l) return; const v = l.versions.find((x) => x.id === vkey) || l.versions[0]; W.form = { ...makeForm({ ...v, name: v.vid || lid === 'thumbs' ? v.raw : l.name }), editions: l.versions, vkey: v.id, lid }; W.step = 'form'; draw(); }
+  /** A layout found by Studio goes; a template of the person's own only stops being a layout */
+  function removeLayout(lid) {
+    const b = B(), t = b.templates.find((x) => x.id === lid); if (!t) return; const ours = t.category === 'Layouts';
+    modal(`<div class="mh"><h2>Remove “${esc(t.name)}”?</h2></div><div class="mb"><p class="sm-t">${ours ? 'The layout and its versions are deleted. This can’t be undone.' : 'The template stays in your brand kit, it only stops being a layout.'} Designs made with it stay.</p></div><div class="mf"><button type="button" class="btn secondary" data-close>Keep it</button><button type="button" class="btn danger" id="lyRm">Remove</button></div>`, { onMount: (bg, close) => { const g = $('#lyRm', bg); bg.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); }); g.focus(); g.addEventListener('click', async () => {
+      busy(g, true, 'Removing…');
+      try {
+        if (tplDraft(lid)) throw new Error(DRAFT);
+        if (ours) { await tplApi(b, '/' + encodeURIComponent(lid), { method: 'DELETE' }); b.templates = b.templates.filter((x) => x !== t); } else { const body = { layers: withFields(t.layers, []), ...((t.versions || []).length ? { versions: t.versions.map((v) => ({ ...v, layers: withFields(v.layers || [], []) })) } : {}) }; Object.assign(t, (await tplApi(b, '/' + encodeURIComponent(lid), { method: 'PATCH', body })) || body); }
+        const m = runs.get(key(lid)); if (m) m.run.stop(); runs.delete(key(lid)); drafts.delete(key(lid)); placed.delete(b.id); save(); close(); toast('Layout removed'); draw();
+      } catch (e) { busy(g, false); toast('Could not remove it: ' + e.message); }
+    }); } });
+  }
   function wire(bg) {
     const cand = (id) => W.form.cands.find((c) => c.layer === id), light = (id) => bg.querySelectorAll('.th-ol').forEach((o) => o.classList.toggle('hot', o.dataset.ol === id)), overRow = (e) => { const li = e.target.closest && e.target.closest('.ly-what li'); light(li ? li.dataset.l : ''); };
     bg.addEventListener('click', (e) => { const x = e.target.closest('[data-th]'); if (x && !x.disabled && act[x.dataset.th]) act[x.dataset.th](x); });
@@ -294,18 +336,18 @@ export function installLayouts(ctx) {
     });
     bg.addEventListener('change', (e) => {
       const t = e.target, d = t.dataset;
-      if (d.lyOn) { cand(d.lyOn).on = t.checked; drawForm(`[data-ly-on="${d.lyOn}"]`); } else if (d.lyKind) { cand(d.lyKind).kind = t.value; drawForm(`[data-ly-kind="${d.lyKind}"]`); } else if (d.lyBox) cand(d.lyBox).box = t.value || null;
-      else if (t.id === 'lyEd') edit(W.form.lid, t.value); else if (t.id === 'lyInto') { W.form.into = t.value; drawForm('#lyInto'); } else if (t.id === 'lyModel') W.model = t.value;
+      if (d.lyPick) { if (t.checked) W.picked.add(d.lyPick); else W.picked.delete(d.lyPick); drawPick(); const a = $('[data-th="all"]', bg); a.textContent = W.sources.every((x) => W.picked.has(x.k)) ? 'Clear' : 'Select all'; } else if (d.lyOn) { cand(d.lyOn).on = t.checked; drawForm(`[data-ly-on="${d.lyOn}"]`); } else if (d.lyKind) { cand(d.lyKind).kind = t.value; drawForm(`[data-ly-kind="${d.lyKind}"]`); } else if (d.lyBox) cand(d.lyBox).box = t.value || null;
+      else if (t.id === 'lyEd') edit(W.form.lid, t.value); else if (t.id === 'lyModel') W.model = t.value;
       else if (d.lyV) { drafts.get(key()).rows[+d.lyV].version = t.value; } else if (d.thO) mine().run.set(d.thO, { pick: +t.value }); else if (d.thV) { flush(); mine().run.set(d.thV, { version: t.value }); }
     });
   }
 
   ACT.layouts = () => show('pick');
-  /** "Use as layout": a design (its first page), the page open in the editor, or a brand template */
+  /** "Use as layout": a design (its first page), the page open in the editor, or a brand template. Its layout is found, then its table opens */
   ACT.asLayout = (a) => {
-    const { kind, id } = a.dataset, b = brand(); if (!canEdit()) return; W.bid = b.id; let p;
-    if (kind === 'template') { const l = layoutsIn(b).find((x) => x.versions.some((v) => v.tid === id)), t = b.templates.find((x) => x.id === id); if (l) { show('pick'); return edit(l.id, id + ':'); } if (t && t.live) return toast('A live data template can’t be a layout'); p = t && { name: t.name, ratio: t.ratio, bg: t.bg, layers: t.layers || [], tid: t.id }; }
-    else { const d = kind === 'page' ? ED.d : S.designs.find((x) => x.id === id), pg = d && (kind === 'page' ? curP() : d.pages[0]); if (d && (d.motion || d.footage)) return toast('A video can’t be a layout yet'); if (pg && pg.live) return toast('A live data page can’t be a layout'); p = pg && { name: d.name.slice(0, 80), ratio: d.ratio, bg: pg.bg, layers: pg.layers }; }
-    if (p) show('form', { form: makeForm(p) });
+    const { kind, id } = a.dataset, b = brand(); if (!canEdit()) return; let p;
+    if (kind === 'template') { const l = layoutsIn(b).find((x) => x.versions.some((v) => v.tid === id)), t = b.templates.find((x) => x.id === id); if (l) { W.bid = b.id; return show(runs.has(key(l.id)) ? 'results' : 'fill', { lid: l.id }); } if (t && t.live) return toast('A live data template can’t be a layout'); p = t && { k: `t:${id}`, name: t.name, ratio: ensureRatio(t.ratio), page: { bg: t.bg || '#0b1220', layers: t.layers || [] }, tid: id }; }
+    else { const d = kind === 'page' ? ED.d : S.designs.find((x) => x.id === id), pg = d && (kind === 'page' ? curP() : d.pages[0]); if (d && (d.motion || d.footage)) return toast('A video can’t be a layout yet'); if (pg && pg.live) return toast('A live data page can’t be a layout'); p = pg && { k: `d:${d.id}:${pg.id || 0}`, name: d.name, ratio: ensureRatio(d.ratio), page: pg }; }
+    if (p) { show('pick'); detect([p]); }
   };
 }

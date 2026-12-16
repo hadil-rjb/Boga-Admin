@@ -31,6 +31,9 @@ describe('fields', () => {
     const c = (name) => candidates(CARD.map((l) => (l.id === 's' ? { ...l, name, text: 'A long summary of the news of the week' } : l)), SIZE).find((x) => x.layer === 's');
     expect(c('Summary')).toMatchObject({ on: true, name: 'Summary' }); expect(c('A long summary of the')).toMatchObject({ name: 'Text 2' }); expect(c('Text')).toMatchObject({ name: 'Text 2' });
   });
+  it('leaves a disclaimer alone, and a layer named after old words takes a plain name', () => {
+    const c = (name) => candidates(CARD.map((l) => (l.id === 's' ? { ...l, name, text: 'Trading involves risk and may not suit every investor' } : l)), SIZE).find((x) => x.layer === 's'); expect(c('Risk disclaimer').on).toBe(false); expect(c('Muhammad Kaleem')).toMatchObject({ on: true, name: 'Text 2' }); expect(c('Subline').name).toBe('Subline');
+  });
   it('a saved layout shows its own choices again', () => expect(candidates(V.layers, SIZE).filter((x) => x.on).map((x) => x.name)).toEqual(['Title', 'Summary', 'Background', 'Photo']));
   it('says what stops a layout', () => {
     const t = (name) => ({ name, kind: 'text', layer: name });
@@ -55,7 +58,7 @@ describe('the layouts of a brand', () => {
   it('a template with fields is a layout with its versions; live and plain templates are not', () => {
     const t = { id: 'a', name: 'News', ratio: '1:1', layers: V.layers, versions: [{ id: 'v1', name: 'Dark', layers: withFields(CARD, F.slice(0, 1)) }, { id: 'v2', name: 'Plain', layers: CARD }] };
     const l = layoutsIn({ templates: [t, { ...t, id: 'b', live: {} }, { id: 'c', name: 'x', ratio: '1:1', layers: CARD }] }); expect(l).toHaveLength(1);
-    expect(l[0].versions.map((v) => [v.id, v.name, v.ratio])).toEqual([['a:', 'Original', '1:1'], ['a:v1', 'Dark', '1:1']]); expect(lacking(l[0], l[0].versions[1])).toEqual(['Summary', 'Background', 'Photo']);
+    expect(l[0].versions.map((v) => [v.id, v.name, v.ratio])).toEqual([['a:', 'Original', '1:1'], ['a:v1', 'Dark', '1:1']]); expect(layoutsIn({ templates: [{ ...t, layers: V.layers.map((x, i) => (i ? x : { ...x, fvn: 'Hani' })) }] })[0].versions[0].name).toBe('Hani'); expect(lacking(l[0], l[0].versions[1])).toEqual(['Summary', 'Background', 'Photo']);
     expect(layoutsIn({})).toEqual([]);
   });
 });
@@ -131,6 +134,25 @@ describe('texts that share a box', () => {
   it('in an auto layout without a box, a text keeps its lines', () => {
     const r = build([CARD[0], { id: 'fr', type: 'frame', x: 60, y: 100, w: 600, h: 24, fill: 'transparent', al: { d: 'v', hh: true } }, T('l', 80, 100, 200, 'two lines here!!', { h: 48, pid: 'fr' })], [ff('l', null)], { l: 'three lines of text here' }); expect(r.long).toEqual(['l']);
   });
+});
+
+describe('designs as they really are', () => {
+  it('a glass box made of several layers, a picture among them, grows as one', () => {
+    const glass = [{ id: 'g1', type: 'path', x: 60, y: 120, w: 600, h: 300, fill: '#fff' }, { id: 'g2', type: 'image', x: 60, y: 120, w: 600, h: 299, fill: 'url(/grain.webp) center/cover no-repeat' }, { id: 'g3', type: 'path', x: 62, y: 122, w: 597, h: 297, fill: 'linear-gradient(1deg, #fff, #000)' }];
+    const r = make({ Title: 'three lines of text here', Summary: 'one line' }, {}, { bg: '#000', layers: [V.layers[0], ...glass, ...V.layers.slice(1)] }); expect(['box', 'g1', 'g2', 'g3'].map((x) => by(r.page.layers, x).h)).toEqual([360, 360, 359, 357]);
+  });
+  const post = { bg: '#000', layers: withFields([{ ...CARD[0] }, { id: 'hl', type: 'rect', x: 84, y: 152, w: 320, h: 60, fill: 'rgba(253,13,47,.42)' }, { ...CARD[2], y: 100, h: 120, text: 'two lines here!!' }, { ...CARD[3], y: 250 }, { id: 'btn', type: 'rect', x: 90, y: 300, w: 200, h: 50, fill: '#d00' }, { id: 'foot', type: 'text', x: 90, y: 660, w: 200, h: 24, text: 'uxboga.com', size: 20, lh: 1.2 }], [{ ...F[0], box: null }]) };
+  it('a shorter title on its own brings the texts and button under it closer, not the footer', () => {
+    const p = make({ Title: 'short' }, {}, post).page.layers; expect([by(p, 's').y, by(p, 'btn').y, by(p, 'foot').y]).toEqual([190, 240, 660]);
+  });
+  it('a picture under the title stays, and so does what is below it', () => {
+    const v = { ...post, layers: [...post.layers.filter((l) => l.id !== 'btn'), { id: 'shot', type: 'image', x: 200, y: 290, w: 700, h: 300, fill: 'url(/g.png) center/cover no-repeat' }, { id: 'logo2', type: 'rect', x: 90, y: 600, w: 50, h: 40, fill: '#fff' }] }, p = make({ Title: 'short' }, {}, v).page.layers; expect([by(p, 's').y, by(p, 'shot').y, by(p, 'logo2').y]).toEqual([190, 290, 600]);
+  });
+  it('the highlight behind a line follows the last line and its width', () => {
+    const at = (text) => by(buildPage(post, { values: { Title: text } }, lines, SIZE, undefined, { lastLine: () => 200 }).page.layers, 'hl'); expect(at('short')).toMatchObject({ x: 84, y: 92, w: 212, h: 60 }); expect(at('two lines too')).toMatchObject({ y: 152, w: 212 });
+    expect(by(make({ Title: '' }, {}, post).page.layers, 'hl').hidden).toBe(true);
+  });
+  it('the highlight keeps its width when nothing can measure the line', () => expect(by(make({ Title: 'short' }, {}, post).page.layers, 'hl').w).toBe(320));
 });
 
 describe('versions with fields of their own', () => {

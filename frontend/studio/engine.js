@@ -11876,7 +11876,7 @@ function clipCss(l, frames) {
   const P = () => curP(), T0 = () => treeOf(P()), clone = (o) => JSON.parse(JSON.stringify(o));
   const lib = () => { const b = brand(); return b.components || (b.components = []); }, defOf = (id) => (brand().components || []).find((c) => c.id === id);
   // bookkeeping and placement are each layer's own; everything else follows the main unless overridden
-  const OWN = new Set(['id', 'pid', 'sid', 'comp', 'main', 'cv', 'ovr', '_x', '_y', '_w', '_h', 'x', 'y', 'locked', 'gid', 'fsv', 'tsv', 'fld', 'fk', 'fbox']);
+  const OWN = new Set(['id', 'pid', 'sid', 'comp', 'main', 'cv', 'ovr', '_x', '_y', '_w', '_h', 'x', 'y', 'locked', 'gid', 'fsv', 'tsv', 'fld', 'fk', 'fbox', 'fvn']);
   const isMain = (l) => !!(l && l.comp && l.main), isInst = (l) => !!(l && l.comp && !l.main);
   const instRoot = (T, l) => (isInst(l) ? l : ancestorsT(T, l).find(isInst));
   const mainRoot = (T, l) => (isMain(l) ? l : ancestorsT(T, l).find(isMain));
@@ -12637,8 +12637,6 @@ function clipCss(l, frames) {
   };
   /** A size: a blank still at that size (it becomes a carousel with pages, a video with Animate) */
   ACT.crSize = (a) => { if (!canEdit() || !a) return; ACT.newDesign({ dataset: { ratio: ensureRatio(a.dataset.r), slides: a.dataset.n || '1' } }); };
-  /** Template: the Templates tab of the library, scrolled into view */
-  ACT.crTemplates = () => { ST.tab = 1; ST.page = 0; route(); const b = $('.lib-bar'); if (b) b.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
   /** Upload a video: an empty video, then the file picker (the empty video also says "Add your video") */
   ACT.crUpload = () => { if (!canEdit() || !ACT.ftBlank) return; ACT.ftBlank(); setTimeout(() => { if (ACT.ftPick) ACT.ftPick(); }, 400); };
   /** A video tile opens the editor right away on an empty video: one blank scene in the brand's background color */

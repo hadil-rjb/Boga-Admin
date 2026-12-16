@@ -1,16 +1,23 @@
 import { describe, it, expect } from 'vitest';
-import { pickHTML, fieldsHTML, tableHTML, tableFootHTML, optionsHTML, editHTML, footHTML, fileNames, saveName, ready, columnsFor } from './layouts-ui.js';
+import { pickHTML, pickFootHTML, foundText, fieldsHTML, tableHTML, tableFootHTML, optionsHTML, editHTML, footHTML, fileNames, saveName, ready, columnsFor } from './layouts-ui.js';
 
 const h = { ic: (n) => `<i data-ic="${n}"></i>`, esc: (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') };
 const cand = (o) => ({ layer: 'l1', name: 'Title', kind: 'text', box: null, on: true, words: 'Gold is up', ...o });
 
 describe('choosing a layout', () => {
-  it('with none yet, explains and offers the designs and Figma', () => {
-    const html = pickHTML({ layouts: [], sources: [{ k: 0, name: 'Post', preview: '' }] }, h); expect(html).toContain('data-th="figma"'); expect(html).toContain('data-th="useSource"'); expect(html).toContain('fits again and again');
+  const src = (k, o) => ({ k, name: 'Post ' + k, preview: '', ...o });
+  it('with none yet, asks for designs to select; each is a labelled tick', () => {
+    const html = pickHTML({ layouts: [], sources: [src('a', { on: true }), src('b')] }, h); expect(html).toContain('Select designs'); expect((html.match(/type="checkbox"/g) || []).length).toBe(2); expect(html).toMatch(/data-ly-pick="a" checked/); expect(html).toContain('Select all'); expect(html).not.toContain('useSource');
   });
-  it('shows each layout with its size and fields, and a way to change it', () => {
-    const html = pickHTML({ layouts: [{ k: 'a', name: 'News <b>', size: '1080 × 1080', fields: ['Title', 'Photo'], versions: 2, busy: true, preview: '' }], sources: [] }, h);
-    for (const x of ['News &lt;b>', '1080 × 1080', 'Title, Photo', '2 versions', 'In progress', 'data-th="open"', 'data-th="edit"', 'aria-label="Edit News &lt;b>"']) expect(html).toContain(x);
+  it('without any design, offers Figma', () => expect(pickHTML({ layouts: [], sources: [] }, h)).toContain('data-th="figma"'));
+  it('when all are selected, offers to clear', () => expect(pickHTML({ layouts: [], sources: [src('a', { on: true })] }, h)).toContain('Clear'));
+  it('shows each layout with its size and fields, what is new, and ways to change or remove it', () => {
+    const html = pickHTML({ layouts: [{ k: 'a', name: 'News <b>', size: '1080 × 1080', fields: ['Title', 'Photo'], versions: 2, busy: true, fresh: true, removable: true, preview: '' }], sources: [] }, h);
+    for (const x of ['News &lt;b>', '1080 × 1080', 'Title, Photo', '2 versions', 'In progress', 'New', 'data-th="open"', 'aria-label="What changes in News &lt;b>"', 'aria-label="Remove News &lt;b>"']) expect(html).toContain(x);
+  });
+  it('one button, that counts what is selected', () => { expect(pickFootHTML(0, h)).toMatch(/data-th="detect" disabled/); expect(pickFootHTML(1, h)).toContain('Find the layout in 1 design'); expect(pickFootHTML(5, h)).toContain('Find layouts in 5 designs'); });
+  it('tells what was found', () => {
+    expect(foundText([{ from: [0, 1], versions: [1] }, { from: [2], versions: [1] }])).toBe('2 layouts found in 3 designs'); expect(foundText([{ into: 'x', name: 'Thumbnail', from: [0], versions: [] }])).toBe('Already in “Thumbnail”'); expect(foundText([{ into: 'x', name: 'Thumbnail', from: [0], versions: [1] }])).toBe('1 version added to “Thumbnail”'); expect(foundText([{ into: 'x', name: 'A', from: [0], versions: [] }, { into: 'y', name: 'B', from: [1, 2], versions: [] }])).toBe('3 designs fit layouts you already have'); expect(foundText([])).toBe('No text found in these designs: a layout needs at least one');
   });
 });
 
@@ -26,7 +33,6 @@ describe('what changes in a layout', () => {
   });
   it('names the versions that lack a field', () => expect(fieldsHTML(form({ lacks: ['Milad has no Subtitle'] }), h)).toContain('Milad has no Subtitle'));
   it('escapes words and names', () => expect(fieldsHTML(form({ name: '"><img', cands: [cand({ words: '<img onerror>', name: '"x' })] }), h)).not.toMatch(/<img|value=""[^>]/));
-  it('can join an existing layout as a version', () => expect(fieldsHTML(form({ into: '', targets: [{ id: 't', name: 'News' }] }), h)).toContain('A version of News'));
 });
 
 describe('the table', () => {

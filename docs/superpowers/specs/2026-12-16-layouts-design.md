@@ -50,3 +50,15 @@ one row.
 - A version may have fields of its own; each gets a column.
 - A template with edits not yet saved in the template editor can't be changed as a layout until they are saved or discarded.
 - Saved designs stand alone: they carry no marks and no component links.
+
+## Changed on 2026-12-16, after first use: select designs, no setup step
+Asked for: fewer steps; select many designs, layouts detected by themselves. Also removed from "Start from": the Template and
+Import from Figma cards (the Templates tab and the Import menu have them).
+- **Select → Find layouts → fill the table.** Marking by hand is gone; the pencil corrects what was found.
+- Designs of one size whose texts, pictures and shapes stand at the same places are one layout. What differs between them is a
+  field; what never differs stays. Another look (presenter, light or dark, Arabic, colours) is a version.
+- A picture that follows a name tag, or comes back with other words, is part of the look; one that changes with the words is a field.
+- A design that fits a layout already there isn't added twice; a new look of it becomes a version.
+- One design alone also makes a layout, with the usual suggestion. Layouts found this way can be removed.
+- Filling follows real designs better: boxes made of several layers resize as one, a highlight follows the last line, and a
+  subtitle and button come closer under a shorter title. Pictures and footers stay.

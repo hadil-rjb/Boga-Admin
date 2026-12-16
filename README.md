@@ -61,8 +61,9 @@ changing `JWT_SECRET` means saving them again. In an article, **Generate prompt*
 words from its content, and **Generate image** makes it (`components/CoverMaker.tsx`); in the Studio, *Make image* and *Edit image*
 beside the selection do it on the canvas in the brand's style (`studio/ai-image.js`), and the Agent has the same tool. Admins and editors can generate, 20 images an hour each.
 
-**Layouts** (Studio → Start from, or *Use as layout* on a design, a template or in the editor): mark once what changes in a design,
-then fill it from a table, typed or pasted from Excel or Google Sheets; one row makes one design. A layout is a brand template whose
+**Layouts** (Studio → Start from, or *Use as layout* on a design, a template or in the editor): select designs and `studio/layout-detect.js`
+finds the layouts they share, what changes in each and their versions (a presenter, light or dark, Arabic). A layout is then filled from
+a table, typed or pasted from Excel or Google Sheets; one row makes one design. A layout is a brand template whose
 layers carry marks (`fld`, `fk`, `fbox`); its versions are the template's, and templates in the category *Thumbnails* are one layout.
 `studio/layouts.js` builds a page from a row (boxes follow their text), `studio/layout-rows.js` reads the table, `studio/layouts-ui.js`
 is the window. When a picture is made by AI, `POST /ai/scenes` turns the words into two scenes.
