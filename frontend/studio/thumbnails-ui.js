@@ -141,7 +141,7 @@ export function installThumbnails(ctx) {
   }
 
   /* ---------- results ---------- */
-  const optW = () => { const full = Math.min(1072, window.innerWidth - (window.innerWidth > 860 ? 80 : 32)); return window.innerWidth < 620 ? full - 32 : Math.floor((full - 44) / 2); };
+  const optW = () => { const full = Math.min(1072, window.innerWidth - (window.innerWidth > 860 ? 80 : 32)); return window.innerWidth < 620 ? full : Math.floor((full - 44) / 2); };
   function drawOptions(id) {
     const row = open() && W.step === 'results' && W.el.querySelector(`[data-item="${id}"]`), it = mine() && mine().run.items.find((x) => x.id === id); if (!row || !it) return;
     const box = $('.th-opts', row), a = document.activeElement, at = a && box.contains(a) ? (a.dataset.thO ? `[data-th-o][value="${it.pick}"]` : `[data-th="${a.dataset.th}"][data-i="${a.dataset.i}"]`) : '', w = optW();

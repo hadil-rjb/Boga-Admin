@@ -61,6 +61,10 @@ changing `JWT_SECRET` means saving them again. In an article, **Generate prompt*
 words from its content, and **Generate image** makes it (`components/CoverMaker.tsx`); in the Studio, *Make image* and *Edit image*
 beside the selection do it on the canvas in the brand's style (`studio/ai-image.js`), and the Agent has the same tool. Admins and editors can generate, 20 images an hour each.
 
+**Thumbnails** (Studio → Start from): paste up to 10 video titles and get two thumbnails for each. Layouts are brand templates in the
+category *Thumbnails*, one per presenter. The app writes the title and replaces the background (`studio/thumbnails.js`, window in
+`studio/thumbnails-ui.js`); `POST /ai/thumbnail-scenes` turns titles into background scenes.
+
 ## Frontend layout
 
 ```
