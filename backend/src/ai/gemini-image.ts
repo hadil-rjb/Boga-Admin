@@ -43,9 +43,9 @@ export async function geminiImageModels(key: string, f: FetchLike = fetch): Prom
   return ids.sort((a, b) => Number(b === GEMINI_IMAGE_DEFAULT) - Number(a === GEMINI_IMAGE_DEFAULT) || b.localeCompare(a)).map(id => ({ id }));
 }
 
-export async function generateGemini(key: string, o: { model: string; prompt: string; ratio: string; refs?: string[]; signal?: AbortSignal }, f: FetchLike = fetch) {
+export async function generateGemini(key: string, o: { model: string; prompt: string; ratio: string; refs?: string[]; source?: Buffer; signal?: AbortSignal }, f: FetchLike = fetch) {
   const refs = o.refs ?? [];
-  const input = !refs.length ? o.prompt : [
+  const input = o.source ? [{ type: "text", text: `Edit the attached picture: ${o.prompt}\nChange only what is asked; keep everything else, its framing and its style.` }, { type: "image", mime_type: "image/png", data: o.source.toString("base64") }] : !refs.length ? o.prompt : [
     { type: "text", text: `The ${refs.length} attached images are earlier covers of the same blog. Make a new cover that belongs to this series: same lighting, colours, materials, depth and framing. Take only their look: do not copy their subjects, texts or logos.\n\nNEW COVER: ${o.prompt}\n\nNo words, letters or logos in the image.` },
     ...refs.map(data => ({ type: "image", mime_type: "image/jpeg", data })),
   ];

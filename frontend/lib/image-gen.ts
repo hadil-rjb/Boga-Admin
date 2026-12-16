@@ -9,13 +9,12 @@ export type ImageOut = { image: string; width: number; height: number; model: st
 export type Slot = { id: number; state: "loading" | "done" | "error"; req: ImageReq; out?: ImageOut; error?: string; from?: string };
 /** Something to make: with `out`, it is made already (a stage drawn by the app). from: the cover prompt it follows */
 export type Job = { req: ImageReq; out?: ImageOut; from?: string };
-export type Draft = { prompt: string; provider: Provider | null; ratio: string; n: number; style: boolean };
-export type Snap = { slots: Slot[]; picked: number | null; left: number | null; draft: Draft };
+export type Snap = { slots: Slot[]; picked: number | null; left: number | null };
 
 export const MAX_KEPT = 16;
 
-export function createSession(run: (r: ImageReq) => Promise<ImageOut>, draft: Partial<Draft> = {}) {
-  let s: Snap = { slots: [], picked: null, left: null, draft: { prompt: "", provider: null, ratio: "", n: 2, style: true, ...draft } };
+export function createSession(run: (r: ImageReq) => Promise<ImageOut>) {
+  let s: Snap = { slots: [], picked: null, left: null };
   let next = 1, follow = true; // follow: the preview shows the first finished image until the person picks one
   const subs = new Set<() => void>();
   const set = (p: Partial<Snap>) => { s = { ...s, ...p }; subs.forEach((f) => f()); };
@@ -38,7 +37,6 @@ export function createSession(run: (r: ImageReq) => Promise<ImageOut>, draft: Pa
   return {
     get: () => s,
     subscribe: (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; },
-    setDraft: (p: Partial<Draft>) => set({ draft: { ...s.draft, ...p } }),
     setLeft: (left: number) => set({ left }),
     pick: (id: number) => { follow = false; set({ picked: id }); },
     /** n new variations, in front of the ones already there (the oldest go past MAX_KEPT) */
@@ -59,13 +57,6 @@ export function createSession(run: (r: ImageReq) => Promise<ImageOut>, draft: Pa
 export type Session = ReturnType<typeof createSession>;
 
 export const ratioOf = (r: string) => { const [a, b] = r.split(":").map(Number); return a / b || 1; };
-/** Shapes to choose from: the place's own shape first, then the usual ones (without repeating it) */
-export function shapesFor(own: { ratio: string; label: string }, usual: string[]) {
-  const r = Math.min(3, Math.max(0.334, ratioOf(own.ratio)));
-  const first = { label: own.label, ratio: Math.abs(r - ratioOf(own.ratio)) < 0.001 ? own.ratio : `${r}:1` };
-  return [first, ...usual.filter((u) => Math.abs(ratioOf(u) - r) > 0.01).map((u) => ({ ratio: u, label: u }))];
-}
-
 /** A first prompt from the words on the slide. Empty when there is nothing to go on. */
 export function postPrompt(texts: { text: string; size: number }[]) {
   const about = [...texts].sort((a, b) => b.size - a.size).map((t) => t.text.replace(/\s+/g, " ").trim()).filter((t) => t.length > 2).slice(0, 2).join(". ").slice(0, 220);

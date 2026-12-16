@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useState } from "react";
 import AppSidebar from "@/components/shell/AppSidebar";
 import PageHeader from "@/components/shell/PageHeader";
-import StudioImages from "./StudioImages";
 import { api, getToken } from "@/lib/api";
 import { persist, toLogin } from "@/lib/social/persist";
 import { applyWorkspace } from "@/lib/workspace";
@@ -179,7 +178,6 @@ export default function StudioApp() {
       </div>
       <div id="editor" hidden></div>
       <div id="modal-root"></div>
-      <StudioImages />
       {!ready && !failed && <StudioSkeleton />}
       {failed && (
         <div className="boot" role="alert" style={{ display: "grid", placeItems: "center", padding: 24 }}>

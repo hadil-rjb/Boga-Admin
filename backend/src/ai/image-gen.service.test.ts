@@ -44,6 +44,19 @@ describe("ImageGenService", () => {
     expect(sent[0].filter((x: any) => x.type === "image")).toHaveLength(2); expect(sent[0][0].text).toContain("a red boat");
     expect(sent[1]).toBe("a red boat.");
   });
+  it("social images follow the brand's look in words", async () => {
+    await svc.generate({ prompt: "a gold coin", use: "social", palette: ["#0000FF"], look: "Glossy 3D objects on royal blue" }, me);
+    expect(prompts[0]).toMatch(/^Glossy 3D objects on royal blue\. Colour palette: .*a gold coin\.$/);
+  });
+  it("edits a picture with Gemini or OpenAI, as it was asked, and refuses with a free model at no cost", async () => {
+    const image = `data:image/png;base64,${(await sharp({ create: { width: 400, height: 500, channels: 3, background: "#ff0000" } }).png().toBuffer()).toString("base64")}`, sent: any[] = [];
+    svc.fetch = async (u, i) => { sent.push({ u, b: i!.body, h: i!.headers }); return new Response(JSON.stringify(/openai/.test(u) ? { data: [{ b64_json: png.toString("base64") }] } : { steps: [{ type: "model_output", content: [{ type: "image", data: png.toString("base64") }] }] })); };
+    await expect(svc.generate({ prompt: "make it night", image, provider: "cloudflare", use: "social" }, me)).rejects.toThrow(/Gemini or OpenAI/); expect((await svc.options(me)).left).toBe(HOURLY_LIMIT);
+    const g = await svc.generate({ prompt: "make it night", image, provider: "gemini", use: "social" }, me); expect(g.width / g.height).toBeCloseTo(0.8, 1);
+    expect(JSON.parse(sent[0].b)).toMatchObject({ input: [{ text: expect.stringContaining("make it night") }, { type: "image" }], response_format: { aspect_ratio: "4:5" } });
+    await svc.generate({ prompt: "make it night", image, provider: "openai", use: "social" }, me);
+    expect(sent[1].u).toMatch(/images\/edits$/); expect(sent[1].b.get("prompt")).toBe("make it night"); expect(sent[1].b.get("image[]").size).toBeGreaterThan(100); expect(sent[1].h["Content-Type"]).toBeUndefined();
+  });
   it("parallel calls never pass the hourly limit", async () => {
     for (let i = 0; i < HOURLY_LIMIT - 2; i++) await svc.generate({ prompt: "a red boat" }, me);
     const r = await Promise.allSettled([1, 2, 3, 4].map(() => svc.generate({ prompt: "a red boat" }, me)));

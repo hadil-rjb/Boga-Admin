@@ -50,8 +50,8 @@ describe('agent modes', () => {
   const ANIMATE_ONLY = ['animate_layers', 'auto_animate', 'manage_scenes', 'set_scene', 'view_frame'];
 
   it('gives design 23 tools and animate 30', () => {
-    expect(names('design')).toHaveLength(23);
-    expect(names('animate')).toHaveLength(30);
+    expect(names('design')).toHaveLength(24);
+    expect(names('animate')).toHaveLength(31);
     DESIGN_ONLY.forEach((n) => { expect(names('design')).toContain(n); expect(names('animate')).not.toContain(n); });
     ANIMATE_ONLY.forEach((n) => { expect(names('animate')).toContain(n); expect(names('design')).not.toContain(n); });
     ['update_layers', 'add_layers', 'view_slide', 'check_design', 'write_caption'].forEach((n) => { expect(names('design')).toContain(n); expect(names('animate')).toContain(n); });
@@ -93,7 +93,7 @@ describe('agent modes', () => {
   });
   it('gives video exactly its 11 tools, and leaves the other modes at 23 and 30', () => {
     expect(names('video')).toEqual(['edit_captions', 'propose_automation', 'propose_schedule', 'read_captions', 'read_planner', 'rename_design', 'set_audio', 'set_grade', 'style_captions', 'view_frame', 'write_caption']);
-    expect(names('design')).toHaveLength(23); expect(names('animate')).toHaveLength(30);
+    expect(names('design')).toHaveLength(24); expect(names('animate')).toHaveLength(31);
   });
   it('adds the video section in video mode only, with the plan section, and no make_video hint', () => {
     const v = JSON.stringify({ design: { mode: 'video', kind: 'video' } });

@@ -23,6 +23,8 @@ import { normalizeStrategy, PILLAR_COLORS } from './strategy-model.js';
 import { pillarIndex } from './strategy-view.js';
 import { installRadar } from './radar-ui.js';
 import { installImages } from './image-gen-ui.js';
+import { installAiImage } from './ai-image.js';
+import { brandFills, withFill } from './brand-fills.js';
 import { buildPages as buildTplPages, pageTemplates } from './content-fill.js';
 import * as PATH from './paths';
 import * as MO from './motion';
@@ -2742,6 +2744,12 @@ document.addEventListener('click', (e) => { if (!e.target.closest('.dd')) $$('.d
 /* ---------- Brand backgrounds (brand-elements.js) ---------- */
 /** The brand's reusable backgrounds, read from its templates once per change of the templates */
 const BGS = { key: '', list: [] };
+/** Uploads → Backgrounds: the brand's own. From its templates first (the same as Brand → Backgrounds), then from its colours */
+function upBackgrounds() {
+  const b = brand(), bgs = brandBackgrounds(b), fills = brandFills(b), now = (curP() || {}).bg, MAX = 4;
+  const from = bgs.length ? `<span class="label row sp">From ${esc(b.name)}’s templates${bgs.length > MAX ? `<button class="upb-all" data-act="upAllBg">See all ${bgs.length}</button>` : ''}</span><div class="g2f bgk">${bgs.slice(0, MAX).map((x) => `<button class="bgk-i" data-act="edBrandBg" data-id="${esc(x.id)}" title="${esc(x.name)}"><span class="bgk-pv">${thumb({ bg: x.bg, layers: x.layers }, ensureRatio(x.ratio), 120, 120)}</span></button>`).join('')}</div>` : '';
+  return from + `<span class="label">${fills.length ? `In ${esc(b.name)}’s colors` : 'Backgrounds'}</span>` + (fills.length ? `<div class="g2f upb">${fills.map((x) => `<button class="upb-i ${x.css === now ? 'on' : ''}" data-act="edImg" data-g="${esc(x.css)}" title="${esc(x.name)}: put it behind this page" aria-pressed="${x.css === now}"><i style="background:${esc(x.css)}"></i><span>${esc(x.name)}</span></button>`).join('')}</div>` : `<p class="xs-t muted">Add colors in the Brand kit to get backgrounds in this brand’s style.</p>`);
+}
 function brandBackgrounds(b = brand()) {
   const ts = (b && b.templates) || [], key = (b && b.id) + ':' + ts.map((t) => t.id + '.' + (t.hash || '') + '.' + (t.versions || []).length + '.' + (t.layers || []).length).join(',');
   if (BGS.key !== key) {
@@ -2760,7 +2768,7 @@ function applyBrandBackground(id) {
   mutate(() => {
     const cur = curP(), [w, h] = to;
     // what made the old background: the one applied before, and a plain full-size shape at the very bottom
-    const keep = cur.layers.filter((l) => !l.bgOf);
+    const keep = cur.layers.filter((l) => !l.bgOf && !l.aiBg); // an AI background too: it would hide this one
     const first = keep[0];
     if (first && !first.pid && ['rect', 'shape'].includes(first.type) && first.x <= 1 && first.y <= 1 && first.w >= w - 2 && first.h >= h - 2 && !cur.layers.some((x) => x.pid === first.id)) keep.shift();
     cur.layers = [...placed, ...keep]; cur.bg = bg.bg; ED.sel = null;
@@ -2853,6 +2861,7 @@ function brandThemeSwap(pg, to, W, H, d, pal) {
   swapLogos(rest, to);
   return true;
 }
+ACT.upAllBg = () => { ED.brandView = 'bg'; ACT.edTab({ dataset: { k: 'brand' } }); };
 ACT.edBrandView = (a) => { ED.brandView = a.dataset.k; edPanel(); };
 ACT.edBrandBg = (a) => { const bg = applyBrandBackground(a.dataset.id); if (bg) toast('Background from “' + bg.name + '” applied. It is locked: unlock it in Layers to change it'); };
 
@@ -3541,7 +3550,7 @@ function edPanel() {
     <span class="label" style="margin-top:6px">Brand colors</span><div class="chips">${k.colors.map((c) => `<button class="chip" style="padding:0;width:30px;height:30px;background:${c}" data-act="edColor" data-c="${c}" title="${c}"></button>`).join('')}</div>`;
   if (t === 'text') h = `<h3>Text</h3><button class="txtbtn" data-act="edText" data-k="h"><b style="font:700 24px var(--jak)">Add a heading</b></button><button class="txtbtn" data-act="edText" data-k="s"><b style="font:600 17px var(--jak)">Add a subheading</b></button><button class="txtbtn" data-act="edText" data-k="b"><span class="sm-t">Add body text</span></button>
     <span class="label" style="margin-top:8px">Headline ideas</span>${['CPI day: what the print means for your trades', 'Today’s 5 market movers in 30 seconds', 'CPI lands at 13:30 GMT. Are you ready?'].map((s) => `<button class="sugg" data-act="edSugg" data-s="${esc(s)}">${ic('studio', 14)} ${esc(s)}</button>`).join('')}<p class="xs-t muted">${ED.sel && curL() && curL().type === 'text' ? 'Click an idea to replace the selected text.' : 'Select a text layer to replace it, or click to add as a new heading.'}</p>`;
-  if (t === 'uploads') h = `<h3>Uploads</h3><button class="btn primary" data-act="edAiImage">${ic('studio', 16)}Generate with AI</button><label class="drop">${ic('upload', 24)}<span><b style="color:var(--text-1)">Upload an image</b><br>PNG, JPG or SVG</span><input type="file" accept="image/*" id="upl" hidden></label><span class="label">Backgrounds</span><div class="g2f">${['linear-gradient(135deg,#fd0e35,#7c1d6f)', 'linear-gradient(160deg,#0b1220,#1e1b4b)', 'linear-gradient(135deg,#22A24C,#030504)', 'linear-gradient(135deg,#f8fafc,#cbd5e1)'].map((g) => `<button class="shapebtn" style="aspect-ratio:1.5;background:${g}" data-act="edImg" data-g="${g}"></button>`).join('')}</div>`;
+  if (t === 'uploads') h = `<h3>Uploads</h3><button class="btn primary" data-act="edAiImage">${ic('studio', 16)}Generate with AI</button><label class="drop">${ic('upload', 24)}<span><b style="color:var(--text-1)">Upload an image</b><br>PNG, JPG or SVG</span><input type="file" accept="image/*" id="upl" hidden></label>${upBackgrounds()}`;
   if (t === 'figma') {
     const fg = ED.d.pages.map((pg, i) => ({ pg, i, f: pg.figma || (i === 0 && ED.d.figma) })).filter((x) => x.f);
     FIGSYNC && FIGSYNC.check(ED.d); // flags slides whose Figma file changed since the import (not defined yet when the editor opens at startup)
@@ -3653,7 +3662,7 @@ Object.assign(ACT, {
   edShape: (a) => addLayer(shapeLayer(a.dataset.k)),
   edText: (a) => { const [W] = dim(), c = autoColor(), k = a.dataset.k, o = { h: { size: 96, weight: 700, font: 'Plus Jakarta Sans', name: 'Heading', lh: 1.05 }, s: { size: 48, weight: 600, font: 'Plus Jakarta Sans', name: 'Subheading' }, b: { size: 30, weight: 400, font: 'Inter', name: 'Body', lh: 1.4 } }[k]; addLayer(Tx(80, 160, W - 160, { h: 'Your heading', s: 'Your subheading', b: 'Write something short and useful here.' }[k], { ...o, color: c, lines: k === 'b' ? 2 : 1 })); },
   edSugg: (a) => { const l = curL(); if (l && l.type === 'text') { mutate(() => { l.text = a.dataset.s; }, () => { edStage(); fitTextAfter(l); edProps(); }); } else { const [W] = dim(); addLayer(Tx(80, 160, W - 160, a.dataset.s, { size: 80, weight: 700, font: 'Plus Jakarta Sans', color: autoColor(), lines: 3, lh: 1.05, name: 'Heading' })); setTimeout(() => { const n = curL(); n && (fitText(n), drawSel()); }, 0); } },
-  edImg: (a) => { const [W, H] = dim(); addLayer(Im(0, 0, W, H, a.dataset.g, { name: 'Background image' })); },
+  edImg: (a) => { const g = a.dataset.g; mutate(() => { const pg = curP(); pg.layers = withFill(pg.layers, g, dim(), BG); pg.bg = g; ED.sel = null; }); edPanel(); },
   edColor: (a) => { const l = curL(), c = a.dataset.c; if (!l) return toast('Select a layer first'); mutate(() => { l.type === 'text' ? (l.color = c) : (l.fill = c); }); },
   edBg: (a) => { const b = curP().layers.find((x) => x.name === 'Background' && x.locked); mutate(() => { b.fill = a.dataset.c; }); },
   edFont: (a) => { const l = curL(); if (!l || l.type !== 'text') return toast('Select a text layer first'); mutate(() => { l.font = a.dataset.f; }, () => { edStage(); fitTextAfter(l); edProps(); }); },
@@ -9470,6 +9479,10 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
       mutate(() => { const bg = pg.layers.find((l) => l.locked && l.name === 'Background'); if (bg) bg.fill = f; else pg.layers.unshift(BG(W, H, f)); pg.bg = f; });
       return 'Background set.';
     },
+    async generate_image(a, run) {
+      run.images = (run.images || 0) + 1; if (run.images > 4) throw new Error('At most 4 images per request: use what you have');
+      return RT.aiImage.agent(a, () => halt(run));
+    },
     async manage_slides(a) {
       const d = ED.d, i = a.index == null ? ED.pi : pageIx(a.index), [W, H] = dim();
       if (a.action === 'go') { ED.pi = i; ED.sel = null; edAll(); return `Showing slide ${i + 1}.`; }
@@ -9736,7 +9749,7 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
   const STEP = {
     update_layers: (a) => `Editing ${n(a, 'updates')} layer${n(a, 'updates') === 1 ? '' : 's'}`, add_layers: (a) => `Adding ${n(a, 'layers')} layer${n(a, 'layers') === 1 ? '' : 's'}`,
     delete_layers: (a) => `Deleting ${n(a, 'ids')} layer${n(a, 'ids') === 1 ? '' : 's'}`, duplicate_layers: () => 'Duplicating layers', arrange_layers: (a) => `Moving layers ${a.to || ''}`,
-    align_layers: (a) => `Aligning: ${a.align || ''}`, set_background: () => 'Changing the background', manage_slides: (a) => ({ add: 'Adding a page', duplicate: 'Duplicating a page', delete: 'Deleting a page', move: 'Moving a page', go: 'Opening a page' }[a.action] || 'Pages'),
+    align_layers: (a) => `Aligning: ${a.align || ''}`, set_background: () => 'Changing the background', generate_image: (a) => (a.edit ? 'Editing a picture' : 'Making an image') + ' (up to a minute)', manage_slides: (a) => ({ add: 'Adding a page', duplicate: 'Duplicating a page', delete: 'Deleting a page', move: 'Moving a page', go: 'Opening a page' }[a.action] || 'Pages'),
     resize_canvas: (a) => `Resizing to ${a.ratio}`, rename_design: () => 'Renaming the design', apply_brand_template: () => 'Applying a brand template', apply_brand_background: () => 'Applying a brand background', build_live_slide: (a) => `Building a live ${a.kind || ''} slide`,
     write_caption: () => 'Writing the caption', select_layer: () => 'Selecting a layer', get_slide: (a) => `Reading slide ${a.index}`, view_slide: () => 'Looking at the slide',
     view_reference: () => 'Looking at a reference', check_design: () => 'Checking the design',
@@ -13798,7 +13811,9 @@ installStrategy({ ACT, BKP, ic, esc, toast, user, brand, save: () => save(), per
 installStrategyView({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, route, STV, paintPending,
   openSettings: () => { BK.tab = 'strategy'; if (location.hash === '#/brand') route(); else location.hash = '#/brand'; }, scope: runtime.scope });
 /* the events radar on the calendar and in the Ideas tab (STV.radar) */
-installImages({ S, SP, SETS, ACT, AIS, ED, ic, esc, api, user, brand, toast, modal, busy, canEdit, dim, curP, Im, addLayer, mutate, rerender, ui: { phead, fld, fgrid, acts, sbadge }, scope: runtime.scope }); // AI images: the generator window and Settings → AI images
+installImages({ S, SP, SETS, ACT, AIS, ic, esc, api, user, toast, modal, busy, rerender, ui: { phead, fld, fgrid, acts, sbadge }, scope: runtime.scope }); // Settings → AI images
+/* AI images on the canvas: the prompt beside the selection, and the Agent's generate_image */
+RT.aiImage = installAiImage({ S, ACT, ED, ic, esc, api, user, brand, toast, canEdit, dim, curP, curL, Im, mutate, save: () => save(), redraw: () => edAll(), onSel: (fn) => { const _d = drawSel; drawSel = function () { const r = _d.apply(this, arguments); fn(); return r; }; }, scope: runtime.scope });
 installRadar({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, STV, scope: runtime.scope });
 /* a design sent from Content opens with its fill notice: text that found no layer (Copy) and text longer than its box
    (Select). It is a panel over the canvas, not a modal, so Select can show the layer while every row stays; only OK or
