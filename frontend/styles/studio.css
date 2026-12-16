@@ -5024,3 +5024,8 @@ button.ct-slot:hover,button.ct-slot:focus-visible{color:var(--accent);border-col
 .ct-dpt{flex:none;padding:0;border:2px solid transparent;border-radius:7px;background:none;cursor:pointer;opacity:.7;transition:opacity .15s,border-color .15s}
 .ct-dpt .thumb{border-radius:5px;overflow:hidden}.ct-dpt:hover{opacity:1}.ct-dpt.on{opacity:1;border-color:var(--accent)}
 .ct-dpn{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@layer components {
+/* Settings → AI images: provider cards, the key's status in the second line */
+:where([data-ws="social"]) .ig4 .prov :is(b,span){white-space:nowrap}
+:where([data-ws="social"]) .ig4 .prov em{font-style:normal;font-weight:500;color:var(--pos)}
+}

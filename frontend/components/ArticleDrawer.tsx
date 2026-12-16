@@ -7,7 +7,7 @@ import { useFeedback } from "./feedback";
 import ArticleFixDialog from "./ArticleFixDialog";
 import SeoRecommendations from "./SeoRecommendations";
 import ArticleReviewDialog from "./ArticleReviewDialog";
-import CoverGen from "./CoverGen";
+import CoverMaker from "./CoverMaker";
 import LinkPopover from "./LinkPopover";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
@@ -41,7 +41,6 @@ export default function ArticleDrawer({ slug, date, time, onClose, refresh, focu
   const [blk, setBlk] = useState("p");
   const [srcVal, setSrcVal] = useState("");
   const [imgErr, setImgErr] = useState(false);
-  const [gen, setGen] = useState(false);
   const [fixing, setFixing] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   // opened from a Search Console opportunity: go straight to the refresh, once the article is loaded
@@ -98,18 +97,17 @@ export default function ArticleDrawer({ slug, date, time, onClose, refresh, focu
     };
     r.readAsDataURL(f);
   };
-  const genCover = async () => {
-    if (!E.title) { toast("Add a title first"); return ""; }
-    setGen(true);
-    let out = "";
-    try {
-      const r = await api("/ai/cover-prompt", { method: "POST", body: { title: E.title, cat: E.cat || undefined, meta: E.meta || undefined, sub: E.sub || undefined, t: E.t.filter(Boolean), text: plain(E.html).slice(0, 1500) || undefined } });
-      out = r.coverPrompt;
-      set({ coverPrompt: r.coverPrompt, ...(r.alt && !E.alt ? { alt: r.alt } : {}) });
-      toast(r.hasStyle ? "Cover prompt ready" : "Cover prompt ready — add a cover style in Settings → Cover images for a consistent look");
-    } catch (e: any) { toast(e.message); }
-    setGen(false);
-    return out;
+  /** The AI reads the whole article and writes its cover in words: picture, text, logos, places */
+  const askPrompt = async (avoid: string[]) => {
+    if (!E.title) throw new Error("Add a title to the article first");
+    const html = src ? srcVal : E.html, heads = [...html.matchAll(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/gi)].map((m) => plain(m[1]).slice(0, 200)).filter(Boolean).slice(0, 30);
+    return api<{ coverPrompt: string; alt: string }>("/ai/cover-prompt", { method: "POST", body: { title: E.title, cat: E.cat || undefined, meta: E.meta || undefined, sub: E.sub || undefined, t: E.t.filter(Boolean), heads, text: plain(html).slice(0, 6000) || undefined, avoid } });
+  };
+  /** Only the prompt is written: the other changes being made here still wait for Save */
+  const savePrompt = async (coverPrompt: string) => {
+    if (!orig) return false;
+    if (coverPrompt !== orig.coverPrompt) { await api("/articles/" + encodeURIComponent(orig.slug), { method: "PATCH", body: { coverPrompt } }); void reload().catch(() => {}); } // the list too, for when the article is opened again
+    return true;
   };
   const pickCat = async (v: string) => {
     if (v !== "__new") return set({ cat: v });
@@ -186,21 +184,17 @@ export default function ArticleDrawer({ slug, date, time, onClose, refresh, focu
                 </div>
               )}
             </div>
-            {E.img && can && <div className="my-2.5 flex gap-2"><PillBtn onClick={() => fi.current?.click()}><Icon k="upload" />Replace</PillBtn><PillBtn onClick={() => set({ img: "" })}>Remove</PillBtn></div>}
+            {can && E.img && <div className="my-2.5 flex flex-wrap gap-2"><PillBtn onClick={() => fi.current?.click()}><Icon k="upload" />Replace</PillBtn><PillBtn onClick={() => set({ img: "" })}>Remove</PillBtn></div>}
             <input ref={fi} type="file" accept="image/*" hidden onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
             <input className={`${inp} mt-2`} placeholder="Or paste an image URL" value={E.img.startsWith("data:") ? "" : E.img} onChange={(e) => { set({ img: e.target.value }); setImgErr(false); }} />
             <div className="h-2" />
             <input className={inp} placeholder="Alt text — describe the image" value={E.alt} onChange={(e) => set({ alt: e.target.value })} />
           </Fr>
 
-          <Fr label="Cover prompt (AI)" hint="Paste it into Midjourney, DALL·E, Ideogram, Firefly… It follows the visual style of your previous covers (Settings → Cover images).">
-            <textarea rows={6} className={inp} placeholder="A ready-to-use prompt for your image generator…" value={E.coverPrompt} onChange={(e) => set({ coverPrompt: e.target.value })} />
-            <div className="mt-2 flex flex-wrap gap-2">
-              {can && <PillBtn onClick={genCover} disabled={gen}>{gen ? "Generating…" : E.coverPrompt ? "Regenerate" : "Generate with AI"}</PillBtn>}
-              <PillBtn onClick={() => E.coverPrompt ? navigator.clipboard.writeText(E.coverPrompt).then(() => toast("Prompt copied"), () => toast("Could not copy")) : toast("Nothing to copy yet")}>Copy prompt</PillBtn>
-            </div>
-            {can && <CoverGen title={E.title} slug={E.slug} ensurePrompt={async () => E.coverPrompt.trim() || genCover()} onUse={(url) => { set({ img: url }); setImgErr(false); }} />}
-          </Fr>
+          {can && <Fr label="Cover prompt (AI)" hint="The prompt describes the whole cover. Change its text or logos and the cover follows at once; change its visual, then generate the image again.">
+            <CoverMaker slug={E.slug} prompt={E.coverPrompt} admin={user.role === "admin"} inputClass={inp} askPrompt={askPrompt} savePrompt={savePrompt} onPrompt={(coverPrompt) => set({ coverPrompt })}
+              onUse={({ url, prompt, alt }) => { set({ img: url, coverPrompt: prompt, ...(alt ? { alt } : {}) }); setImgErr(false); toast("Cover added. Save the article to keep it"); }} />
+          </Fr>}
 
           <Fr label="Status"><Select className="w-full" value={E.status} onChange={(v) => set({ status: v })}>{["Draft", "Scheduled", "Live"].map((s) => <option key={s}>{s}</option>)}</Select></Fr>
           <Fr label="Publish date & time" hint={`Time zone: ${fr?.timezone || "server default"}`}>

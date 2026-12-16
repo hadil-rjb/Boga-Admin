@@ -5,16 +5,16 @@ import { AudioService } from "./audio.service";
 import { LocalTtsService } from "./local-tts.service";
 import { MUSIC_MODEL } from "./audio";
 import { publicApiBase } from "../common/public-url";
-import { CoverImageService } from "./cover-image.service";
+import { ImageGenService } from "./image-gen.service";
 import { UsageService } from "./usage.service";
 import { validTz } from "../framer/time";
-import { AgentStepDto, CoverImageDto, CoverPromptDto, FixArticleDto, GenerateArticleDto, ReviewArticleDto, GenerateIdeasDto, MusicDto, SocialCaptionDto, SocialContentDto, UpdateAiSettingsDto, VoiceScriptDto, VoiceoverDto } from "./dto/ai.dto";
+import { AgentStepDto, CoverPromptDto, ImageDto, TestImagesDto, FixArticleDto, GenerateArticleDto, ReviewArticleDto, GenerateIdeasDto, IMAGE_PROVIDERS, MusicDto, SocialCaptionDto, SocialContentDto, UpdateAiSettingsDto, VoiceScriptDto, VoiceoverDto } from "./dto/ai.dto";
 
 const actor = (r: any) => ({ id: r.user.sub as string, name: r.user.name as string });
 
 @Controller("ai")
 export class AiController {
-  constructor(private s: AiService, private img: CoverImageService, private usage: UsageService, private audio: AudioService, private tts: LocalTtsService) {}
+  constructor(private s: AiService, private img: ImageGenService, private usage: UsageService, private audio: AudioService, private tts: LocalTtsService) {}
   @Get("settings") settings() { return this.s.view(); }
   @Roles("admin") @Put("settings") save(@Req() r: any, @Body() d: UpdateAiSettingsDto) { return this.s.update(d, actor(r)); }
   @Roles("admin") @Get("models") models(@Query("provider") p: string) { return this.s.models(p === "groq" ? "groq" : ("anthropic" as Provider)); }
@@ -23,12 +23,17 @@ export class AiController {
   @Get("ideas") ideas() { return this.s.listIdeas(); }
   @Roles("admin", "editor") @Post("ideas/generate") generate(@Req() r: any, @Body() d: GenerateIdeasDto) { return this.s.generateIdeas(d, actor(r)); }
   @Roles("admin", "editor") @Post("ideas/:id/article") article(@Req() r: any, @Param("id") id: string, @Body() d: GenerateArticleDto) { return this.s.generateArticle(id, d.date || undefined, actor(r)); }
-  @Roles("admin") @Get("image-models") imageModels() { return this.s.imageModels(); }
-  @Roles("admin", "editor") @Post("cover-image") coverImage(@Req() r: any, @Body() d: CoverImageDto) { return this.img.generate(d, actor(r)); }
+  @Roles("admin") @Get("image-models") imageModels(@Query("provider") p: string) { return this.s.imageModels(IMAGE_PROVIDERS.find(x => x === p) ?? "flux"); }
+  /** Image generator (Blog Admin covers and Social Media designs): one image per call */
+  @Roles("admin", "editor") @Get("images/options") imageOptions(@Req() r: any) { return this.img.options(actor(r)); }
+  @Roles("admin", "editor") @Post("images") @HttpCode(200) image(@Req() r: any, @Body() d: ImageDto) { return this.img.generate(d, actor(r)); }
+  @Roles("admin") @Post("images/test") @HttpCode(200) testImages(@Body() d: TestImagesDto) { return this.s.testImages(d.provider); }
   @Roles("admin") @Post("cover-style/analyze") analyzeCover() { return this.s.analyzeCoverStyle(); }
+  /** Learns the cover style once, the first time the generator opens */
+  @Roles("admin", "editor") @Post("cover-style/ensure") @HttpCode(200) ensureCover() { return this.s.ensureCoverStyle(); }
   @Roles("admin", "editor") @Post("fix-article") @HttpCode(200) fixArticle(@Req() r: any, @Body() d: FixArticleDto) { return this.s.fixArticle(d, actor(r)); }
   @Roles("admin", "editor") @Post("review-article") @HttpCode(200) reviewArticle(@Req() r: any, @Body() d: ReviewArticleDto) { return this.s.reviewArticle(d, actor(r)); }
-  @Roles("admin", "editor") @Post("cover-prompt") cover(@Req() r: any, @Body() d: CoverPromptDto) { return this.s.coverPrompt(d, actor(r)); }
+  @Roles("admin", "editor") @Post("cover-prompt") @HttpCode(200) cover(@Req() r: any, @Body() d: CoverPromptDto) { return this.s.coverPrompt(d, actor(r)); }
   @Roles("admin", "editor") @Post("social-caption") caption(@Req() r: any, @Body() d: SocialCaptionDto) { return this.s.socialCaption(d, actor(r)); }
   @Roles("admin", "editor") @Post("social-content") @HttpCode(200) content(@Req() r: any, @Body() d: SocialContentDto) { return this.s.socialContent(d, actor(r)); }
   /** Video editor: the voices on offer, a script written from the scenes, a voice-over and music made with AI */

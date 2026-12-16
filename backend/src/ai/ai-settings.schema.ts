@@ -16,6 +16,12 @@ export class AiSettings {
   @Prop() coverStyleAt?: Date;
   @Prop({ select: false }) hfKey?: string;                              // jeton Hugging Face (chiffré)
   @Prop({ default: "black-forest-labs/FLUX.1-schnell" }) hfModel: string;
+  @Prop({ select: false }) openaiImageKey?: string;                      // OpenAI key for images (encrypted)
+  @Prop({ default: "gpt-image-2.5-sunburst" }) openaiImageModel: string;
+  @Prop({ select: false }) geminiImageKey?: string;                      // Google Gemini key for images (encrypted)
+  @Prop({ default: "gemini-nano-banana-3" }) geminiImageModel: string;
+  @Prop({ select: false }) cloudflareImageKey?: string;                  // Cloudflare Workers AI token, free images (encrypted)
+  @Prop({ default: "" }) cloudflareAccountId: string;                    // not a secret: part of the API address
   @Prop({ default: "" }) imageKeywords: string;                         // mots-clés de style ajoutés à chaque génération
   @Prop({ default: "" }) imageNegative: string;
   @Prop({ default: "" }) imageKeywordsSource: string;                   // auto | manual

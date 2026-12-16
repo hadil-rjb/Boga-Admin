@@ -9,13 +9,17 @@ import { GscService } from "../gsc/gsc.service";
 import { Actor, ActivityService } from "../share/activity.service";
 import { AiSettings, AiSettingsDocument } from "./ai-settings.schema";
 import { Idea, IdeaDocument } from "./idea.schema";
-import { AgentStepDto, FixArticleDto, GenerateIdeasDto, ReviewArticleDto, SocialCaptionDto, SocialContentDto, UpdateAiSettingsDto, VoiceScriptDto } from "./dto/ai.dto";
+import { AgentStepDto, FixArticleDto, GenerateIdeasDto, ReviewArticleDto, SocialCaptionDto, SocialContentDto, UpdateAiSettingsDto, VoiceScriptDto, ImageProvider } from "./dto/ai.dto";
 import { AgentCall, agentSystemPrompt, cleanMessages, toAnthropic, toOpenAi, toolsFor } from "./agent";
 import { cleanHtml, words } from "./html";
 import { fixPrompt, parseFix } from "./article-fix";
 import { parseReview, precheck, reviewPrompt } from "./accuracy";
 import { fetchImage, Img } from "./image";
 import { coverProfile } from "./cover-profile";
+import { COVER_ICONS, COVER_LOGOS, CoverArticle, formatCover, parseBlocks, parseCover } from "./cover-ideas";
+import { checkCloudflare, CLOUDFLARE_MODEL } from "./cloudflare-image";
+import { geminiImageModels } from "./gemini-image";
+import { openAiImageModels } from "./openai-image";
 import { hfImageModels, hfWhoami } from "./hf";
 import { trackClaude } from "./usage";
 import { buildContentPrompt, parseContentAnswer } from "./social-content";
@@ -43,11 +47,20 @@ export function parseJson(t: string) {
   try { return JSON.parse(s.slice(a, b + 1)); } catch { throw new BadGatewayException("The AI returned malformed JSON. Please try again."); }
 }
 /** Format balisé [TAG]…[/TAG] : bien plus fiable que du JSON pour un long contenu HTML */
-export function parseBlocks(t: string) {
-  const o: Record<string, string> = {};
-  for (const m of t.matchAll(/\[([A-Z]+)\]([\s\S]*?)\[\/\1\]/g)) o[m[1]] = m[2].trim();
-  return o;
-}
+/** Where each image provider's encrypted key is kept (Hugging Face's also serves AI music) */
+const IMAGE_KEY = { flux: "hfKey", openai: "openaiImageKey", gemini: "geminiImageKey", cloudflare: "cloudflareImageKey" } as const;
+const PAID_IMAGES = {
+  openai: {
+    models: (k: string) => openAiImageModels(k), looks: (k: string) => k.startsWith("sk-") && !k.startsWith("sk-ant-"),
+    wrong: "That doesn't look like an OpenAI API key (it should start with sk-…)",
+    none: "This OpenAI key works, but it has no access to image models. Check its project permissions on platform.openai.com",
+  },
+  gemini: { // Google has several key formats: only another provider's key is refused before asking Google
+    models: (k: string) => geminiImageModels(k), looks: (k: string) => !/^(sk-|hf_|gsk_)/.test(k),
+    wrong: "That looks like another provider's key. Create a Gemini key in Google AI Studio",
+    none: "This Google key works, but it has no access to Gemini image models",
+  },
+};
 
 @Injectable()
 export class AiService {
@@ -124,7 +137,7 @@ export class AiService {
 
   /* ───────────── Réglages ───────────── */
   private async load() {
-    return (await this.settings.findOne().select("+anthropicKey +groqKey +hfKey")) ?? (await this.settings.create({}));
+    return (await this.settings.findOne().select("+anthropicKey +groqKey +hfKey +openaiImageKey +geminiImageKey +cloudflareImageKey")) ?? (await this.settings.create({}));
   }
   private key(s: AiSettingsDocument, p: Provider) {
     const e = s[`${p}Key` as "anthropicKey" | "groqKey"];
@@ -134,13 +147,33 @@ export class AiService {
   /** Claude key from Settings → AI (decrypted), for other features that call Claude, or null */
   async anthropicKey() { return this.key(await this.load(), "anthropic"); }
   private hfToken(s: AiSettingsDocument) { if (!s.hfKey) return null; try { return decrypt(s.hfKey, this.secret); } catch { return null; } }
-  async imageModels() { return hfImageModels(this.hfToken(await this.load()) ?? undefined); }
+  /** The saved key of an image provider (decrypted), or null */
+  private imageKey(s: AiSettingsDocument, p: ImageProvider) { const v = s[IMAGE_KEY[p]]; if (!v) return null; try { return decrypt(v, this.secret); } catch { return null; } }
+  /** Image models to choose from in Settings → AI images */
+  async imageModels(p: ImageProvider = "flux") {
+    if (p === "cloudflare") return { models: [{ id: CLOUDFLARE_MODEL }], live: true }; // the free one
+    const key = this.imageKey(await this.load(), p);
+    if (p === "flux") return hfImageModels(key ?? undefined);
+    if (!key) throw new BadRequestException("Save a key first");
+    return { models: await PAID_IMAGES[p].models(key), live: true };
+  }
+  /** Checks the saved key with its provider, without generating (or paying for) an image */
+  async testImages(p: ImageProvider) {
+    const s = await this.load(), key = this.imageKey(s, p);
+    if (!key) throw new BadRequestException("Save a key first");
+    if (p === "flux") await hfWhoami(key);
+    else if (p === "cloudflare") await checkCloudflare(s.cloudflareAccountId, key);
+    else if (!(await PAID_IMAGES[p].models(key)).length) throw new BadRequestException(PAID_IMAGES[p].none);
+    return { ok: true };
+  }
 
   async view() {
     const s = await this.load();
     const k = (p: Provider) => { const v = this.key(s, p); return { hasKey: !!v, last4: v ? v.slice(-4) : "", model: p === "anthropic" ? s.anthropicModel : s.groqModel }; };
     const a = k("anthropic"), g = k("groq"), hk = this.hfToken(s);
-    return { provider: s.provider, anthropic: a, groq: g, brief: s.brief, language: s.language, coverStyle: s.coverStyle, coverStyleSource: s.coverStyleSource, coverStyleAt: s.coverStyleAt ?? null, hf: { hasKey: !!hk, last4: hk ? hk.slice(-4) : "", model: s.hfModel }, imageKeywords: s.imageKeywords, imageNegative: s.imageNegative, imageKeywordsSource: s.imageKeywordsSource, coverProfile: s.coverProfile ?? null, ready: (s.provider === "anthropic" ? a : g).hasKey };
+    const cf = this.imageKey(s, "cloudflare");
+    const img = (p: "openai" | "gemini") => { const v = this.imageKey(s, p); return { hasKey: !!v, last4: v ? v.slice(-4) : "", model: s[`${p}ImageModel`] }; };
+    return { provider: s.provider, anthropic: a, groq: g, brief: s.brief, language: s.language, coverStyle: s.coverStyle, coverStyleSource: s.coverStyleSource, coverStyleAt: s.coverStyleAt ?? null, hf: { hasKey: !!hk, last4: hk ? hk.slice(-4) : "", model: s.hfModel }, openaiImage: img("openai"), geminiImage: img("gemini"), cloudflareImage: { hasKey: !!cf, last4: cf ? cf.slice(-4) : "", model: CLOUDFLARE_MODEL, account: s.cloudflareAccountId || "" }, imageKeywords: s.imageKeywords, imageNegative: s.imageNegative, imageKeywordsSource: s.imageKeywordsSource, coverProfile: s.coverProfile ?? null, ready: (s.provider === "anthropic" ? a : g).hasKey };
   }
 
   async update(dto: UpdateAiSettingsDto, actor: Actor) {
@@ -163,7 +196,25 @@ export class AiService {
       await hfWhoami(hfRaw); // jeton valide ? sinon rien n'est enregistré
       s.hfKey = encrypt(hfRaw, this.secret);
     }
-    for (const p of dto.clearKeys ?? []) s[`${p}Key` as "anthropicKey" | "groqKey" | "hfKey"] = undefined;
+    for (const p of ["openai", "gemini"] as const) {
+      const raw = dto[`${p}ImageKey`]?.trim(), P = PAID_IMAGES[p];
+      if (!raw) continue;
+      if (!P.looks(raw)) throw new BadRequestException(P.wrong);
+      const list = await P.models(raw); // rejected key: nothing is saved
+      if (!list.length) throw new BadRequestException(P.none);
+      s[`${p}ImageKey`] = encrypt(raw, this.secret);
+      if (!list.some(m => m.id === s[`${p}ImageModel`])) s[`${p}ImageModel`] = list[0].id;
+    }
+    const cfKey = dto.cloudflareImageKey?.trim() || (dto.cloudflareAccountId ? this.imageKey(s, "cloudflare") : null);
+    if (cfKey) {
+      const account = (dto.cloudflareAccountId ?? s.cloudflareAccountId ?? "").toLowerCase();
+      if (!account) throw new BadRequestException("Add your Cloudflare Account ID too");
+      await checkCloudflare(account, cfKey); // token and account are checked together: a wrong pair is not saved
+      s.cloudflareImageKey = encrypt(cfKey, this.secret); s.cloudflareAccountId = account;
+    }
+    for (const p of dto.clearKeys ?? []) s[`${p}Key` as "anthropicKey" | "groqKey" | "hfKey" | "openaiImageKey" | "geminiImageKey" | "cloudflareImageKey"] = undefined;
+    if (dto.openaiImageModel) s.openaiImageModel = dto.openaiImageModel;
+    if (dto.geminiImageModel) s.geminiImageModel = dto.geminiImageModel;
     if (dto.hfModel) s.hfModel = dto.hfModel;
     if (dto.imageKeywords !== undefined && dto.imageKeywords.trim() !== s.imageKeywords) { s.imageKeywords = dto.imageKeywords.trim(); s.imageKeywordsSource = "manual"; }
     if (dto.imageNegative !== undefined && dto.imageNegative.trim() !== s.imageNegative) { s.imageNegative = dto.imageNegative.trim(); s.imageKeywordsSource = "manual"; }
@@ -334,7 +385,7 @@ Reply with JSON only: {"lines": ["…", "…"]} with exactly ${d.scenes.length} 
     while (lines.length < d.scenes.length) lines.push("");
     return { lines: lines.slice(0, d.scenes.length).map((x) => clip(x, 600)), model };
   }
-  /** Hugging Face token from Settings → Cover images (decrypted), or null */
+  /** Hugging Face token from Settings → AI images (decrypted), or null */
   async hfKey() { return this.hfToken(await this.load()); }
 
   private throttle(user: string) {
@@ -544,13 +595,14 @@ ${related.map(a => `${clip(a.title, 80)} — ${a.slug}`).join("\n") || "none"}`;
     const s = await this.load();
     const rows = await this.articles.find({ img: { $nin: ["", null] } }).sort({ date: -1 }).select("img alt title").limit(40).lean();
     const seen = new Set<string>(), pick: typeof rows = [];
-    for (const r of rows) { if (!seen.has(r.img)) { seen.add(r.img); pick.push(r); } if (pick.length >= 6) break; }
+    for (const r of rows) { if (!seen.has(r.img)) { seen.add(r.img); pick.push(r); } if (pick.length >= 8) break; }
     if (!pick.length) throw new BadRequestException("No article has a cover image yet. Add covers first, or write the style by hand.");
 
-    const loaded = (await Promise.all(pick.map(async r => ({ r, img: await fetchImage(r.img) })))).filter(x => x.img).slice(0, 4);
+    const loaded = (await Promise.all(pick.map(async r => ({ r, img: await fetchImage(r.img) })))).filter(x => x.img).slice(0, 6);
     const alts = pick.map(r => clip(r.alt, 120)).filter(Boolean);
+    // room to think first: recent Claude models count their reasoning in the limit (700 cut every answer)
     const sys = "You are an art director. You analyse a brand's blog cover images and write a reusable visual style guide for AI image generation. Describe only what is actually visible and recurring; if covers differ, describe the dominant pattern. Never invent details.";
-    const fmt = `Write the style guide in English, at most 1,100 characters, as short labelled lines with no preamble: MEDIUM (photo, 3D render, flat vector, gradient abstract…), COMPOSITION, PALETTE (dominant colours with approximate hex codes), LIGHTING & MOOD, RECURRING ELEMENTS, TEXT IN IMAGE (is a title or lettering part of the cover? yes/no), ASPECT RATIO (estimate), AVOID (comma-separated), KEYWORDS (14–20 comma-separated visual style keywords to append to any image-generation prompt, without any subject words).`;
+    const fmt = `Write the style guide in English, at most 1,100 characters, as short labelled lines with no preamble: MEDIUM (photo, 3D render, flat vector, gradient abstract…), COMPOSITION, PALETTE (dominant colours with approximate hex codes), LIGHTING & MOOD, RECURRING ELEMENTS, TEXT IN IMAGE (is a title or lettering part of the cover? yes/no), ASPECT RATIO (estimate), AVOID (comma-separated), KEYWORDS (14–20 comma-separated visual style keywords that open every image-generation prompt: medium and render quality, background, light direction and colour, materials and surfaces, framing; concrete words, colours by name and no hex codes, no subject words, nothing about text).`;
     let style = "", source = "", used = 0;
     let canUseVision = loaded.length > 0;
     if (canUseVision) {
@@ -561,13 +613,13 @@ ${related.map(a => `${clip(a.title, 80)} — ${a.slug}`).join("\n") || "none"}`;
         canUseVision = !!model;
       }
       if (canUseVision) {
-        const r = await this.complete(sys, `These are the ${loaded.length} most recent cover images of the blog "${BRAND}".${alts.length ? ` Their alt texts: ${alts.join(" | ")}.` : ""}\n${fmt}`, { maxTokens: 700, images: loaded.map(x => x.img as Img), model, feature: "Cover style" });
-        style = r.text.replace(/```/g, "").trim().slice(0, 1500); source = "vision"; used = loaded.length;
+        const r = await this.complete(sys, `These are the ${loaded.length} most recent cover images of the blog "${BRAND}".${alts.length ? ` Their alt texts: ${alts.join(" | ")}.` : ""}\n${fmt}`, { maxTokens: 4000, images: loaded.map(x => x.img as Img), model, feature: "Cover style" });
+        style = r.text.replace(/```/g, "").trim().slice(0, 2500); source = "vision"; used = loaded.length;
       }
     }
     if (!canUseVision && alts.length >= 3) {
-      const r = await this.complete(sys, `A vision-capable model is not available, so use these cover alt texts as a cautious fallback: ${alts.join(" | ")}.\nInfer a cautious style guide from them and say "(inferred from alt texts)" at the top. ${fmt}`, { maxTokens: 600, feature: "Cover style" });
-      style = r.text.replace(/```/g, "").trim().slice(0, 1500); source = "alt"; used = 0;
+      const r = await this.complete(sys, `A vision-capable model is not available, so use these cover alt texts as a cautious fallback: ${alts.join(" | ")}.\nInfer a cautious style guide from them and say "(inferred from alt texts)" at the top. ${fmt}`, { maxTokens: 4000, feature: "Cover style" });
+      style = r.text.replace(/```/g, "").trim().slice(0, 2500); source = "alt"; used = 0;
     } else if (!canUseVision) {
       throw new BadRequestException("Could not analyze your previous cover images. Add at least 3 cover alt texts, configure a vision-capable AI model, or write the style by hand.");
     }
@@ -584,32 +636,85 @@ ${related.map(a => `${clip(a.title, 80)} — ${a.slug}`).join("\n") || "none"}`;
     return { style, source, used, at, profile: s.coverProfile ?? null, imageKeywords: s.imageKeywords, imageNegative: s.imageNegative, imageKeywordsSource: s.imageKeywordsSource };
   }
 
-  /** Prompt prêt à coller dans un générateur d'images, aligné sur le style des couvertures précédentes */
-  async coverPrompt(a: { title: string; cat?: string; meta?: string; sub?: string; t?: string[]; text?: string }, actor: Actor, internal = false) {
+  private learning: Promise<string> | null = null;
+  /** Learns the look of the published covers the first time it is needed. Never blocks: without it, prompts stay generic. */
+  async ensureCoverStyle() {
+    if ((await this.load()).coverStyle) return { hasStyle: true, error: "" };
+    this.learning ??= this.analyzeCoverStyle().then(() => "", (e: any) => String(e?.message || "unknown error")).finally(() => { this.learning = null; });
+    const error = await this.learning;
+    return { hasStyle: !error, error };
+  }
+
+  /**
+   * The prompt of an article's cover, complete: the picture in the look of the published covers, the words and logos on
+   * top, and where everything stands. Image models garble text and logos: the app draws those itself.
+   * avoid: the covers already proposed for it, so that the next one is another idea.
+   */
+  async coverPrompt(a: CoverArticle & { avoid?: string[] }, actor: Actor, internal = false) {
     if (!internal) this.throttle(actor.id ?? "x");
+    await this.ensureCoverStyle();
     const s = await this.load();
     const prev = await this.articles.find({ coverPrompt: { $nin: ["", null] }, title: { $ne: a.title } }).sort({ _id: -1 }).limit(3).select("coverPrompt").lean();
-    const system = `You are an art director who writes prompts for AI image generators (Midjourney, DALL·E, Ideogram, Firefly) for the blog covers of "${BRAND}".
+    const system = `You are the art director of the blog "${BRAND}". You design article covers: an image made by an AI image generator, with a short title and brand logos laid on top by the designer.
 STYLE GUIDE derived from the blog's existing covers — follow it closely so the new cover looks like part of the same series:
 ${s.coverStyle || "No style guide has been defined yet. Use a clean, modern, premium editorial look suited to a fintech and UX brand: restrained palette, generous negative space, one clear focal metaphor."}
-${prev.length ? `Previous cover prompts (keep the series coherent, but do NOT reuse their subject):\n${prev.map(p => `- ${clip(p.coverPrompt, 450)}`).join("\n")}\n` : ""}Rules: describe ONE concrete visual metaphor that expresses the article's idea; state the medium, composition and framing, colour palette (name the colours), lighting and mood. Never ask the generator to render text, letters, numbers, logos or recognisable real people (they come out garbled); if the style guide says covers carry a title, just leave clean space for it. Write 80–150 words in English, as one paragraph with no markdown. ${s.coverProfile ? `Measured on the existing covers: aspect ratio ${s.coverProfile.ratio}, dominant colours ${s.coverProfile.palette.slice(0, 5).join(", ")}. Use that aspect ratio and keep to that palette.` : "Pick an aspect ratio consistent with the style guide (default 16:9)."}
-Output EXACTLY these blocks and nothing else:
-[PROMPT]the image prompt[/PROMPT]
-[NEGATIVE]comma-separated things to avoid[/NEGATIVE]
-[RATIO]for example 16:9[/RATIO]
-[ALT]alt text for the finished image, max 120 characters, in ${s.language}[/ALT]`;
+${prev.length ? `Recent cover prompts (only so you do NOT reuse their subject; where their look differs from the style guide, the style guide wins):\n${prev.map(p => `- ${clip(p.coverPrompt, 450)}`).join("\n")}\n` : ""}
+First read the whole article and think like a senior art director. Decide for yourself (do not write it): who it is for, what it concludes, and what KIND of article it is, because that decides what must be seen:
+- Named products, companies or brands (a comparison, a launch, a partnership, a review): THE BRANDS ARE THE SUBJECT. A reader must recognise them at once, so show their real logos (see LOGOS). Never replace them with a generic metaphor: chess pieces, trophies or tools say nothing about which brands.
+- A country, city, regulator or law: its most recognisable landmark or symbol, with the thing being regulated.
+- An event: its city, venue or stage.
+- A market, asset or price: the asset itself, moving the way the article says.
+- A method, a how-to, an opinion: one concrete metaphor of its precise conclusion, not of its general theme.
+Then give the single best cover idea. Test it: could it illustrate another article of this blog? If so, find a more specific one.${a.avoid?.length ? `
+Already proposed for this article: give a clearly different scene, another title and another layout if the rules allow it:
+${a.avoid.map(x => `- ${clip(x, 300)}`).join("\n")}` : ""}
+
+THE IMAGE
+1. THE SUBJECT COMES FROM THE ARTICLE. One hero object or small scene that a reader would link to this topic at a glance, before reading the title (when logos are the hero, the image is only their stage: see LOGOS). Use concrete, recognisable things from the article's own world (its product, place, people's role, tool, event or well-known symbol). Examples of the right level, from other blogs (find your own): saving habits → a glass piggy bank half full of coins; a data breach → a vault door torn open; remote teams → one empty office chair under a spotlight. Never vague abstract shapes (spheres, prisms, arches, blobs), never a generic object that would suit any article.
+2. Give it depth: add one or two smaller supporting elements of the same topic around or behind the hero.
+3. THE LOOK COMES FROM THE STYLE GUIDE: its background, light, colours, materials and framing. Do not bring in any other colour or setting.
+4. If the article compares or lists N things, show exactly N clearly separate objects.
+5. The hero is central and whole, with dark empty space on both sides and above. Prefer objects that fit a wide frame to tall thin ones.
+6. No text, letters, numbers, logos or recognisable real people in the image. Avoid objects that normally carry writing (payment cards, certificates, documents, posters, signs, interface screens): pick another object, or describe them as completely blank and smooth.
+Write the image in three parts, in English, short plain sentences, no markdown, exact enough for someone to draw it:
+- VISUAL (30–50 words): the hero object first, then each supporting element; for each its shape, material and state.
+- SETTING (20–35 words): background, floor, light sources and their colour, atmosphere.
+- COMPOSITION (20–35 words): where each element stands (left, centre, right, foreground, background), sizes compared with each other, camera angle, and the empty space around. The hero always stands in the centre of the image, wherever the title goes: for a title on the left, the app itself moves the whole image to the right.
+
+THE WORDS AND LOGOS ON TOP
+- HEADLINE: 2 to 4 strong words (28 characters at most) in the language of the article, specific to this article (it would not fit another one on the blog) and worth clicking. It agrees with what the article concludes (no "which one wins" when it says that depends on the task). Any fact, number or name in HEADLINE, SUB or BIG is written in the article. Not the full title, no final full stop.
+- SUB: an optional second line of 2 to 6 words (40 characters at most) that makes the headline precise, or empty.
+- BIG: one very short word, acronym or number shown huge and dark red behind the hero (2 to 6 characters: SEO, Q4, MVP, UX, AI), only if it names the topic itself; never a year, unless the article is about that year; otherwise empty. BIG and HEADLINE are read together as one title, so never repeat BIG in HEADLINE or SUB: BIG "SEO" goes with HEADLINE "Strategy for fintech", not with "Fintech SEO strategy".
+- LAYOUT: left (title on the left, hero moved to the right: the usual choice), top (title centred above the hero: for symmetrical scenes, comparisons, skylines) split (HEADLINE of exactly two opposed or linked words, one on each side of the hero: "Trust Convert") or statement (an announcement in two parts over the lower left: SUB is its light italic first line, HEADLINE its bold second line: "New rule for" / "Finance creators!"). With two logos or more, always top.
+- LOGOS: the brands this article is really about, not every brand it mentions, in the order of the title, 4 at most, as ids from this list: ${Object.entries(COVER_LOGOS).map(([k, v]) => `${k} (${v})`).join(", ")}. Empty if there are none. ChatGPT, GPT and OpenAI are gpt. The designer places the real logos on top of the image: never name or describe a logo, a brand or a symbol in VISUAL, SETTING or COMPOSITION.
+- LOGO_STYLE, when there are LOGOS: hero or badge. hero if the title names one or more of these brands, badge otherwise${a.avoid?.length ? " or if a podium was already proposed" : ""}.
+  hero: the logos stand in a row as large 3D objects and ARE the subject. The image parts then describe only an empty stage made for them: one very wide, low, round black podium with a thin red neon rim on a glossy reflective floor, a large red neon halo behind, soft red haze, the podium completely empty, nothing on it and nothing above it. Add one quiet background element of the topic, far behind and dark. Rule 4 does not apply.
+  badge: small glass badges at the foot of the scene. VISUAL shows as many separate hero objects as there are logos, in one row with equal spacing (for AI assistants: sculpted android busts, each with a different design), each on its own plain round pedestal with nothing on its front.
+- ICONS: normally empty, like most published covers. Only when the article is a list of distinct points or tools: 2 or 3 names from this list, comma-separated: ${COVER_ICONS.join(", ")}.
+
+${s.coverProfile ? `Measured on the existing covers: aspect ratio ${s.coverProfile.ratio}, dominant colours ${s.coverProfile.palette.slice(0, 5).join(", ")}.` : ""}
+Output exactly these blocks and nothing else:
+[VISUAL][/VISUAL]
+[SETTING][/SETTING]
+[COMPOSITION][/COMPOSITION]
+[HEADLINE][/HEADLINE]
+[SUB][/SUB]
+[BIG][/BIG]
+[LAYOUT][/LAYOUT]
+[LOGOS][/LOGOS]
+[LOGO_STYLE][/LOGO_STYLE]
+[ICONS][/ICONS]
+[ALT]alt text for the finished cover, logos included, max 120 characters, in ${s.language}[/ALT]`;
     const user = `ARTICLE
 Title: ${a.title}
 Category: ${a.cat ?? ""} · Tags: ${(a.t ?? []).join(", ")}
 Subtitle: ${a.sub ?? ""}
 Meta description: ${a.meta ?? ""}
-Excerpt: ${clip(a.text, 1500)}`;
-    const { text } = await this.complete(system, user, { maxTokens: 900, feature: "Cover prompts" });
-    const b = parseBlocks(text);
-    const prompt = clip(b.PROMPT, 1400);
-    if (prompt.length < 40) throw new BadGatewayException("The AI did not return a usable cover prompt. Please try again.");
-    const ratio = /^\d{1,2}:\d{1,2}$/.test((b.RATIO ?? "").trim()) ? b.RATIO.trim() : s.coverProfile?.ratio ?? "16:9";
-    const neg = clip(b.NEGATIVE, 300);
-    return { coverPrompt: `${prompt}\n\nAspect ratio: ${ratio}${neg ? `\nAvoid: ${neg}` : ""}`, alt: clip(b.ALT, 140), ratio, hasStyle: !!s.coverStyle };
+Section headings: ${(a.heads ?? []).map(h => clip(h, 120)).join(" | ")}
+Text: ${clip(a.text, 6000)}`;
+    const { text } = await this.complete(system, user, { maxTokens: 8000, feature: "Cover prompts" });
+    const cover = parseCover(text, s.coverProfile?.ratio ?? "16:9");
+    if (!cover) throw new BadGatewayException("The AI did not return a usable cover prompt. Please try again.");
+    return { coverPrompt: formatCover(cover), alt: cover.alt };
   }
 }

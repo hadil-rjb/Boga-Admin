@@ -1,0 +1,66 @@
+import sharp from "sharp";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { encrypt } from "../common/crypto";
+import { HOURLY_LIMIT, ImageGenService } from "./image-gen.service";
+
+// Mongoose decorators need type metadata that vitest (esbuild) does not emit
+vi.mock("../articles/article.schema", () => ({ Article: class Article {} }));
+vi.mock("./ai-settings.schema", () => ({ AiSettings: class AiSettings {} }));
+
+const SECRET = "test-secret-for-images", me = { id: "u1", name: "U" };
+let covers: any[], doc: any, svc: ImageGenService, prompts: string[], png: Buffer;
+beforeEach(async () => {
+  png ??= await sharp({ create: { width: 1344, height: 768, channels: 3, background: "#112233" } }).png().toBuffer();
+  prompts = [];
+  covers = await Promise.all(["own", "a", "b"].map(async (slug, i) => ({ slug, img: `data:image/png;base64,${(await sharp({ create: { width: 64, height: 36, channels: 3, background: { r: 40 * i, g: 0, b: 0 } } }).png().toBuffer()).toString("base64")}` })));
+  doc = { hfKey: encrypt("hf_secretkey", SECRET), hfModel: "black-forest-labs/FLUX.1-schnell", openaiImageKey: encrypt("sk-secretkey", SECRET), openaiImageModel: "gpt-image-2", geminiImageKey: encrypt("AQ.secretkey", SECRET), geminiImageModel: "gemini-nano-banana-3", cloudflareImageKey: encrypt("cf-secretkey", SECRET), cloudflareAccountId: "a".repeat(32), imageKeywords: "soft glass", imageNegative: "", coverProfile: { ratio: "16:9", palette: ["#112233"] } };
+  svc = new ImageGenService({ findOne: () => ({ select: async () => doc }) } as any, { getOrThrow: () => SECRET } as any, { find: () => ({ sort: () => ({ limit: () => ({ select: () => ({ lean: async () => covers }) }) }) }) } as any);
+  svc.makeClient = () => ({ textToImage: async (a: any) => { prompts.push(a.inputs); return new Blob([new Uint8Array(png)]); } });
+  svc.fetch = async (_u, i) => { prompts.push(JSON.parse(String(i!.body)).prompt); return new Response(JSON.stringify({ data: [{ b64_json: png.toString("base64") }] })); };
+});
+
+describe("ImageGenService", () => {
+  it("uses FLUX by default, the others only when asked", async () => {
+    expect((await svc.generate({ prompt: "a red boat" }, me)).model).toMatch(/FLUX/);
+    expect((await svc.generate({ prompt: "a red boat", provider: "openai" }, me)).model).toBe("gpt-image-2");
+    svc.fetch = async () => new Response(JSON.stringify({ steps: [{ type: "model_output", content: [{ type: "image", data: png.toString("base64") }] }] }));
+    expect((await svc.generate({ prompt: "a red boat", provider: "gemini" }, me)).model).toBe("gemini-nano-banana-3");
+    svc.fetch = async () => new Response(JSON.stringify({ success: true, result: { image: png.toString("base64") } }));
+    expect((await svc.generate({ prompt: "a red boat", provider: "cloudflare" }, me)).model).toMatch(/^@cf/);
+  });
+  it("blog images follow the cover style, social images the brand's palette, and the look can be turned off", async () => {
+    await svc.generate({ prompt: "a red boat" }, me);
+    await svc.generate({ prompt: "a red boat", use: "social", palette: ["#FF0000"] }, me);
+    await svc.generate({ prompt: "a red boat", style: false }, me);
+    expect(prompts[0]).toContain("soft glass"); expect(prompts[0]).toContain("palette");
+    expect(prompts[1]).toContain("bright red"); expect(prompts[1]).not.toContain("soft glass");
+    expect(prompts[2]).toBe("a red boat.");
+  });
+  it("shows Gemini the latest covers, except the article's own, and only when the look is on", async () => {
+    const sent: any[] = [];
+    svc.fetch = async (_u, i) => { sent.push(JSON.parse(String(i!.body)).input); return new Response(JSON.stringify({ steps: [{ type: "model_output", content: [{ type: "image", data: png.toString("base64") }] }] })); };
+    await svc.generate({ prompt: "a red boat", provider: "gemini", slug: "own" }, me);
+    await svc.generate({ prompt: "a red boat", provider: "gemini", style: false }, me);
+    expect(sent[0].filter((x: any) => x.type === "image")).toHaveLength(2); expect(sent[0][0].text).toContain("a red boat");
+    expect(sent[1]).toBe("a red boat.");
+  });
+  it("parallel calls never pass the hourly limit", async () => {
+    for (let i = 0; i < HOURLY_LIMIT - 2; i++) await svc.generate({ prompt: "a red boat" }, me);
+    const r = await Promise.allSettled([1, 2, 3, 4].map(() => svc.generate({ prompt: "a red boat" }, me)));
+    expect(r.filter(x => x.status === "fulfilled")).toHaveLength(2);
+    expect((await svc.options(me)).left).toBe(0);
+    expect((await svc.options({ id: "u2", name: "V" })).left).toBe(HOURLY_LIMIT);
+  });
+  it("a fifth image at once is refused, and a missing key costs nothing", async () => {
+    const r = await Promise.allSettled([1, 2, 3, 4, 5].map(() => svc.generate({ prompt: "a red boat" }, me)));
+    expect(r.filter(x => x.status === "rejected")).toHaveLength(1);
+    doc.hfKey = undefined;
+    await expect(svc.generate({ prompt: "a red boat" }, me)).rejects.toThrow(/Settings → AI images/);
+    expect((await svc.options(me)).left).toBe(HOURLY_LIMIT - 4);
+  });
+  it("an image refused because the free ones are used up is not counted", async () => {
+    svc.fetch = async () => new Response(JSON.stringify({ success: false, errors: [{ code: 3036, message: "x" }] }), { status: 429 });
+    await expect(svc.generate({ prompt: "a red boat", provider: "cloudflare" }, me)).rejects.toThrow(/midnight UTC/); expect((await svc.options(me)).left).toBe(HOURLY_LIMIT);
+  });
+  it("options never carry a key", async () => { expect(JSON.stringify(await svc.options(me))).not.toMatch(/secretkey|hf_|sk-|AQ\.|last4/i); });
+});

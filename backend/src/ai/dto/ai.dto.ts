@@ -1,16 +1,32 @@
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested, ValidateBy } from "class-validator";
 
 const MODEL = /^[\w.\-:\/]+$/;
+/** Image providers of Settings → AI images, the default first */
+export const IMAGE_PROVIDERS = ["flux", "cloudflare", "gemini", "openai"] as const;
+export type ImageProvider = (typeof IMAGE_PROVIDERS)[number];
+
+export const validRatio = (v: unknown) => {
+  const m = /^(\d{1,4}(?:\.\d{1,3})?):(\d{1,4}(?:\.\d{1,3})?)$/.exec(String(v)), r = m ? Number(m[1]) / Number(m[2]) : NaN;
+  return r >= 0.333 && r <= 3.001;
+};
+const IsImageRatio = () => ValidateBy({ name: "imageRatio", validator: { validate: validRatio, defaultMessage: () => "The shape must be between 1:3 and 3:1" } });
+
 export class UpdateAiSettingsDto {
   @IsOptional() @IsIn(["anthropic", "groq"]) provider?: "anthropic" | "groq";
   @IsOptional() @IsString() @MaxLength(120) @Matches(MODEL) anthropicModel?: string;
   @IsOptional() @IsString() @MaxLength(120) @Matches(MODEL) groqModel?: string;
   @IsOptional() @IsString() @MinLength(10) @MaxLength(400) anthropicKey?: string;
   @IsOptional() @IsString() @MinLength(10) @MaxLength(400) groqKey?: string;
-  @IsOptional() @IsArray() @IsIn(["anthropic", "groq", "hf"], { each: true }) clearKeys?: ("anthropic" | "groq" | "hf")[];
+  @IsOptional() @IsArray() @IsIn(["anthropic", "groq", "hf", "openaiImage", "geminiImage", "cloudflareImage"], { each: true }) clearKeys?: ("anthropic" | "groq" | "hf" | "openaiImage" | "geminiImage" | "cloudflareImage")[];
   @IsOptional() @IsString() @MinLength(10) @MaxLength(400) hfKey?: string;
   @IsOptional() @IsString() @MaxLength(120) @Matches(/^[\w.-]+\/[\w.-]+$/) hfModel?: string;
+  @IsOptional() @IsString() @MinLength(10) @MaxLength(400) openaiImageKey?: string;
+  @IsOptional() @IsString() @MaxLength(120) @Matches(/^(gpt-image-|chatgpt-image)[\w.-]+$/) openaiImageModel?: string;
+  @IsOptional() @IsString() @MinLength(10) @MaxLength(400) geminiImageKey?: string;
+  @IsOptional() @IsString() @MaxLength(120) @Matches(/^gemini-[\w.-]+$/) geminiImageModel?: string;
+  @IsOptional() @IsString() @MinLength(10) @MaxLength(400) cloudflareImageKey?: string;
+  @IsOptional() @Matches(/^[0-9a-f]{32}$/i, { message: "The Cloudflare Account ID is 32 letters and digits. Copy it from the Workers AI page" }) cloudflareAccountId?: string;
   @IsOptional() @IsString() @MaxLength(600) imageKeywords?: string;
   @IsOptional() @IsString() @MaxLength(400) imageNegative?: string;
   @IsOptional() @IsString() @MaxLength(2000) brief?: string;
@@ -51,7 +67,11 @@ export class CoverPromptDto {
   @IsOptional() @IsString() @MaxLength(400) meta?: string;
   @IsOptional() @IsString() @MaxLength(400) sub?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(5) @IsString({ each: true }) t?: string[];
-  @IsOptional() @IsString() @MaxLength(2000) text?: string;
+  @IsOptional() @IsString() @MaxLength(8000) text?: string;
+  /** Section headings of the article */
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) @MaxLength(300, { each: true }) heads?: string[];
+  /** Covers already proposed for this article */
+  @IsOptional() @IsArray() @ArrayMaxSize(5) @IsString({ each: true }) @MaxLength(1000, { each: true }) avoid?: string[];
 }
 export class GenerateIdeasDto {
   @IsOptional() @IsInt() @Min(1) @Max(10) count?: number;
@@ -103,10 +123,21 @@ export class SocialContentDto {
   @IsOptional() @IsString() @MaxLength(2200) text?: string;
   @IsOptional() @IsIn(["improve", "shorter", "punchier", "voice"]) style?: "improve" | "shorter" | "punchier" | "voice";
 }
-export class CoverImageDto {
-  @IsString() @MinLength(20) @MaxLength(3000) prompt: string;
-  @IsOptional() @Matches(/^\d{1,2}:\d{1,2}$/) ratio?: string;
-  @IsOptional() @IsInt() @Min(0) @Max(2147483647) seed?: number;
+/** One generated image. ratio: between 1:3 and 3:1, decimals allowed (a design's own shape) */
+export class ImageDto {
+  @IsString() @MinLength(3) @MaxLength(3000) prompt: string;
+  @IsOptional() @IsIn(IMAGE_PROVIDERS) provider?: ImageProvider;
+  @IsOptional() @IsString() @IsImageRatio() ratio?: string;
+  /** Where it will be used: blog covers follow the cover style, social images the palette sent with them */
+  @IsOptional() @IsIn(["blog", "social"]) use?: "blog" | "social";
+  /** The article the cover is for (its own current cover is not used as a reference) */
+  @IsOptional() @IsString() @MaxLength(200) slug?: string;
+  /** false: the prompt alone, without the brand look */
+  @IsOptional() @IsBoolean() style?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(6) @Matches(/^#[0-9a-f]{6}$/i, { each: true }) palette?: string[];
+}
+export class TestImagesDto {
+  @IsIn(IMAGE_PROVIDERS) provider: ImageProvider;
 }
 
 /** One turn of the Studio Agent (see agent.ts): the conversation so far and the editor's state */

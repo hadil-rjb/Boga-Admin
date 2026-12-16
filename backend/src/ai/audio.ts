@@ -39,7 +39,7 @@ async function attempt<T>(tries: (() => Promise<T>)[], signal?: AbortSignal): Pr
 }
 export const audioFail = (e: any, what: string) => {
   const msg = String(e?.message ?? e);
-  if (/401|403|Unauthorized|Forbidden|token/i.test(msg)) return new BadGatewayException("Hugging Face rejected the token. Check it in Settings → Cover images.");
+  if (/401|403|Unauthorized|Forbidden|token/i.test(msg)) return new BadGatewayException("Hugging Face rejected the token. Check it in Settings → AI images.");
   if (/402|credit|quota|limit|billing/i.test(msg)) return new BadGatewayException("The Hugging Face account is out of credits for this model.");
   if (/404|not found|not supported|no provider/i.test(msg)) return new BadGatewayException(`No provider serves this ${what} model right now. Try another one.`);
   return new BadGatewayException(`The ${what} could not be generated. Try again in a moment.`);

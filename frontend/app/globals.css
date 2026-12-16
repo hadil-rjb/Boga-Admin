@@ -18,6 +18,7 @@
 @import "../styles/base.css";
 @import "../styles/studio.css";
 @import "../styles/canvas.css";
+@import "../styles/image-gen.css";
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "../styles/tokens.css";
 /* Tailwind's reset, for the Blog Admin only: the studio was designed on browser defaults.

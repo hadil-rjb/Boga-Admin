@@ -8,11 +8,11 @@ import { useFeedback } from "@/components/feedback";
 import { Acts, Field, FieldGrid, PanelHead, Split, inpCls, taCls } from "@/components/split";
 import { api } from "@/lib/api";
 import { useData } from "@/lib/data";
-import { Swatch } from "@/components/CoverGen";
 import { since } from "@/lib/seo";
 import { exportArticlesCsv } from "@/lib/export";
+import { checkKeySaved } from "@/lib/image-gen";
 
-const Badge = ({ on, a, b }: { on: boolean; a: string; b: string }) => <span className={`rounded-6 px-[7px] py-1 text-[10px] font-medium ${on ? "bg-positive-bg text-positive" : "bg-pill text-text-2"}`}>{on ? a : b}</span>;
+const Badge = ({ on, a, b }: { on: boolean; a: string; b: string }) => <span className={`shrink-0 whitespace-nowrap rounded-6 px-[7px] py-1 text-[10px] font-medium ${on ? "bg-positive-bg text-positive" : "bg-pill text-text-2"}`}>{on ? a : b}</span>;
 const How = ({ children }: { children: React.ReactNode }) => <div className="rounded-12 bg-icon p-4 text-[13px] text-text-2"><b className="text-text-1">How to connect</b><ol className="mt-2 list-decimal space-y-1 pl-5">{children}</ol></div>;
 const Hint = ({ children, bad }: { children: React.ReactNode; bad?: boolean }) => <p className={`text-xs ${bad ? "text-negative" : "text-text-3"}`}>{children}</p>;
 const sel = `${inpCls} cursor-pointer`;
@@ -102,33 +102,85 @@ function AiPanel() {
   </>;
 }
 
-type CvAi = { ready: boolean; coverStyle?: string; coverStyleSource?: string; coverStyleAt?: string; coverProfile?: { ratio: string; palette: string[]; samples: number }; imageKeywords?: string; imageKeywordsSource?: string; imageNegative?: string; hf?: { hasKey: boolean; last4?: string; model?: string } };
+const Swatch = ({ colors, n = 6 }: { colors: string[]; n?: number }) => (
+  <span className="inline-flex items-center gap-1">{colors.slice(0, n).map((c) => <i key={c} title={c} className="inline-block size-[18px] rounded-full border border-border" style={{ background: c }} />)}</span>
+);
+type ImgKey = { hasKey: boolean; last4?: string; model?: string; account?: string };
+type ImgP = "flux" | "cloudflare" | "gemini" | "openai";
+const IMG: Record<ImgP, { name: string; sub: string; key: string; model: string; clear: string; ph: string; c: string; l: string; help: React.ReactNode }> = {
+  flux: { name: "FLUX Schnell", sub: "Default", key: "hfKey", model: "hfModel", clear: "hf", ph: "hf_…", c: "#111827", l: "F", help: <>Runs on Hugging Face. Create a fine-grained token at huggingface.co/settings/tokens with the “Inference Providers” permission. Images use Hugging Face credits: free accounts have to buy some first.</> },
+  cloudflare: { name: "Cloudflare FLUX", sub: "Free", key: "cloudflareImageKey", model: "", clear: "cloudflareImage", ph: "Paste your Workers AI API token", c: "#f6821f", l: "C", help: <>Free: about 10,000 “neurons” a day, enough for dozens of images. In the Cloudflare dashboard, open Workers AI → Use REST API, create a Workers AI API token and copy both values. Images are 1024 px squares, cropped to your shape. On Cloudflare’s free plan it stops at the daily limit; on a paid Workers plan, extra images are billed.</> },
+  gemini: { name: "Google Gemini", sub: "Paid", key: "geminiImageKey", model: "geminiImageModel", clear: "geminiImage", ph: "Paste your Gemini API key", c: "#1a73e8", l: "G", help: <>Create a key at aistudio.google.com/api-keys, in a project with billing on: Google has no free tier for images. Each image is billed to your Google account, and only when someone picks Gemini.</> },
+  openai: { name: "OpenAI", sub: "Premium", key: "openaiImageKey", model: "openaiImageModel", clear: "openaiImage", ph: "sk-…", c: "#0f766e", l: "O", help: <>Create a key at platform.openai.com/api-keys. Each image is billed to your OpenAI account, and only when someone picks OpenAI. New accounts may need to verify their organization first.</> },
+};
+/** Keys and models of the image generator, shared with Social Media → Settings → AI images */
+function ImageProviders({ ai, put }: { ai: CvAi; put: (b: object, msg: string, saved?: string) => Promise<boolean> }) {
+  const { toast, ask } = useFeedback();
+  const [p, setP] = useState<ImgP>("flux");
+  const [key, setKey] = useState(""), [acc, setAcc] = useState<string | null>(null), [busy, setBusy] = useState("");
+  const [models, setModels] = useState<Partial<Record<ImgP, { id: string }[]>>>({});
+  const st: Record<ImgP, ImgKey> = { flux: ai.hf || { hasKey: false }, cloudflare: ai.cloudflareImage || { hasKey: false }, gemini: ai.geminiImage || { hasKey: false }, openai: ai.openaiImage || { hasKey: false } };
+  const cur = st[p], I = IMG[p], cf = p === "cloudflare", account = (acc ?? cur.account ?? "").trim();
+  const load = (x: ImgP) => api("/ai/image-models?provider=" + x).then((r) => setModels((m) => ({ ...m, [x]: r.models }))).catch((e) => toast(e.message));
+  useEffect(() => { if (cur.hasKey && !cf && !models[p]) load(p); /* eslint-disable-next-line */ }, [p, cur.hasKey]);
+  const run = async (k: string, f: () => Promise<unknown>) => { setBusy(k); try { await f(); } catch (e: any) { toast(e.message); } setBusy(""); };
+  const saveKey = () => {
+    const moved = cf && cur.hasKey && account !== cur.account; // a new Account ID is checked with the saved token
+    if (cf && !account) return toast("Paste your Account ID first");
+    if (!key.trim() && !moved) return toast("Paste the key first");
+    return run("save", async () => { if (await put({ ...(key.trim() ? { [I.key]: key.trim() } : {}), ...(cf ? { cloudflareAccountId: account } : {}) }, `${I.name} key checked and saved`, p === "flux" ? "hf" : `${p}Image`)) { setKey(""); setAcc(null); if (!cf) load(p); } });
+  };
+  const remove = async () => { if (await ask({ t: `Remove the ${I.name} key?`, p: `Nobody can generate images with ${I.name} until you add a new key.${p === "flux" ? " AI music in the video editor uses this token too." : ""}`, ok: "Remove", danger: true }) && await put({ clearKeys: [I.clear] }, "Key removed")) setModels((m) => ({ ...m, [p]: undefined })); };
+  const ms = [...(models[p] || [])]; if (cur.model && !ms.some((m) => m.id === cur.model)) ms.unshift({ id: cur.model });
+  return <>
+    <div className="grid grid-cols-2 gap-2.5 max-[560px]:grid-cols-1">{(Object.keys(IMG) as ImgP[]).map((x) => (
+      <button key={x} type="button" aria-pressed={p === x} onClick={() => { setP(x); setKey(""); setAcc(null); }} className={`flex cursor-pointer items-center gap-3 rounded-12 border p-3.5 text-left ${p === x ? "border-accent bg-accent/[.04]" : "border-border"}`}>
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white" style={{ background: IMG[x].c }}>{IMG[x].l}</span>
+        <span className="flex-1"><b className="block whitespace-nowrap text-sm font-medium">{IMG[x].name}</b><span className="whitespace-nowrap text-xs text-text-3">{IMG[x].sub} · {st[x].hasKey ? <span className="font-medium text-positive">Ready</span> : "No key"}</span></span>
+      </button>))}
+    </div>
+    <FieldGrid>
+      {cf && <Field full label="Cloudflare Account ID"><input className={inpCls} aria-label="Cloudflare Account ID" spellCheck={false} autoComplete="off" placeholder="32 letters and digits" value={acc ?? cur.account ?? ""} onChange={(e) => setAcc(e.target.value)} /></Field>}
+      <Field full label={`${I.name} key`} hint={<>{cur.hasKey ? `Key saved ••••${cur.last4}. ` : ""}{I.help}</>}>
+        <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); saveKey(); }}>
+          <input className={`${inpCls} min-w-[200px] flex-1`} type="password" autoComplete="off" aria-label={`${I.name} key`} placeholder={cur.hasKey ? "Paste a new key to replace the saved one" : I.ph} value={key} onChange={(e) => setKey(e.target.value)} />
+          <PillBtn type="submit" disabled={!!busy}>{busy === "save" ? "Checking…" : cur.hasKey ? "Replace" : "Save key"}</PillBtn>
+          {cur.hasKey && <><PillBtn disabled={!!busy} onClick={() => run("test", async () => { await api("/ai/images/test", { method: "POST", body: { provider: p } }); toast(`${I.name} accepted the key`); })}>{busy === "test" ? "Testing…" : "Test"}</PillBtn><PillBtn disabled={!!busy} onClick={remove}>Remove</PillBtn></>}
+        </form>
+      </Field>
+      {!cf && <Field full label={`${I.name} model`} hint={p === "flux" ? "FLUX.1-schnell is the default. Check another model’s licence before commercial use." : "Image models your key can use."}>
+        <Select className="w-full" disabled={!cur.hasKey} value={cur.model || ""} onChange={(v) => put({ [I.model]: v }, "Model saved")}>{ms.map((m) => <option key={m.id} value={m.id}>{m.id}</option>)}</Select>
+      </Field>}
+    </FieldGrid>
+  </>;
+}
+
+type CvAi = { ready: boolean; coverStyle?: string; coverStyleSource?: string; coverStyleAt?: string; coverProfile?: { ratio: string; palette: string[]; samples: number }; imageKeywords?: string; imageKeywordsSource?: string; imageNegative?: string; openaiImage?: ImgKey; geminiImage?: ImgKey; cloudflareImage?: ImgKey; hf?: { hasKey: boolean; last4?: string; model?: string } };
 function CoverPanel() {
   const { user } = useData();
   const { toast, ask } = useFeedback();
   const own = user.role === "admin";
   const [ai, setAi] = useState<CvAi | null>(null);
-  const [models, setModels] = useState<{ id: string }[]>([]);
-  const [loadM, setLoadM] = useState(false), [analyzing, setAnalyzing] = useState(false);
-  const [tok, setTok] = useState("");
-  const fetchModels = async () => { setLoadM(true); try { const r = await api("/ai/image-models"); setModels(r.models); if (!r.live) toast("Showing a short list — the Hugging Face model list could not be loaded"); } catch (e: any) { toast(e.message); } setLoadM(false); };
-  useEffect(() => { api<CvAi>("/ai/settings").then((a) => { setAi(a); if (a.hf?.hasKey) fetchModels(); }).catch((e) => { toast(e.message); setAi({ ready: false }); }); /* eslint-disable-next-line */ }, []);
-  const head = <PanelHead title="Cover images" desc="Generate covers with Hugging Face that stay consistent with your previous articles." right={ai && <Badge on={!!ai.hf?.hasKey} a="Ready" b="Not configured" />} />;
+  const [analyzing, setAnalyzing] = useState(false);
+  useEffect(() => { api<CvAi>("/ai/settings").then((a) => { setAi(a); }).catch((e) => { toast(e.message); setAi({ ready: false }); }); /* eslint-disable-next-line */ }, []);
+  const head = <PanelHead title="AI images" desc="Make article covers and social media images with AI. Keys are checked, stored encrypted on the server and never shown again. These settings are shared with Social Media." right={ai && <Badge on={!!(ai.hf?.hasKey || ai.cloudflareImage?.hasKey || ai.geminiImage?.hasKey || ai.openaiImage?.hasKey)} a="Ready" b="Not configured" />} />;
   if (!ai) return <>{head}<SettingsSkeleton rows={3} /></>;
-  if (!own) return <>{head}<Hint>Only the owner can change cover settings.</Hint></>;
-  const h = ai.hf || { hasKey: false }, P = ai.coverProfile;
-  const put = async (b: object, msg: string) => { try { setAi(await api<CvAi>("/ai/settings", { method: "PUT", body: b })); toast(msg); return true; } catch (e: any) { toast(e.message); return false; } };
-  const ms = [...models]; if (h.model && !ms.some((m) => m.id === h.model)) ms.unshift({ id: h.model });
+  if (!own) return <>{head}<Hint>Only the owner can change AI image settings.</Hint></>;
+  const P = ai.coverProfile;
+  const put = async (b: object, msg: string, saved?: string) => {
+    try { const v = await api<CvAi>("/ai/settings", { method: "PUT", body: b }); if (saved) checkKeySaved(v, saved); setAi(v); toast(msg); return true; }
+    catch (e: any) { toast(e.message); return false; }
+  };
   const src = ai.coverStyle ? ({ vision: "Learned from your latest cover images", alt: "Inferred from alt texts only (images could not be loaded)", manual: "Written by hand" } as Record<string, string>)[ai.coverStyleSource || ""] || "" : "No style yet";
   const analyze = async () => {
     setAnalyzing(true);
     try { const r = await api("/ai/cover-style/analyze", { method: "POST" }); setAi({ ...ai, coverStyle: r.style, coverStyleSource: r.source, coverStyleAt: r.at, imageKeywords: r.imageKeywords, imageNegative: r.imageNegative, imageKeywordsSource: r.imageKeywordsSource, ...(r.profile ? { coverProfile: r.profile } : {}) }); toast(r.used ? `Style learned from ${r.used} cover${r.used === 1 ? "" : "s"}` : "Style inferred from alt texts"); } catch (e: any) { toast(e.message); }
     setAnalyzing(false);
   };
-  const saveTok = async () => { if (!tok.trim()) return toast("Paste your Hugging Face token first"); if (await put({ hfKey: tok.trim() }, "Token verified and saved")) { setTok(""); setModels([]); fetchModels(); } };
-  const rmTok = async () => { if (await ask({ t: "Remove the Hugging Face token?", p: "Cover image generation stops working until you add a new token.", ok: "Remove", danger: true }) && await put({ clearKeys: ["hf"] }, "Token removed")) setModels([]); };
   return <>
     {head}
+    <ImageProviders ai={ai} put={put} />
+    <div className="border-t border-border-soft pt-5"><h3 className="font-jakarta text-base font-semibold">Blog cover style</h3><p className="mt-1 text-sm text-text-2">Used for article covers only. Social Media images follow each brand kit.</p></div>
     <FieldGrid>
       <Field full label="Visual style guide" hint="The AI reads your latest covers and writes this guide. Their aspect ratio and colours are measured directly from the images. Edit it freely.">
         <textarea className={taCls} rows={7} maxLength={2500} placeholder={"MEDIUM: …\nPALETTE: …\nCOMPOSITION: …\nAVOID: …"} value={ai.coverStyle || ""} onChange={(e) => setAi({ ...ai, coverStyle: e.target.value })} />
@@ -141,15 +193,8 @@ function CoverPanel() {
       <Field full label="Things to avoid" hint="Sent to models that support negative prompts (Stable Diffusion family). FLUX ignores it.">
         <textarea className={taCls} rows={2} maxLength={400} placeholder="stock photos, clutter, text, logos" value={ai.imageNegative || ""} onChange={(e) => setAi({ ...ai, imageNegative: e.target.value })} />
       </Field>
-      <Field full label="Hugging Face token" hint={<>{h.hasKey ? `Token saved ••••${h.last4}. ` : ""}Create a fine-grained token at huggingface.co/settings/tokens with the “Inference Providers” permission. It is checked with Hugging Face before it is saved.</>}>
-        <div className="flex gap-2"><input className={`${inpCls} flex-1`} type="password" autoComplete="off" placeholder={h.hasKey ? "Paste a new token to replace the saved one" : "hf_…"} value={tok} onChange={(e) => setTok(e.target.value)} /><PillBtn onClick={saveTok}>Save token</PillBtn>{h.hasKey && <PillBtn onClick={rmTok}>Remove</PillBtn>}</div>
-      </Field>
-      <Field full label="Image model" hint="Only models served through Inference Providers are listed. Check a model's licence before commercial use. Images use your Hugging Face credits.">
-        <div className="flex gap-2"><Select className="flex-1" disabled={!h.hasKey} value={h.model || ""} onChange={(v) => setAi({ ...ai, hf: { ...h, model: v } })}>{ms.length ? ms.map((m) => <option key={m.id}>{m.id}</option>) : <option>Save a token to load models</option>}</Select><PillBtn disabled={!h.hasKey} onClick={fetchModels}>{loadM ? "Loading…" : "Refresh models"}</PillBtn></div>
-      </Field>
     </FieldGrid>
-    <Acts one><Cta onClick={() => put({ coverStyle: ai.coverStyle || "", imageKeywords: ai.imageKeywords || "", imageNegative: ai.imageNegative || "", hfModel: h.model }, "Cover settings saved")}>Save cover settings</Cta></Acts>
-    <How><li>Analyze your previous covers once: the AI describes their style and the app measures their aspect ratio and colours.</li><li>In any article, generate the cover prompt, then <b>Generate cover image</b>. Every image is made with your style keywords and palette, cropped to your usual ratio, and shown with a style-match score.</li><li>Pick the best one: it is saved as the cover (hosted by your API) when you save the article.</li></How>
+    <Acts one><Cta onClick={() => put({ coverStyle: ai.coverStyle || "", imageKeywords: ai.imageKeywords || "", imageNegative: ai.imageNegative || "" }, "Cover style saved")}>Save cover style</Cta></Acts>
   </>;
 }
 
@@ -243,7 +288,7 @@ export default function Settings() {
   const [sec, setSec] = useState("gsc");
   useEffect(() => { const k = new URLSearchParams(location.search).get("s"); if (k) setSec(k); }, []);
   return (
-    <Split items={[["gsc", "Search Console", "search"], ["ai", "AI assistant", "sparkles"], ["cover", "Cover images", "image"], ["framer", "Framer", "globe"], ["look", "Appearance", "palette"], ["data", "Data & backup", "database"]]} cur={sec} onSelect={setSec}>
+    <Split items={[["gsc", "Search Console", "search"], ["ai", "AI assistant", "sparkles"], ["cover", "AI images", "image"], ["framer", "Framer", "globe"], ["look", "Appearance", "palette"], ["data", "Data & backup", "database"]]} cur={sec} onSelect={setSec}>
       {sec === "gsc" && <Gsc />}{sec === "ai" && <AiPanel />}{sec === "cover" && <CoverPanel />}{sec === "framer" && <FramerPanel />}{sec === "look" && <Look />}{sec === "data" && <Data />}
     </Split>
   );

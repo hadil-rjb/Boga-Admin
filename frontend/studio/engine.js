@@ -22,6 +22,7 @@ import { installStrategy, installStrategyView } from './strategy-ui.js';
 import { normalizeStrategy, PILLAR_COLORS } from './strategy-model.js';
 import { pillarIndex } from './strategy-view.js';
 import { installRadar } from './radar-ui.js';
+import { installImages } from './image-gen-ui.js';
 import { buildPages as buildTplPages, pageTemplates } from './content-fill.js';
 import * as PATH from './paths';
 import * as MO from './motion';
@@ -3540,7 +3541,7 @@ function edPanel() {
     <span class="label" style="margin-top:6px">Brand colors</span><div class="chips">${k.colors.map((c) => `<button class="chip" style="padding:0;width:30px;height:30px;background:${c}" data-act="edColor" data-c="${c}" title="${c}"></button>`).join('')}</div>`;
   if (t === 'text') h = `<h3>Text</h3><button class="txtbtn" data-act="edText" data-k="h"><b style="font:700 24px var(--jak)">Add a heading</b></button><button class="txtbtn" data-act="edText" data-k="s"><b style="font:600 17px var(--jak)">Add a subheading</b></button><button class="txtbtn" data-act="edText" data-k="b"><span class="sm-t">Add body text</span></button>
     <span class="label" style="margin-top:8px">Headline ideas</span>${['CPI day: what the print means for your trades', 'Today’s 5 market movers in 30 seconds', 'CPI lands at 13:30 GMT. Are you ready?'].map((s) => `<button class="sugg" data-act="edSugg" data-s="${esc(s)}">${ic('studio', 14)} ${esc(s)}</button>`).join('')}<p class="xs-t muted">${ED.sel && curL() && curL().type === 'text' ? 'Click an idea to replace the selected text.' : 'Select a text layer to replace it, or click to add as a new heading.'}</p>`;
-  if (t === 'uploads') h = `<h3>Uploads</h3><label class="drop">${ic('upload', 24)}<span><b style="color:var(--text-1)">Upload an image</b><br>PNG, JPG or SVG</span><input type="file" accept="image/*" id="upl" hidden></label><span class="label">Backgrounds</span><div class="g2f">${['linear-gradient(135deg,#fd0e35,#7c1d6f)', 'linear-gradient(160deg,#0b1220,#1e1b4b)', 'linear-gradient(135deg,#22A24C,#030504)', 'linear-gradient(135deg,#f8fafc,#cbd5e1)'].map((g) => `<button class="shapebtn" style="aspect-ratio:1.5;background:${g}" data-act="edImg" data-g="${g}"></button>`).join('')}</div>`;
+  if (t === 'uploads') h = `<h3>Uploads</h3><button class="btn primary" data-act="edAiImage">${ic('studio', 16)}Generate with AI</button><label class="drop">${ic('upload', 24)}<span><b style="color:var(--text-1)">Upload an image</b><br>PNG, JPG or SVG</span><input type="file" accept="image/*" id="upl" hidden></label><span class="label">Backgrounds</span><div class="g2f">${['linear-gradient(135deg,#fd0e35,#7c1d6f)', 'linear-gradient(160deg,#0b1220,#1e1b4b)', 'linear-gradient(135deg,#22A24C,#030504)', 'linear-gradient(135deg,#f8fafc,#cbd5e1)'].map((g) => `<button class="shapebtn" style="aspect-ratio:1.5;background:${g}" data-act="edImg" data-g="${g}"></button>`).join('')}</div>`;
   if (t === 'figma') {
     const fg = ED.d.pages.map((pg, i) => ({ pg, i, f: pg.figma || (i === 0 && ED.d.figma) })).filter((x) => x.f);
     FIGSYNC && FIGSYNC.check(ED.d); // flags slides whose Figma file changed since the import (not defined yet when the editor opens at startup)
@@ -13797,6 +13798,7 @@ installStrategy({ ACT, BKP, ic, esc, toast, user, brand, save: () => save(), per
 installStrategyView({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, route, STV, paintPending,
   openSettings: () => { BK.tab = 'strategy'; if (location.hash === '#/brand') route(); else location.hash = '#/brand'; }, scope: runtime.scope });
 /* the events radar on the calendar and in the Ideas tab (STV.radar) */
+installImages({ S, SP, SETS, ACT, AIS, ED, ic, esc, api, user, brand, toast, modal, busy, canEdit, dim, curP, Im, addLayer, mutate, rerender, ui: { phead, fld, fgrid, acts, sbadge }, scope: runtime.scope }); // AI images: the generator window and Settings → AI images
 installRadar({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, STV, scope: runtime.scope });
 /* a design sent from Content opens with its fill notice: text that found no layer (Copy) and text longer than its box
    (Select). It is a panel over the canvas, not a modal, so Select can show the layer while every row stays; only OK or
