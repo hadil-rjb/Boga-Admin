@@ -24,7 +24,7 @@ import { pillarIndex } from './strategy-view.js';
 import { installRadar } from './radar-ui.js';
 import { installImages } from './image-gen-ui.js';
 import { installAiImage } from './ai-image.js';
-import { installThumbnails } from './layouts-ui.js';
+import { installLayouts } from './layouts-ui.js';
 import { brandFills, withFill } from './brand-fills.js';
 import { buildPages as buildTplPages, pageTemplates } from './content-fill.js';
 import * as PATH from './paths';
@@ -868,7 +868,7 @@ function designMenu(btn, d) {
   $$('.dmenu').forEach((m) => m.remove());
   const m = document.createElement('div'); m.className = 'dmenu dmenu-d'; m.setAttribute('role', 'menu');
   const it = (act, icon, label, cls = '') => `<button type="button" role="menuitem" class="${cls}" data-act="${act}" data-id="${d.id}"><span class="row" style="gap:10px">${ic(icon, 16)}${label}</span></button>`;
-  m.innerHTML = it('open', 'ext', 'Open in editor') + it('dRename', 'type', 'Rename') + it('dDup', 'copy', 'Duplicate')
+  m.innerHTML = it('open', 'ext', 'Open in editor') + it('dRename', 'type', 'Rename') + it('dDup', 'copy', 'Duplicate') + (d.motion || d.footage ? '' : it('asLayout', 'layout', 'Use as layout').replace('data-act', 'data-kind="design" data-act'))
     + `<div class="div"></div><div class="cap">Status</div>`
     + DSTATUS.map((st) => `<button type="button" role="menuitemradio" aria-checked="${d.status === st}" class="${d.status === st ? 'on' : ''}" data-act="dStatus" data-id="${d.id}" data-s="${st}"><span>${st}</span>${d.status === st ? ic('check', 14) : ''}</button>`).join('')
     + `<div class="div"></div>` + it('dDel', 'trash', 'Delete', 'neg');
@@ -1353,7 +1353,7 @@ const BKP = {
   tpl: () => {
     const b = brand(), cats = tplCats(b.templates), ro = persist.readOnly;
     const loose = cats.find((c) => !c.name), named = cats.filter((c) => c.name);
-    const card = (t) => `<div class="card tp"><button class="pv" data-act="${(t.versions || []).length ? 'tplVers' : 'fromBTpl'}" data-id="${t.id}" style="border:0">${btThumbV(t, 170, 200)}</button><div class="meta"><b>${esc(t.name)}</b><small>${t.ratio}${(t.versions || []).length ? ' · ' + (t.versions.length + 1) + ' versions' : ''}${tplDraft(t.id) ? ' · <b class="tpl-draft" title="Changes not saved to the template yet">Unsaved edits</b>' : ''}</small>${!t.category && !ro ? `<button class="tcat-add" data-act="rnBTpl" data-id="${t.id}" data-focus="cat">${ic('plus', 13)}Add a category</button>` : ''}<div class="row" style="margin-top:8px;gap:4px"><button class="btn secondary sm grow" data-act="${(t.versions || []).length ? 'tplVers' : 'fromBTpl'}" data-id="${t.id}">Use</button><button class="btn ghost icon sm" data-act="tplVers" data-id="${t.id}" title="Versions" aria-label="Versions of ${esc(t.name)}">${ic('layers', 16)}</button>${ro ? '' : `<button class="btn ghost icon sm" data-act="tplEdit" data-id="${t.id}" title="Edit the design${(t.versions || []).length ? ' and its versions' : ''}" aria-label="Edit the design of ${esc(t.name)}">${ic('pencil', 16)}</button><button class="btn ghost icon sm" data-act="rnBTpl" data-id="${t.id}" title="Rename or change its category" aria-label="Edit ${esc(t.name)}">${ic('type', 16)}</button><button class="btn ghost icon sm" data-act="delBTpl" data-id="${t.id}" title="Delete" aria-label="Delete ${esc(t.name)}">${ic('trash', 16)}</button>`}</div></div></div>`;
+    const card = (t) => `<div class="card tp"><button class="pv" data-act="${(t.versions || []).length ? 'tplVers' : 'fromBTpl'}" data-id="${t.id}" style="border:0">${btThumbV(t, 170, 200)}</button><div class="meta"><b>${esc(t.name)}</b><small>${t.ratio}${(t.versions || []).length ? ' · ' + (t.versions.length + 1) + ' versions' : ''}${tplDraft(t.id) ? ' · <b class="tpl-draft" title="Changes not saved to the template yet">Unsaved edits</b>' : ''}</small>${!t.category && !ro ? `<button class="tcat-add" data-act="rnBTpl" data-id="${t.id}" data-focus="cat">${ic('plus', 13)}Add a category</button>` : ''}<div class="row" style="margin-top:8px;gap:4px"><button class="btn secondary sm grow" data-act="${(t.versions || []).length ? 'tplVers' : 'fromBTpl'}" data-id="${t.id}">Use</button><button class="btn ghost icon sm" data-act="tplVers" data-id="${t.id}" title="Versions" aria-label="Versions of ${esc(t.name)}">${ic('layers', 16)}</button>${ro ? '' : `${t.live ? '' : `<button class="btn ghost icon sm" data-act="asLayout" data-kind="template" data-id="${t.id}" title="Use as layout: fill it from a table" aria-label="Use ${esc(t.name)} as a layout">${ic('layout', 16)}</button>`}<button class="btn ghost icon sm" data-act="tplEdit" data-id="${t.id}" title="Edit the design${(t.versions || []).length ? ' and its versions' : ''}" aria-label="Edit the design of ${esc(t.name)}">${ic('pencil', 16)}</button><button class="btn ghost icon sm" data-act="rnBTpl" data-id="${t.id}" title="Rename or change its category" aria-label="Edit ${esc(t.name)}">${ic('type', 16)}</button><button class="btn ghost icon sm" data-act="delBTpl" data-id="${t.id}" title="Delete" aria-label="Delete ${esc(t.name)}">${ic('trash', 16)}</button>`}</div></div></div>`;
     const section = (c) => `<section class="tlib-sec" id="tcat-${c.name ? cats.indexOf(c) : 'none'}" data-sec="${esc(c.name ? String(cats.indexOf(c)) : 'none')}"><h3 class="tcat-h">${esc(c.name || 'No category')}<span>${c.items.length} template${c.items.length > 1 ? 's' : ''}</span></h3>${!c.name && !ro ? `<p class="tcat-hint">${ic('alert', 14)}<span>The agent finds templates by category: give each of these one (“Add a category” on the card).</span></p>` : ''}<div class="cards">${c.items.map(card).join('')}</div></section>`;
     const shown = [...named, ...(loose ? [loose] : [])];
     const navItem = (val, label, n, extra = '') => `<button class="tlib-ni${val === 'top' ? ' on' : ''}${extra}" data-act="tplCat" data-c="${esc(val)}"><span>${esc(label)}</span><i>${n}</i></button>`;
@@ -6175,7 +6175,7 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
         ['Zoom in', 'plus', clickSel('[data-act=edZoom][data-n="0.1"]')], ['Zoom out', 'minus', clickSel('[data-act=edZoom][data-n="-0.1"]')], ['Fit to screen', 'frame', () => ACT.edFit()], '-',
         ...[['Version history', 'history', '#edHist'], ['Comments', 'cm36', '#edCm36']].filter((x) => $1(x[2])).map(([l, i, q]) => [l, i, clickSel(q)]),
         ['Safe zones', 'frame', clickSel('#edSafe')], ['Grid overlay', 'grid', clickSel('#edGrid')], ...($1('#edRulers') ? [['Rulers', 'frame', clickSel('#edRulers')]] : []), ...($1('#edAll34') ? [['All pages side by side', 'slides', clickSel('#edAll34')]] : []), ...($1('#edVers35') ? [['All versions side by side', 'copy', clickSel('#edVers35')]] : []), '-',
-        ['Search actions', 'search', clickSel('.ed-top [data-act=cmdk]')], ['Preview on networks', 'eye', clickSel('.ed-top [data-act=edPreview]')], ['Schedule', 'clock', clickSel('.ed-top [data-act=edSchedule]')]
+        ...(ED.d && !ED.d.motion && !ED.d.footage ? [['Use as layout', 'layout', () => ACT.asLayout({ dataset: { kind: 'page' } })]] : []), ['Search actions', 'search', clickSel('.ed-top [data-act=cmdk]')], ['Preview on networks', 'eye', clickSel('.ed-top [data-act=edPreview]')], ['Schedule', 'clock', clickSel('.ed-top [data-act=edSchedule]')]
       ];
       const c = document.createElement('div'); c.className = 'ctx'; c.id = 'ctx'; c.dataset.owner = 'more'; c.setAttribute('role', 'menu');
       c.innerHTML = rows.map((x, k) => (x === '-' ? '<hr>' : `<button role="menuitem" data-k="${k}"><span class="ci">${ic(x[1], 16)}${x[0]}</span></button>`)).join('');
@@ -13859,8 +13859,8 @@ installStrategyView({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, s
 installImages({ S, SP, SETS, ACT, AIS, ic, esc, api, user, toast, modal, busy, rerender, ui: { phead, fld, fgrid, acts, sbadge }, scope: runtime.scope }); // Settings → AI images
 /* AI images on the canvas: the prompt beside the selection, and the Agent's generate_image */
 RT.aiImage = installAiImage({ S, ACT, ED, ic, esc, api, user, brand, toast, canEdit, dim, curP, curL, Im, mutate, save: () => save(), redraw: () => edAll(), onSel: (fn) => { const _d = drawSel; drawSel = function () { const r = _d.apply(this, arguments); fn(); return r; }; }, scope: runtime.scope });
-/* thumbnails from video titles (Start from → Thumbnails) */
-installThumbnails({ S, ACT, RT, ic, esc, api, brand, toast, modal, busy, canEdit, rerender, createDesign, reIdPage, fitPage, ensureRatio, RATIOS, thumb, textHeight, syncTree, readImage, tplApi, persist, uid, save: () => save(), scope: runtime.scope });
+/* layouts: a design filled again and again (Start from → Layouts, "Use as layout") */
+installLayouts({ S, ACT, RT, ED, ic, esc, api, brand, toast, modal, busy, canEdit, rerender, createDesign, reIdPage, ensureRatio, RATIOS, thumb, textHeight, syncTree, readImage, tplApi, persist, uid, save: () => save(), curP, scope: runtime.scope });
 installRadar({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, STV, scope: runtime.scope });
 /* a design sent from Content opens with its fill notice: text that found no layer (Copy) and text longer than its box
    (Select). It is a panel over the canvas, not a modal, so Select can show the layer while every row stays; only OK or

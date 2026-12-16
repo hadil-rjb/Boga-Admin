@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import fixture from './fixtures/thumbnails.json';
-import { candidates, fieldsOf, withFields, transfer, problems, lacking, layoutsIn, buildPage, createRun, createSlots, rescale } from './layouts.js';
+import { candidates, fieldsOf, withFields, transfer, problems, lacking, layoutsIn, buildPage, createRun, createSlots, rescale, calmSide } from './layouts.js';
 
 const SIZE = [1280, 720], by = (ls, id) => ls.find((l) => l.id === id);
 /** One line per 10 characters, whatever the size: the text decides its height */
@@ -105,6 +105,13 @@ describe('a page from a row', () => {
   it('new words drop the old mixed styles and turn right to left when they are Arabic', () => {
     const v = { bg: '#000', layers: V.layers.map((l) => (l.id === 't' ? { ...l, runs: [1], rt: 'x' } : l)) }, t = by(make({ Title: 'هل عادت' }, {}, v).page.layers, 't');
     expect(t).toMatchObject({ dir: 'rtl' }); expect(t.runs).toBeUndefined(); expect(t.rt).toBeUndefined();
+  });
+});
+
+describe('the side a background leaves calm', () => {
+  const v = (...l) => ({ layers: [CARD[0], ...l] });
+  it('is the one the design covers most', () => {
+    expect(calmSide(v(CARD[1], { ...CARD[5], x: 700, y: 80, w: 560, h: 640 }), SIZE)).toBe('right'); expect(calmSide(v({ ...CARD[1], x: 0, y: 420, w: 1280, h: 300 }), SIZE)).toBe('bottom'); expect(calmSide(v({ ...CARD[1], x: 340, y: 160, w: 600, h: 400 }), SIZE)).toBe('center');
   });
 });
 
