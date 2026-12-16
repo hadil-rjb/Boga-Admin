@@ -108,6 +108,14 @@ describe('a page from a row', () => {
   });
 });
 
+describe('Arabic words in a layout designed in English', () => {
+  const t = (o, text, v = V) => by(buildPage({ ...v, layers: v.layers.map((l) => (l.id === 't' ? { ...l, font: 'Inter', ...o } : l)) }, { values: { Title: text } }, lines, SIZE, undefined, { arabicFont: 'Tajawal' }).page.layers, 't');
+  it('read from the right, in the brand’s Arabic font', () => {
+    expect(t({}, 'النفط')).toMatchObject({ align: 'right', font: 'Tajawal', dir: 'rtl' }); expect(t({ align: 'center' }, 'النفط')).toMatchObject({ align: 'center', font: 'Tajawal' }); expect(t({}, 'Oil').font).toBe('Inter');
+  });
+  it('a layout already in Arabic keeps its own font and side', () => expect(t({ text: 'هل عادت', align: 'left', font: 'Cairo' }, 'النفط')).toMatchObject({ align: 'left', font: 'Cairo' }));
+});
+
 describe('the side a background leaves calm', () => {
   const v = (...l) => ({ layers: [CARD[0], ...l] });
   it('is the one the design covers most', () => {

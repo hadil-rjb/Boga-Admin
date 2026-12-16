@@ -126,9 +126,10 @@ function room(layers, t, box, [W], size) {
 /**
  * version: { bg, layers } with its fields. values: { field: text } ('' hides it, none keeps the layout's words);
  * pictures: { field: url }. measure(layer) → the height of its text. sync(page): the engine's auto layout.
+ * arabicFont: for Arabic words in a text designed in another script.
  * → { page, long: the texts that don't fit }
  */
-export function buildPage(version, { values = {}, pictures = {} }, measure, size, sync) {
+export function buildPage(version, { values = {}, pictures = {} }, measure, size, sync, { arabicFont } = {}) {
   const layers = JSON.parse(JSON.stringify(version.layers)).map(forget), L = new Map(layers.map((l) => [l.id, l])), fields = fieldsOf(layers), was = new Map(layers.map((l) => [l.id, { x: l.x, y: l.y, w: l.w, h: l.h }])), long = new Set();
   fields.filter((f) => f.kind !== 'text' && pictures[f.name]).forEach((f) => {
     const l = L.get(f.layer); if (f.kind === 'ai' && (l.role === 'thumb-bg' || fillsPage(l, size))) { Object.assign(l, { x: 0, y: 0, w: size[0], h: size[1] }); delete l.rot; } else if (fillsPage(l, size)) Object.assign(l, { x: 0, y: 0, w: size[0], h: size[1] });
@@ -144,7 +145,8 @@ export function buildPage(version, { values = {}, pictures = {} }, measure, size
       t.hidden = true; const next = Math.min(...under.map((l) => was.get(l.id).y)), above = b ? layers.filter((l) => { const p = was.get(l.id); return l !== t && l !== b && p.y + p.h <= top + 2 && inside(p, was.get(b.id)); }).map((l) => was.get(l.id).y + was.get(l.id).h) : [];
       grow = under.length ? top - next : above.length ? Math.max(...above) - top - h0 : -h0;
     } else {
-      t.text = text; delete t.rt; delete t.runs; if (ARABIC.test(text)) t.dir = 'rtl'; else delete t.dir; t.size = size0;
+      const turned = ARABIC.test(text) && !ARABIC.test(t.text); t.text = text; delete t.rt; delete t.runs; if (ARABIC.test(text)) t.dir = 'rtl'; else delete t.dir;
+      if (turned) { if ((t.align || 'left') === 'left') t.align = 'right'; if (arabicFont) t.font = arabicFont; } t.size = size0;
       const grows = !!b || auto, max = grows ? Math.max(MAX_LINES, n0) : Math.max(n0, Math.floor((o.h + 1) / (size0 * lh))), min = Math.ceil(size0 * MIN_SIZE), lines = () => Math.round(measure(t) / (t.size * lh));
       if (n0 === 1 && !auto && lines() > 1) Object.assign(t, room(layers, t, b, size, size));
       while (lines() > max && t.size > min) t.size--;

@@ -113,19 +113,19 @@ export function installLayouts(ctx) {
   function pageOf(l, it, i) {
     const v = versionOf(l, it); if (!v) return { page: { bg: '#0b1220', layers: [] }, long: [], gone: true, ratio: (l && l.ratio) || '1:1' };
     const ai = l.fields.find((f) => f.kind === 'ai'), url = it.options[i].url, k = JSON.stringify([v.id, rev(v), it.values, it.own, url]); if (pages.has(k)) return pages.get(k);
-    const r = { ...buildPage(v, { values: it.values, pictures: { ...it.own, ...(ai && url ? { [ai.name]: url } : {}) } }, textHeight, sizeOf(v.ratio), syncTree), ratio: v.ratio };
+    const r = { ...buildPage(v, { values: it.values, pictures: { ...it.own, ...(ai && url ? { [ai.name]: url } : {}) } }, textHeight, sizeOf(v.ratio), syncTree, { arabicFont: (B().fonts || {}).arabic || 'Cairo' }), ratio: v.ratio };
     if (pages.size > 160) pages.clear(); pages.set(k, r); return r;
   }
   const keyOf = (l, it) => JSON.stringify([it.version, rev(versionOf(l, it)), it.values, it.own, it.options[it.pick].url]);
   // a font that arrives changes the measures: build again
   try { document.fonts.addEventListener('loadingdone', () => { pages.clear(); if (open() && W.step === 'results') mine().run.items.forEach((it) => drawOptions(it.id)); }); } catch (e) { /* no font events */ }
-  async function fontsOf(l, it) { const v = versionOf(l, it); if (!v || !document.fonts) return; await Promise.all(fieldsOf(v.layers).filter((f) => f.kind === 'text').map((f) => { const t = v.layers.find((x) => x.id === f.layer); return document.fonts.load(`${t.weight || 400} ${t.size || 40}px '${t.font}'`, it.values[f.name] || 'A').catch(() => {}); })); }
+  async function fontsOf(l, it) { if (!document.fonts) return; await Promise.all(pageOf(l, it, it.pick).page.layers.filter((t) => t.type === 'text' && !t.hidden && t.font).map((t) => document.fonts.load(`${t.weight || 400} ${t.size || 40}px '${t.font}'`, String(t.text || 'A')).catch(() => {}))); }
 
   /* ---------- the window ---------- */
   function show(step, p = {}) {
     if (!canEdit()) return; const b = brand(); if (open()) W.close();
     Object.assign(W, { bid: b.id, lid: null, form: null, ...p, step });
-    W.close = modal(`<div class="mh"><button type="button" class="btn ghost icon sm" data-th="back" id="lyBack" aria-label="All layouts" title="All layouts">${ic('back', 18)}</button><h2 id="thH"></h2><button type="button" class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div><div class="mb th"></div><div class="mf th-foot" hidden></div>`, { onMount: (bg) => { W.el = bg; const m = $('.modal', bg); m.classList.add('xl'); m.setAttribute('aria-labelledby', 'thH'); m.tabIndex = -1; wire(bg); }, onClose: () => { flush(); W.el = null; } });
+    W.close = modal(`<div class="mh"><button type="button" class="btn ghost icon sm" data-th="back" id="lyBack" aria-label="All layouts" title="All layouts">${ic('chevL', 18)}</button><h2 id="thH"></h2><button type="button" class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div><div class="mb th"></div><div class="mf th-foot" hidden></div>`, { onMount: (bg) => { W.el = bg; const m = $('.modal', bg); m.classList.add('xl'); m.setAttribute('aria-labelledby', 'thH'); m.tabIndex = -1; wire(bg); }, onClose: () => { flush(); W.el = null; } });
     draw();
   }
   async function models() { try { W.models = await RT.aiImage.ready(true); } catch (e) { W.models = W.models || []; toast(e.message); } if (!W.models.includes(W.model)) W.model = modelsFor(W.models, false, null).cur; if (open() && W.step === 'fill') drawFill(); }
