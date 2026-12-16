@@ -43,6 +43,7 @@ export async function generateCloudflare(token: string, o: { account: string; pr
   const [a, b] = o.ratio.split(":").map(Number), square = Math.abs(a / b - 1) < 0.02, extend = !!o.wide && a / b > 1.2 && a / b < 2.9;
   // first words weigh most: where the subject must stand for what happens next
   const prompt = square ? o.prompt : extend ? `The whole subject is in the middle of the frame, complete, with a margin all around; the left and right edges are empty darkness. ${o.prompt}`
+    : a / b > 0.74 && a / b < 1.35 ? `The whole subject is in the middle of the frame, with a small margin around it. ${o.prompt}` // a post: hardly cut
     : `Wide shot from a distance, the whole subject is small in the middle of the frame, with large empty space ${a > b ? "above and below" : "on the left and right"}. ${o.prompt}`;
   // only fields of its schema: the live API refuses any other ("seed", although its docs show one). 4 steps, what this model is made for: 8 look
   // hardly better and halve the number of free images a day

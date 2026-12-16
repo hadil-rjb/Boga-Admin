@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkKeySaved, createSession, hexColors, MAX_KEPT, postPrompt, shapesFor, type ImageOut, type ImageReq } from "./image-gen";
+import { checkKeySaved, createSession, hexColors, MAX_KEPT, postPrompt, type ImageOut, type ImageReq } from "./image-gen";
 
 const req: ImageReq = { prompt: "a boat", provider: "flux", ratio: "16:9", style: true };
 const out = (i: number): ImageOut => ({ image: "data:" + i, width: 1, height: 1, model: "m", left: 20 - i });
@@ -42,10 +42,6 @@ it("a cover can be finished with a picture of the app, then made again by a paid
   s.retry(1); expect(m.q).toHaveLength(1); s.retry(1, "gemini"); expect(s.get().slots[0]).toMatchObject({ state: "loading", out: undefined, req: { provider: "gemini" } });
 });
 describe("helpers", () => {
-  it("puts the design's own shape first, once, within what can be generated", () => {
-    expect(shapesFor({ ratio: "1080:1350", label: "This design" }, ["1:1", "4:5"]).map((x) => x.ratio)).toEqual(["1080:1350", "1:1"]);
-    expect(shapesFor({ ratio: "4000:500", label: "x" }, [])[0].ratio).toBe("3:1");
-  });
   it("writes a first prompt from the biggest text, or nothing", () => {
     expect(postPrompt([{ text: "small", size: 10 }, { text: "CPI day", size: 90 }])).toMatch(/about: CPI day\. small\./);
     expect(postPrompt([{ text: " ", size: 10 }])).toBe("");

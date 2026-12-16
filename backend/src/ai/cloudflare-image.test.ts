@@ -13,7 +13,8 @@ describe("free images (Cloudflare)", () => {
     await generateCloudflare("tok-123456", { account: ACC, prompt: "A boat.", ratio: "1:1" }, f);
     expect([r.width, r.height]).toEqual([1024, 576]);
     expect(sent[0].u).toBe(`https://api.cloudflare.com/client/v4/accounts/${ACC}/ai/run/@cf/black-forest-labs/flux-1-schnell`);
-    expect(sent[0].body.prompt).toMatch(/^Wide shot.*above and below\. A boat\.$/); expect(sent[1].body).toEqual({ prompt: "A boat.", steps: 4 }); expect(Object.keys(sent[0].body)).toEqual(["prompt", "steps"]);
+    expect(sent[0].body.prompt).toMatch(/^Wide shot.*above and below\. A boat\.$/); expect(sent[1].body).toEqual({ prompt: "A boat.", steps: 4 });
+    await generateCloudflare("tok-123456", { account: ACC, prompt: "A boat.", ratio: "4:5" }, f); expect(sent[2].body.prompt).toMatch(/small margin around it\. A boat/); expect(sent[2].body.prompt).not.toMatch(/distance/); expect(Object.keys(sent[0].body)).toEqual(["prompt", "steps"]);
   });
   it("widens a dark square without cutting it, and falls back to a crop when the edges are light", async () => {
     const make = async (bg: string) => (await sharp({ create: { width: 1024, height: 1024, channels: 3, background: bg } }).composite([{ input: await sharp({ create: { width: 100, height: 1000, channels: 3, background: "#ff2030" } }).png().toBuffer(), left: 462, top: 12 }]).png().toBuffer()).toString("base64");

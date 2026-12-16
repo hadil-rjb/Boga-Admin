@@ -5029,3 +5029,35 @@ button.ct-slot:hover,button.ct-slot:focus-visible{color:var(--accent);border-col
 :where([data-ws="social"]) .ig4 .prov :is(b,span){white-space:nowrap}
 :where([data-ws="social"]) .ig4 .prov em{font-style:normal;font-weight:500;color:var(--pos)}
 }
+@layer components {
+/* AI images on the canvas (studio/ai-image.js): the prompt beside the selection, the shimmer while a picture is made */
+:where([data-ws="social"]){
+.aib{position:fixed;z-index:72;width:min(520px,calc(100vw - 20px));padding:12px;border:1px solid var(--border);border-radius:16px;background:var(--surface);box-shadow:0 12px 40px rgba(15,23,42,.28);animation:aib .14s ease-out}
+.aib[hidden]{display:none}@keyframes aib{from{opacity:0;transform:translateY(4px)}}
+.aib-q{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:26px;height:26px;border-radius:7px;color:var(--text-3)}.aib-q:hover{background:var(--pill);color:var(--text-1)}
+.aib textarea{display:block;width:calc(100% - 26px);min-height:48px;max-height:180px;padding:4px 4px 8px;border:0;outline:0;resize:none;background:none;color:var(--text-1);font:400 15px/1.45 var(--sans);field-sizing:content}.aib textarea::placeholder{color:var(--text-3)}
+.aib-r{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.aib-m{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:9px;font-size:13px;font-weight:500;color:var(--text-2);background:var(--pill);white-space:nowrap}.aib-m.on{color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.aib-c{display:flex}.aib-c i{width:13px;height:13px;border-radius:50%;border:1.5px solid var(--surface);margin-left:-5px}.aib-c i:first-child{margin-left:0}.aib-m:not(.on) .aib-c{filter:grayscale(1);opacity:.5}
+.aib select{height:32px;max-width:170px;padding:0 4px;border:0;border-radius:9px;background:none;color:var(--text-1);font:500 13px var(--sans);cursor:pointer}.aib select:hover{background:var(--pill)}
+.aib-go{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--accent);color:#fff}.aib-go:disabled{background:var(--pill);color:var(--text-3);cursor:default}
+.aib-x:not(:empty){display:flex;flex-direction:column;gap:8px;margin-top:10px}.aib-x p{margin:0;font-size:13px;color:var(--text-2)}.aib-x p.bad{color:var(--neg)}.aib-x p button{color:var(--accent);font-weight:500}
+.aib-i{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--border);border-radius:8px;font-size:12.5px;color:var(--text-2)}.aib-i:hover{background:var(--icon);color:var(--text-1)}
+.aib-p{display:flex;gap:8px}.aib-p button,.aib-p i{width:72px;height:72px;border-radius:10px;overflow:hidden;border:2px solid transparent;padding:0}.aib-p button.on{border-color:var(--accent)}.aib-p img{width:100%;height:100%;object-fit:cover;display:block}
+.aib :is(button,select):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.aib .spin{width:15px;height:15px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:aispin .8s linear infinite}@keyframes aispin{to{transform:rotate(360deg)}}
+.ftb .aib-t{display:inline-flex;align-items:center;gap:6px;padding:0 10px;color:var(--accent);font-weight:500;white-space:nowrap}
+.aiw{position:absolute;pointer-events:none;z-index:5;background:linear-gradient(100deg,rgba(148,163,184,.25) 30%,rgba(255,255,255,.55) 50%,rgba(148,163,184,.25) 70%) 0 0/200% 100%;animation:aiw 1.5s linear infinite}@keyframes aiw{from{background-position:200% 0}to{background-position:0 0}}
+}
+@media (prefers-reduced-motion:reduce){.aib,.aiw{animation:none}}
+}
+@layer components {
+/* Uploads → Backgrounds, made from the brand */
+:where([data-ws="social"]){
+.ed-panel>.btn,.ed-panel>.drop{flex-shrink:0}
+.upb{gap:10px}.upb-i{display:flex;flex-direction:column;gap:5px;padding:0;text-align:left;min-width:0}
+.upb-i i{display:block;aspect-ratio:1.5;border:1px solid var(--border);border-radius:12px;transition:box-shadow .15s}.upb-i:hover i{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 14%,transparent)}.upb-i.on i{box-shadow:0 0 0 2px var(--accent)}
+.upb-i span{padding:0 2px;font-size:11.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.upb-i:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:12px}
+.upb-all{color:var(--accent);font:500 12px var(--sans);letter-spacing:0;text-transform:none}.upb-all:hover{text-decoration:underline}
+}
+}

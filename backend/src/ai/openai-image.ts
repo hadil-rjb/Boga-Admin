@@ -23,8 +23,9 @@ export function mapOpenAiError(status: number, body: any): HttpException {
 }
 
 async function call(f: FetchLike, path: string, key: string, init: RequestInit) {
+  const form = init.body instanceof FormData; // fetch writes the multipart header itself
   let res: Response;
-  try { res = await f(BASE + path, { ...init, headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" } }); }
+  try { res = await f(BASE + path, { ...init, headers: { Authorization: `Bearer ${key}`, ...(form ? {} : { "Content-Type": "application/json" }) } }); }
   catch (e: any) { throw new BadGatewayException(/Abort|Timeout/.test(e?.name) ? "OpenAI took too long to respond" : "Could not reach OpenAI"); }
   const body: any = await res.json().catch(() => ({}));
   if (!res.ok) throw mapOpenAiError(res.status, body);
@@ -48,8 +49,13 @@ export function openAiSize(ratio: string, model: string) {
   return r > 1.2 ? "1536x1024" : r < 0.83 ? "1024x1536" : "1024x1024";
 }
 
-export async function generateOpenAi(key: string, o: { model: string; prompt: string; ratio: string; signal?: AbortSignal }, f: FetchLike = fetch) {
-  const j = await call(f, "/images/generations", key, { method: "POST", signal: o.signal, body: JSON.stringify({ model: o.model, prompt: o.prompt, size: openAiSize(o.ratio, o.model), quality: "medium", n: 1 }) });
+export async function generateOpenAi(key: string, o: { model: string; prompt: string; ratio: string; source?: Buffer; signal?: AbortSignal }, f: FetchLike = fetch) {
+  const size = openAiSize(o.ratio, o.model); let body: string | FormData = JSON.stringify({ model: o.model, prompt: o.prompt, size, quality: "medium", n: 1 });
+  if (o.source) { // an edit: the picture travels as a file
+    body = new FormData(); for (const [k, v] of Object.entries({ model: o.model, prompt: o.prompt, size, quality: "medium" })) body.append(k, v);
+    body.append("image[]", new Blob([new Uint8Array(o.source)], { type: "image/png" }), "image.png");
+  }
+  const j = await call(f, o.source ? "/images/edits" : "/images/generations", key, { method: "POST", signal: o.signal, body });
   const b64 = j.data?.[0]?.b64_json;
   if (!b64) throw new BadGatewayException("OpenAI did not return an image");
   return { ...(await toCover(Buffer.from(b64, "base64"), o.ratio)), model: o.model };

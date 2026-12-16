@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { InjectModel } from "@nestjs/mongoose";
 import { InferenceClient } from "@huggingface/inference";
 import { Model } from "mongoose";
+import sharp from "sharp";
 import { Article, ArticleDocument } from "../articles/article.schema";
 import { decrypt } from "../common/crypto";
 import { Actor } from "../share/activity.service";
@@ -14,6 +15,16 @@ import { CLOUDFLARE_MODEL, generateCloudflare } from "./cloudflare-image";
 import { GEMINI_IMAGE_DEFAULT, generateGemini } from "./gemini-image";
 import { composePrompt, generateCover, HF_DEFAULT_MODEL, HfLike, splitCoverPrompt } from "./hf";
 import { FetchLike, generateOpenAi, OPENAI_IMAGE_DEFAULT } from "./openai-image";
+
+/** The picture to edit, checked and as PNG, 1536 px at most, within the shapes the providers take (cropped in the middle) */
+async function editSource(dataUrl: string) {
+  const raw = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
+  try {
+    const m = await sharp(raw).metadata(), r = m.width! / m.height!, w = r > 3 ? m.height! * 3 : m.width!, h = r < 1 / 3 ? m.width! * 3 : m.height!;
+    const { data, info } = await sharp(raw).resize({ width: Math.floor(w), height: Math.floor(h), fit: "cover" }).resize({ width: 1536, height: 1536, fit: "inside", withoutEnlargement: true }).png().toBuffer({ resolveWithObject: true });
+    return { buf: data, width: info.width, height: info.height };
+  } catch { throw new BadRequestException("This picture could not be read"); }
+}
 
 export const HOURLY_LIMIT = 20;
 export const MAX_AT_ONCE = 4;
@@ -66,10 +77,17 @@ export class ImageGenService {
       if (!s || !key) throw new BadRequestException(`${{ flux: "FLUX", openai: "OpenAI", gemini: "Google Gemini", cloudflare: "Cloudflare" }[p]} isn't set up yet. Add its key in Settings → AI images`);
       const parts = splitCoverPrompt(dto.prompt), blog = dto.use !== "social", styled = dto.style !== false;
       if (parts.subject.length < 3) throw new BadRequestException("Describe the image first");
+      if (dto.image) { // a change to an existing picture: its own look is kept, so no brand style is added
+        if (p !== "gemini" && p !== "openai") throw new BadRequestException("Editing a picture needs Google Gemini or OpenAI. The free models can only make new ones");
+        const source = await editSource(dto.image), ratio = `${source.width}:${source.height}`, o = { prompt: dto.prompt, ratio, source: source.buf, signal: AbortSignal.timeout(240_000) };
+        sent = true;
+        const out = p === "gemini" ? await generateGemini(key, { ...o, model: s.geminiImageModel || GEMINI_IMAGE_DEFAULT }, this.fetch) : await generateOpenAi(key, { ...o, model: s.openaiImageModel || OPENAI_IMAGE_DEFAULT }, this.fetch);
+        return await this.answer(out, ratio, [], false, uid);
+      }
       const profile = blog ? s.coverProfile : null, ratio = dto.ratio ?? parts.ratio ?? profile?.ratio ?? "16:9";
       const palette = !styled ? [] : blog ? profile?.palette ?? [] : dto.palette ?? [];
       const avoid = [parts.avoid, styled && blog ? s.imageNegative : ""].filter(Boolean).join(", ");
-      let prompt = composePrompt(parts.subject, styled && blog ? s.imageKeywords : "", palette);
+      let prompt = composePrompt(parts.subject, !styled ? "" : blog ? s.imageKeywords : dto.look, palette);
       sent = true; // from here the provider may charge for it
       if (p === "cloudflare") { // FLUX: no "avoid" list
         const out = await generateCloudflare(key, { account: s.cloudflareAccountId, prompt, ratio, wide: blog && styled, signal: AbortSignal.timeout(120_000) }, this.fetch);

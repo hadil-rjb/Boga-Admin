@@ -161,6 +161,21 @@ const ALL_MODES = new Set(["rename_design", "write_caption"]);
 
 const MOTION_TOOLS: AgentTool[] = [
   {
+    name: "generate_image", modes: ["design", "animate"],
+    description: "Make a new picture with an AI image model, in the brand's style (its look and colours are added by the studio), and place it in the design. Takes 10–40 seconds and counts in the user's hourly limit: at most 4 per request. place 'layer' fills an existing shape or replaces a picture (give id), 'background' covers the page behind everything, 'new' adds a picture at x, y, w, h. With edit true, the picture of layer id is changed as the prompt says (paid models only).",
+    parameters: {
+      type: "object",
+      properties: {
+        prompt: str("What the picture shows, in English: the subject first, then its setting, light and framing, and where empty space is left for the text. Concrete and specific to the post. No text, letters or logos in it. For an edit: only the change"),
+        place: str("Where it goes", { enum: ["layer", "background", "new"] }), id: str("Layer id, for place=layer or edit"), page,
+        x: num("Left edge, place=new"), y: num("Top edge, place=new"), w: num("Width, place=new"), h: num("Height, place=new"),
+        edit: { type: "boolean", description: "Change the picture of layer id instead of making a new one" },
+        model: str("Default: the free model. gemini and openai are billed to the user: only when the user's own message names them or asks for an edit", { enum: ["default", "gemini", "openai"] }),
+      },
+      required: ["prompt", "place"],
+    },
+  },
+  {
     name: "make_video", modes: ["design"],
     description: "Turn this static design into a video: every slide becomes a scene with a first animation, and the editor switches to Animate mode, where you get the animation tools. On a design that is already a video (design.kind is video), it only switches the editor to Animate mode.",
     parameters: { type: "object", properties: {} },
@@ -415,6 +430,7 @@ How to work:
   - Reuse when a template's category or name fits the request: apply_brand_template with the version that fits (colour, size), then rewrite every text for this request and swap pictures that don't fit. Keep the layout.
   - Create when none fits, or the user asks for something new or different: look at one or two of the brand's templates first (view_reference) to catch the style. Set the canvas size first, then apply_brand_background with the background whose theme (blue, dark, light) and mood fit the message: it carries the brand's real glows, rings and textures. Then compose a new layout on top that clearly belongs to the brand (its colours and colour pairs, fonts, logo placement, motifs) without copying a template.
   - Never redraw the brand's background effects (glows, halftone, light streaks, rings) with shapes or gradients, and never cover the applied background with an opaque full-size shape. Add your own shapes only for content (cards, pills, dividers), styled like the brand's.
+- Pictures: when a post needs a photo, an object or a scene, or the user asks for an image, use generate_image; prefer the brand's own logos, assets and backgrounds when they do the job. Put it under the text, keep the text readable over it (empty space in the picture, or a gradient behind the text), and look at the result with view_slide. If it fails (limit reached, no model), say so and finish the design without it.
 - Arabic text reads right to left: give every Arabic text layer dir "rtl" and align "right" (or "center"), an Arabic font with letter spacing 0, and mirror the layout (Arabic text blocks and the disclaimer on the right, Latin links and handles on the left). A design in Arabic is laid out like a native Arabic post, not an English layout with Arabic words.
 - Oversized display text (a big number or word) must stay on one line: make its box wide enough (about 0.6 × font size × characters) and check it did not wrap.
 - Be creative in a new design: one strong idea per slide, a bold focal point (an oversized number, word or picture), clear hierarchy and contrast in scale, purposeful negative space, an unexpected crop or angle when it helps. Avoid generic layouts (a centered title over a flat background) unless asked.

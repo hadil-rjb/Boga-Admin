@@ -135,6 +135,10 @@ export class ImageDto {
   /** false: the prompt alone, without the brand look */
   @IsOptional() @IsBoolean() style?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(6) @Matches(/^#[0-9a-f]{6}$/i, { each: true }) palette?: string[];
+  /** Social images: the brand's look in words (its design system), put before the prompt */
+  @IsOptional() @IsString() @MaxLength(600) look?: string;
+  /** A picture to change: the prompt is then the edit. Gemini and OpenAI only */
+  @IsOptional() @IsString() @MaxLength(9_000_000) @Matches(/^data:image\/(png|jpeg|webp);base64,/) image?: string;
 }
 export class TestImagesDto {
   @IsIn(IMAGE_PROVIDERS) provider: ImageProvider;

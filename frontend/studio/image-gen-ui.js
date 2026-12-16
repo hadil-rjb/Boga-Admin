@@ -1,24 +1,8 @@
 /* ============================================================
-   Studio AI images: the generator window (React, components/ImageGen.tsx, hosted by components/social/StudioImages.tsx)
-   opened from the editor's Uploads panel, and Settings → AI images. installImages(ctx) adds both.
-   The window is asked for with a "studio:image" event; the chosen image comes back through `apply`.
+   Studio → Settings → AI images: the keys and models shared with Blog Admin (the prompt on the canvas is ai-image.js).
    Keys are saved by the API (encrypted) and never come back: the view only has hasKey and the last 4 characters.
    ============================================================ */
-import { backgroundOf } from './brand-elements.js';
-import { checkKeySaved, hexColors, postPrompt } from '../lib/image-gen';
-
-/** Layers with `img` as the page's background: over what already covers the page, under the content. Replaces the last one. */
-export function placeBackground(layers, img, size) {
-  const [W, H] = size, L = layers.filter((l) => !l.aiBg), under = new Set(backgroundOf(L, size).map((l) => l.id));
-  const covers = (l) => !l.pid && ['rect', 'image'].includes(l.type) && !l.rot && !l.mask && l.x <= 1 && l.y <= 1 && l.x + l.w >= W - 1 && l.y + l.h >= H - 1 && !L.some((x) => x.pid === l.id);
-  let i = 0; while (i < L.length && (L[i].bgOf || under.has(L[i].id) || covers(L[i]))) i++;
-  return [...L.slice(0, i), { ...img, x: 0, y: 0, w: W, h: H, r: 0, name: 'AI background', locked: true, aiBg: true }, ...L.slice(i)];
-}
-/** Centered, at most 70% of the page either way */
-export function fitInside([w, h], [W, H]) {
-  const k = Math.min((W * 0.7) / w, (H * 0.7) / h), nw = Math.round(w * k), nh = Math.round(h * k);
-  return { x: Math.round((W - nw) / 2), y: Math.round((H - nh) / 2), w: nw, h: nh };
-}
+import { checkKeySaved } from '../lib/image-gen';
 
 const PROV = {
   flux: { n: 'FLUX Schnell', sub: 'Default', view: 'hf', key: 'hfKey', model: 'hfModel', clear: 'hf', ph: 'hf_…', c: '#111827', l: 'F', help: 'Runs on Hugging Face. Create a fine-grained token at huggingface.co/settings/tokens with the “Inference Providers” permission. Images use Hugging Face credits: free accounts have to buy some first.' },
@@ -28,25 +12,8 @@ const PROV = {
 };
 
 export function installImages(ctx) {
-  const { S, SP, SETS, ACT, AIS, ED, ic, esc, api, user, brand, toast, modal, busy, canEdit, dim, curP, Im, addLayer, mutate, rerender, ui, scope } = ctx;
+  const { S, SP, SETS, ACT, AIS, ic, esc, api, user, toast, modal, busy, rerender, ui, scope } = ctx;
   const { document, window } = scope, $ = (q, r = document) => r.querySelector(q);
-
-  /* ---------- the window ---------- */
-  ACT.edAiImage = () => {
-    if (!canEdit() || !ED.d) return;
-    const d = ED.d, [w, h] = dim(), b = brand();
-    const texts = curP().layers.filter((l) => l.type === 'text' && !l.hidden).map((l) => ({ text: String(l.text || '').replace(/<[^>]+>/g, ' '), size: +l.size || 0 }));
-    window.dispatchEvent(new CustomEvent('studio:image', { detail: {
-      id: d.id, name: d.name || 'Untitled design', brand: b.name, ratio: `${w}:${h}`, palette: hexColors(b.colors || []), prompt: postPrompt(texts), admin: user.role === 'admin',
-      openSettings: () => { S.set.sec = 'images'; window.location.hash = '#/settings'; },
-      apply: (how, url, iw, ih) => {
-        if (ED.d !== d) throw new Error('This design was closed. Open it again to add the image');
-        const fill = `url(${url}) center/cover`;
-        if (how === 'bg') { mutate(() => { curP().layers = placeBackground(curP().layers, Im(0, 0, w, h, fill), [w, h]); ED.sel = null; }); toast('Background set. It is locked: unlock it in Layers to move it'); }
-        else { const p = fitInside([iw, ih], [w, h]); addLayer(Im(p.x, p.y, p.w, p.h, fill, { name: 'AI image', r: 24 })); toast('Image added to the design'); }
-      },
-    } }));
-  };
 
   /* ---------- Settings → AI images (the same settings as Blog Admin → Settings → AI images) ---------- */
   SETS.splice(SETS.findIndex(([k]) => k === 'ai') + 1, 0, ['images', 'AI images', 'image']);
@@ -72,7 +39,7 @@ export function installImages(ctx) {
       (owner ? ui.fgrid((p === 'cloudflare' ? ui.fld('Cloudflare Account ID', `<input class="inp" id="igAcc" autocomplete="off" spellcheck="false" aria-label="Cloudflare Account ID" placeholder="32 letters and digits" value="${esc(cur.account || '')}">`, { full: 1 }) : '') +
         ui.fld(`${P.n} key`, `<div class="inrow"><input class="inp" id="igKey" type="password" autocomplete="off" spellcheck="false" aria-label="${P.n} key" placeholder="${cur.hasKey ? 'Paste a new key to replace the saved one' : P.ph}"><button class="btn secondary" data-act="igSave">${cur.hasKey ? 'Replace key' : 'Save key'}</button>${cur.hasKey ? '<button class="btn secondary" data-act="igTest">Test</button><button class="btn ghost" data-act="igRemove" style="color:var(--neg)">Remove</button>' : ''}</div><p class="hint" id="igMsg">${cur.hasKey ? `Key saved ••••${esc(cur.last4)}. ` : ''}${P.help}</p>`, { full: 1 }) +
         (P.model ? ui.fld(`${P.n} model`, `<select class="field" id="igModel" ${cur.hasKey ? '' : 'disabled'}>${ids.map((id) => `<option ${id === cur.model ? 'selected' : ''}>${esc(id)}</option>`).join('')}</select>`, { full: 1, hint: p === 'flux' ? 'FLUX.1-schnell is the default. Check another model’s licence before commercial use.' : 'Image models your key can use.' }) : '')) : '') +
-      `<div class="ai-uses"><b>Where it’s used</b><ul><li>${ic('upload', 15)}<span><b>Studio → Uploads → Generate with AI</b>: images in your brand’s colors, at the design’s size.</span></li><li>${ic('doc', 15)}<span><b>Blog Admin → an article’s cover image</b>: covers that match your previous ones.</span></li></ul></div>`;
+      `<div class="ai-uses"><b>Where it’s used</b><ul><li>${ic('upload', 15)}<span><b>Studio</b>: select a shape or a picture and choose <b>Make image</b> or <b>Edit image</b>, in your brand’s style. The Agent makes images too.</span></li><li>${ic('doc', 15)}<span><b>Blog Admin → an article’s cover image</b>: covers that match your previous ones.</span></li></ul></div>`;
   };
   const put = async (body) => { AIS.view = await api('/ai/settings', { method: 'PUT', body }); };
   Object.assign(ACT, {

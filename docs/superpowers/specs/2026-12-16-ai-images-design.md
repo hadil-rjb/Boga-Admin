@@ -76,3 +76,9 @@ logos change at once, the picture with the next image. "Generate another prompt"
 Two images per click; when large 3D logos are the subject, one of them is the stage drawn by the app.
 
 The prompt is saved in the article at each generation (only that field; other edits wait for Save). A new article keeps it until its first save.
+
+## Changed later: images on the canvas of the Studio, as in Figma, and for the Agent
+- The generator window is gone. A prompt beside the selection (`studio/ai-image.js`): *Make image* fills a shape or the page's background,
+  *Edit image* changes a picture (Gemini and OpenAI only). x1 / x2 / x4, model picker, brand style on by default, one Undo per image.
+- Brand style: `brandLook` turns the design system's imagery and summary into directions (no fonts, logos, footers), `brandColors` its colours.
+- Agent: `generate_image` (layer, background or new; edit). Free model by default; a paid one only when the user asks. Four per request.
