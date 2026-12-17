@@ -78,3 +78,11 @@ Import from Figma cards (the Templates tab and the Import menu have them).
   shared name alone isn't enough.
 - A short name tag that goes with a person's photo names the version, even when each import gave the same photo a new address.
 - A wide layout is called Thumbnail or Landscape; a sentence is never used as a layout's name.
+
+## Make layouts from the selection (2026-12-17)
+- **Make layouts** is next to Make versions when designs are selected. The Layouts window only lists layouts; "Find more layouts"
+  is gone, and its "Select designs" button starts a selection in Studio.
+- The versions' column is named by what tells them apart: Presenter, Label, Color, Language, else Version. With presenters, the
+  select changes the photo and the name tag together, so the tag is never typed.
+- If the designs are in layouts Studio made before and it now finds better ones, it asks before replacing them. Versions of the
+  replaced layouts are kept in the new ones. If nothing would change, it just opens the layout.

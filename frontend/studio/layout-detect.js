@@ -132,6 +132,8 @@ function versionName(d, i, c, group, base) {
 const free = (name, used) => { let n = name; for (let k = 2; used.has(low(n)); k++) n = `${name} ${k}`; used.add(low(n)); return n; };
 const SHAPE = (s) => { const r = s[0] / s[1]; return r > 1.2 ? (s[0] <= 1280 ? 'Thumbnail' : 'Landscape') : r > 0.9 ? 'Square post' : r > 0.7 ? 'Portrait post' : 'Story'; };
 
+/** A design has the composition of this layout */
+export const fits = (design, layout, size = sizeOf) => { const read = (d) => ({ ...d, parts: parts(d.page.layers || []), size: size(d.ratio) }), d = read(design); return !!main(d) && layout.versions.some((v) => { const x = read({ name: '', ratio: v.ratio, page: v }); return !!main(x) && likeness(x, d) > 0; }); };
 /**
  * designs: [{ name, ratio, page: { bg, layers }, family?, also? }]. family: designs that are versions of one another; also: other
  * versions of the same template, only to compare with. layouts: those of the brand (layoutsIn); taken: names already used.
@@ -155,7 +157,7 @@ export function detectLayouts(designs, { layouts = [], taken = [], size = sizeOf
   });
   groups.forEach((g) => {
     const lines = (d) => { const h = main(d); return h.h / ((h.size || 40) * (h.lh || 1.2)); }, m = [...g].sort((a, b) => (isArabic(a) - isArabic(b)) || lines(b) - lines(a) || words(main(b)).length - words(main(a)).length || a.i - b.i)[0], c = compare(m, g), more = g.flatMap((d) => (d.also || []).map((x) => read(x, -1)).filter((x) => x && likeness(m, { ...x, family: 'also' }) >= 0 && x.ratio === m.ratio)), still = new Set((more.length ? compare(m, [...g, ...more]) : c).still.map((l) => l.id)), cands = candidates(m.page.layers.map(bare), m.size), by = (l) => cands.find((x) => x.layer === l.id);
-    let fields = g.length > 1 && c.fields.some((f) => f.kind === 'text') || c.proof ? [{ l: c.head, kind: 'text' }, ...c.fields].map((f) => by(f.l) && { ...by(f.l), kind: f.kind }).filter(Boolean) : cands.filter((x) => x.on && !still.has(x.layer));
+    let fields = g.length > 1 && c.fields.some((f) => f.kind === 'text') || c.proof ? [{ l: c.head, kind: 'text' }, ...c.fields].map((f) => by(f.l) && { ...by(f.l), kind: f.kind }).filter(Boolean) : cands.filter((x) => x.on && !still.has(x.layer) && ![...c.look].some((l) => l.id === x.layer));
     fields = [...fields.filter((f) => f.kind === 'text').slice(0, LIMIT.text), ...fields.filter((f) => f.kind !== 'text').slice(0, LIMIT.picture)]; if (!fields.length) return;
     const count = new Map(), place = new Map(cands.map((x, n) => [x.layer, n])); fields = [...fields].sort((x, y) => place.get(x.layer) - place.get(y.layer)).map((f) => { const b = f.name.replace(/ \d+$/, ''), n = (count.get(b) || 0) + 1; count.set(b, n); return { ...f, name: n > 1 ? `${b} ${n}` : b }; });
     const layers = withFields(m.page.layers, fields), versions = [], names = new Set(), seen = new Set(), at = g.indexOf(m), order = [...g.keys()].sort((a, b) => c.arabic[a] - c.arabic[b] || a - b);

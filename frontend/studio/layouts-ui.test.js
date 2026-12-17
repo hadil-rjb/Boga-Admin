@@ -1,21 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { pickHTML, pickFootHTML, foundText, fieldsHTML, tableHTML, tableFootHTML, optionsHTML, editHTML, footHTML, fileNames, saveName, ready, columnsFor } from './layouts-ui.js';
+import { pickHTML, foundText, fieldsHTML, tableHTML, tableFootHTML, optionsHTML, editHTML, footHTML, fileNames, saveName, ready, columnsFor } from './layouts-ui.js';
 
 const h = { ic: (n) => `<i data-ic="${n}"></i>`, esc: (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') };
 const cand = (o) => ({ layer: 'l1', name: 'Title', kind: 'text', box: null, on: true, words: 'Gold is up', ...o });
 
 describe('choosing a layout', () => {
-  const src = (k, o) => ({ k, name: 'Post ' + k, preview: '', ...o });
-  it('with none yet, asks for designs to select; each is a labelled tick', () => {
-    const html = pickHTML({ layouts: [], sources: [src('a', { on: true }), src('b')] }, h); expect(html).toContain('Select designs'); expect((html.match(/type="checkbox"/g) || []).length).toBe(2); expect(html).toMatch(/data-ly-pick="a" checked/); expect(html).toContain('Select all'); expect(html).not.toContain('useSource');
-  });
-  it('without any design, offers Figma', () => expect(pickHTML({ layouts: [], sources: [] }, h)).toContain('data-th="figma"'));
-  it('when all are selected, offers to clear', () => expect(pickHTML({ layouts: [], sources: [src('a', { on: true })] }, h)).toContain('Clear'));
+  it('with none yet, says how to make one and goes to select designs', () => { const html = pickHTML({ layouts: [] }, h); expect(html).toContain('data-th="select"'); expect(html).toContain('Make layouts'); });
+  it('shows the layouts only: designs are selected in Studio', () => { const html = pickHTML({ layouts: [{ k: 'a', name: 'News', size: '1', fields: [], versions: 1, preview: '' }] }, h); expect(html).not.toMatch(/checkbox|Find more/); expect(html).toContain('data-th="select"'); });
   it('shows each layout with its size and fields, what is new, and ways to change or remove it', () => {
-    const html = pickHTML({ layouts: [{ k: 'a', name: 'News <b>', size: '1080 × 1080', fields: ['Title', 'Photo'], versions: 2, busy: true, fresh: true, removable: true, preview: '' }], sources: [] }, h);
+    const html = pickHTML({ layouts: [{ k: 'a', name: 'News <b>', size: '1080 × 1080', fields: ['Title', 'Photo'], versions: 2, busy: true, fresh: true, removable: true, preview: '' }] }, h);
     for (const x of ['News &lt;b>', '1080 × 1080', 'Title, Photo', '2 versions', 'In progress', 'New', 'data-th="open"', 'aria-label="What changes in News &lt;b>"', 'aria-label="Remove News &lt;b>"']) expect(html).toContain(x);
   });
-  it('one button, that counts what is selected', () => { expect(pickFootHTML(0, h)).toMatch(/data-th="detect" disabled/); expect(pickFootHTML(1, h)).toContain('Find the layout in 1 design'); expect(pickFootHTML(5, h)).toContain('Find layouts in 5 designs'); });
   it('tells what was found', () => {
     expect(foundText([{ from: [0, 1], versions: [1] }, { from: [2], versions: [1] }])).toBe('2 layouts found in 3 designs'); expect(foundText([{ into: 'x', name: 'Thumbnail', from: [0], versions: [] }])).toBe('Already in “Thumbnail”'); expect(foundText([{ into: 'x', name: 'Thumbnail', from: [0], versions: [1] }])).toBe('1 version added to “Thumbnail”'); expect(foundText([{ into: 'x', name: 'A', from: [0], versions: [] }, { into: 'y', name: 'B', from: [1, 2], versions: [] }])).toBe('3 designs fit layouts you already have'); expect(foundText([])).toBe('No text found in these designs: a layout needs at least one');
   });
@@ -40,6 +35,10 @@ describe('the table', () => {
   it('has one labelled cell per field and row', () => { const html = tableHTML(st(), h); for (const x of ['aria-label="Title, row 1"', 'aria-label="Subtitle, row 2"', '&lt;img>']) expect(html).toContain(x); expect(html).not.toContain('<img>'); expect(html).not.toContain('Version'); });
   it('a Version column only with several versions', () => { const html = tableHTML(st({ versions: [{ id: 'a', name: 'Hani' }, { id: 'b', name: 'Milad' }] }), h); expect(html).toContain('<th scope="col">Version</th>'); expect(html).toContain('aria-label="Version, row 1"'); });
   const ft = (o) => tableFootHTML({ count: 3, over: 0, max: 30, ai: false, models: [], model: null, left: null, ...o }, h);
+  it('the versions’ column has its own name, in the table and in the results', () => {
+    const vs = [{ id: 'a', name: 'Hani' }, { id: 'b', name: 'Milad' }], html = tableHTML(st({ versions: vs, axis: 'Presenter' }), h); expect(html).toContain('<th scope="col">Presenter</th>'); expect(html).toContain('aria-label="Presenter, row 1"'); expect(html).not.toContain('Version');
+    expect(editHTML({ id: 'i', values: {}, version: 'a', own: {}, options: [] }, { texts: ['Title'], own: [], versions: vs, axis: 'Presenter' }, h)).toContain('aria-label="Presenter"');
+  });
   it('counts the designs, not the options', () => { expect(ft()).toContain('Create 3 designs'); expect(ft({ ai: true, models: ['cloudflare'] })).toContain('Create 3 designs'); expect(ft({ count: 1 })).toContain('Create 1 design<'); expect(ft({ count: 0 })).toMatch(/data-th="create"[^>]*disabled/); });
   it('without AI in the layout, says nothing of images or models', () => expect(ft({ models: [] })).not.toMatch(/image|model/i));
   it('says when rows are left for later, images run short, or no model is set up', () => {

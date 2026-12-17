@@ -65,7 +65,7 @@ export function candidates(layers, size) {
     const f = saved.find((x) => x.layer === c.layer), l = layers.find((x) => x.id === c.layer); if (c.kind === 'text') nt++; else if (l !== bg) np++;
     if (f) return { ...f, on: true };
     let name = c.kind === 'text' ? (i ? own(l) || roleOf(l, head, layers, size) || `Text ${nt}` : 'Title') : l === bg ? 'Background' : own(l) || (np > 1 ? `Photo ${np}` : 'Photo'); const base = name; for (let k = 2; used.has(name.toLowerCase()); k++) name = `${base} ${k}`; used.add(name.toLowerCase());
-    const words = plain(l), fixed = words.split(' ').length < 3 || (l.size || 40) < Math.min(...size) * 0.017 || /@|www\.|https?:|\.(com|net|org|ae|io)\b/i.test(words) || l.role === 'risk' || LEGAL.test(l.name || '');
+    const words = plain(l), fixed = words.split(' ').length < 3 || (words.length <= 24 && roleOf(l, head, layers, size) === 'Label') || (l.size || 40) < Math.min(...size) * 0.017 || /@|www\.|https?:|\.(com|net|org|ae|io)\b/i.test(words) || l.role === 'risk' || LEGAL.test(l.name || '');
     return { ...c, name, on: saved.length ? false : c.kind === 'text' ? !i || (!fixed && nt <= LIMIT.text) : l === bg && !DECOR.test(l.name || '') && !stretched(l) && pics.filter((x) => fillsPage(x, size)).length === 1 };
   });
 }
@@ -86,9 +86,16 @@ export function transfer(from, to) {
   return withFields(to, out);
 }
 
+const COLORS = /^(light|dark|gray|black|white|red|orange|yellow|green|cyan|blue|purple|pink|gold|silver)( \d+)?$/i;
+/** What tells a layout's versions apart, as the name of their column: the presenter, a label, the color, the language */
+function axisOf(versions) {
+  if (versions.length < 2) return 'Version'; const low = (s) => String(s || '').trim().toLowerCase(), names = versions.map((v) => v.raw);
+  if (versions.every((v) => v.layers.some((l) => isText(l) && !l.fld && low(plain(l)) === low(v.raw)))) return versions.some((v) => v.layers.some((l) => pictureOf(l) && l.h > v.layers.reduce((n, x) => (x.type === 'rect' ? Math.max(n, x.h) : n), 0) * 0.6 && !l.fld)) ? 'Presenter' : 'Label';
+  return names.every((n) => COLORS.test(n)) ? 'Color' : names.every((n) => /^(english|arabic)$/i.test(n)) ? 'Language' : 'Version';
+}
 /** A brand's layouts: its templates with fields. Those filed under "Thumbnails" are one layout, each a version (a presenter) */
 export function layoutsIn(brand) {
-  const of = (t, v, name) => ({ raw: (v || t).name, id: `${t.id}:${v ? v.id : ''}`, tid: t.id, vid: v ? v.id : '', name, ratio: (v && v.ratio) || t.ratio, bg: (v || t).bg, layers: (v || t).layers || [] }), out = []; let th = null;
+  const of = (t, v, name) => ({ raw: v ? v.name : ((t.layers || []).find((l) => l.fvn) || {}).fvn || t.name, id: `${t.id}:${v ? v.id : ''}`, tid: t.id, vid: v ? v.id : '', name, ratio: (v && v.ratio) || t.ratio, bg: (v || t).bg, layers: (v || t).layers || [] }), out = []; let th = null;
   ((brand && brand.templates) || []).forEach((t) => {
     if (t.live) return; const fields = fieldsOf(t.layers), vs = (t.versions || []).filter((v) => !v.live && fieldsOf(v.layers).length);
     if (!fields.length) return;
@@ -96,7 +103,7 @@ export function layoutsIn(brand) {
     out.push({ id: t.id, name: t.name, ratio: t.ratio, fields, versions: [of(t, null, vs.length ? ((t.layers.find((l) => l.fvn) || {}).fvn || 'Original') : t.name), ...vs.map((v) => of(t, v, v.name))] });
   });
   // a version may have fields of its own: they get a column too
-  out.forEach((l) => { const all = new Map(); l.versions.forEach((v) => fieldsOf(v.layers).forEach((f) => { if (!all.has(f.name)) all.set(f.name, f); })); const list = [...all.values()]; l.fields = [...list.filter((f) => f.kind === 'text'), ...list.filter((f) => f.kind !== 'text')]; });
+  out.forEach((l) => { const all = new Map(); l.versions.forEach((v) => fieldsOf(v.layers).forEach((f) => { if (!all.has(f.name)) all.set(f.name, f); })); const list = [...all.values()]; l.fields = [...list.filter((f) => f.kind === 'text'), ...list.filter((f) => f.kind !== 'text')]; l.axis = axisOf(l.versions); });
   return out;
 }
 export const lacking = (layout, version) => { const has = new Set(fieldsOf(version.layers).map((f) => f.name)); return layout.fields.filter((f) => !has.has(f.name)).map((f) => f.name); };

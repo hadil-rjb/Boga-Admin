@@ -30,9 +30,9 @@ export function parseCells(text) {
 
 const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 /** version: null when the cells name none */
-export function fillRows(cells, fields, versions) {
+export function fillRows(cells, fields, versions, axis = 'Version') {
   if (!cells.length) return [];
-  const key = (c) => fields.find((f) => same(f, c)) || (same(c, 'version') ? 'Version' : null), head = cells.length > 1 && cells[0].every((c) => !c || key(c)) && cells[0].some(key);
+  const key = (c) => fields.find((f) => same(f, c)) || (same(c, 'version') || same(c, axis) ? 'Version' : null), head = cells.length > 1 && cells[0].every((c) => !c || key(c)) && cells[0].some(key);
   const cols = head ? cells[0].map((c) => (c ? key(c) : null)) : [...fields, 'Version'];
   return cells.slice(head ? 1 : 0).map((r) => {
     const row = { values: {}, version: null };

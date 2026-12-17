@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { detectLayouts } from './layout-detect.js';
-import { fieldsOf } from './layouts.js';
+import { detectLayouts, fits } from './layout-detect.js';
+import { fieldsOf, layoutsIn } from './layouts.js';
 
 let n = 0; const id = () => 'l' + ++n;
 const T = (name, x, y, w, h, text, size, o = {}) => ({ id: id(), type: 'text', name, x, y, w, h, text, size, lh: 1.1, color: '#fff', ...o }), R = (name, x, y, w, h, fill, o = {}) => ({ id: id(), type: 'rect', name, x, y, w, h, fill, ...o }), I = (name, x, y, w, h, url) => ({ id: id(), type: 'image', name, x, y, w, h, fill: `url(${url}) center/cover no-repeat` });
@@ -99,6 +99,14 @@ describe('thumbnails of several presenters, imported one by one', () => {
   it('several each, the same photo under other addresses: still a version per presenter', () => want(detectLayouts([hani('واشنطن تدعو للحوار وطهران تنفي'), hani('قبل نهاية العام أسبوع حاسم', { dark: true }), both('الفضة و حرب الخليج'), both('الذهب إلى أين بعد القرار'), milad('هل عادت الفضة'), milad('النفط تحت الضغط اليوم')]), ['Hani Abuagla', 'Hani & Milad', 'Milad Azar']));
   it('the same title for two of them: the presenter is still the version', () => want(detectLayouts([hani('هل حسمت بيانات التضخم'), both('هل حسمت بيانات التضخم'), milad('هل عادت الفضة')]), ['Hani Abuagla', 'Hani & Milad', 'Milad Azar']));
   it('a glass box flattened into one picture is the same box', () => want(detectLayouts([hani('عنوان أول للفيديو'), both('عنوان ثان للفيديو', { flat: true })]), ['Hani Abuagla', 'Hani & Milad']));
+  it('the very same title on all three: the presenter is the version, title and background still change', () => {
+    const same = 'هل حسمت بيانات التضخم قرار الفدرالي المقبل'; want(detectLayouts([both(same), milad(same), hani(same, { name: 'قبل نهاية 2026.. أسبوع حاسم للأسواق: الفائدة والتضخم' })]), ['Hani & Milad', 'Milad Azar', 'Hani Abuagla']); want(detectLayouts([both(same, { dark: true }), milad(same, { dark: false }), hani(same)]), ['Hani & Milad', 'Milad Azar', 'Hani Abuagla']);
+  });
+  it('its column is the presenter; colours and languages have theirs', () => {
+    const axis = (r) => layoutsIn({ templates: [{ id: 't', name: r.name, ratio: r.ratio, layers: r.versions[0].layers.map((l, i) => (l.fld === 'Title' ? { ...l, fvn: r.versions[0].name } : l)), versions: r.versions.slice(1).map((v, i) => ({ id: 'v' + i, ...v })) }] })[0].axis;
+    expect(axis(detectLayouts([both('عنوان أول'), milad('عنوان ثان'), hani('عنوان ثالث')])[0])).toBe('Presenter'); expect(axis(detectLayouts([qa('Q&A 1 · Blue', 'Blue', ...Q), qa('Q&A 1 · White', 'White', ...Q)])[0])).toBe('Color'); expect(axis(detectLayouts([hani('عنوان')])[0])).toBe('Version');
+  });
+  it('tells which layouts a design fits', () => { const l = { id: 'x', name: 'T', ...detectLayouts([hani('عنوان أول للفيديو')])[0] }; expect(fits({ name: '', ratio: '1280x720', page: milad('عنوان آخر').page }, l)).toBe(true); expect(fits(astro('A', 'b'), l)).toBe(false); });
   it('small differences from one presenter to the next don’t split them', () => {
     const move = (d, f) => { d.page.layers.forEach((l) => f(l)); return d; }, glass = (l) => l.x >= 50 && l.x <= 56 && l.w > 560, pill = (l) => /Rectangle 1|Azar|Milad$/.test(l.name) && l.y > 160 && l.y < 200;
     const m = () => move(milad('هل عادت الفضة للاتجاه الصعودي'), (l) => { if (glass(l)) { l.y += 22; l.h -= 64; } if (pill(l)) { l.x += 48; l.y += 18; } if (l.size === 53) Object.assign(l, { y: 318, h: 147, size: 56 }); });
