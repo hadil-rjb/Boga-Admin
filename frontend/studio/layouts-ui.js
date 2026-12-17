@@ -3,10 +3,10 @@
    Studio give their layouts ("Make layouts", layout-detect.js); then fill the table, choose and save. What changes in a layout can be corrected. The markup functions are pure (tested); the
    rules are in layouts.js, the table's in layout-rows.js. One run per brand and layout is kept while the page is open.
    ============================================================ */
-import { THUMBS, MAX_ROWS, candidates, fieldsOf, withFields, transfer, problems, lacking, layoutsIn, hasAi, boxesFor, buildPage, createRun, createSlots, calmSide, renamed } from './layouts.js';
+import { THUMBS, MAX_ROWS, candidates, fieldsOf, withFields, transfer, problems, lacking, layoutsIn, hasAi, boxesFor, buildPage, createRun, createSlots, freeSpots, renamed } from './layouts.js';
 import { detectLayouts, fits } from './layout-detect.js';
 import { parseCells, fillRows, cleanRows } from './layout-rows.js';
-import { MODELS, modelsFor } from './ai-image.js';
+import { MODELS, modelsFor, brandLook, brandColors, pictureOf } from './ai-image.js';
 
 const plain = (s) => String(s || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -69,13 +69,14 @@ export const ready = (items, ai) => items.filter((it) => it.options[it.pick].sta
 /** Designs across on a wide screen (with AI a design takes two places) */
 export const columnsFor = (r, ai) => (ai ? (r > 1.3 ? 1 : 2) : r > 1.3 ? 2 : r > 0.7 ? 3 : 4);
 export function optionsHTML(it, { previews, long, gone, ai }, { ic, esc }) {
+  const copy = (i, name) => `<button type="button" class="btn ghost sm" data-th="copy" data-id="${esc(it.id)}" data-i="${i}" aria-label="Copy image${name}">${ic('copy', 15)}Copy image</button>`;
   const tell = gone ? `<p class="th-long" role="alert">${ic('alert', 15)}This layout was deleted. Choose another version.</p>` : long.map((f) => `<p class="th-long" role="alert">${ic('alert', 15)}Shorten the ${esc(f)}: it is too long for this layout.</p>`).join('');
-  if (!ai) return `<div class="th-opt"><span class="th-pv">${previews[0]}</span></div>${tell}`;
+  if (!ai) return `<div class="th-opt"><span class="th-pv" data-ly-pv="0">${previews[0]}</span>${gone ? '' : `<div class="th-oa">${copy(0, '')}</div>`}</div>${tell}`;
   return it.options.map((o, i) => {
     const L = 'AB'[i], wait = o.state === 'wait' || o.state === 'busy', none = !o.url;
-    return `<div class="th-opt${it.pick === i ? ' on' : ''}${none ? ' none' : ''}"><label><input type="radio" name="o-${esc(it.id)}" data-th-o="${esc(it.id)}" value="${i}" ${it.pick === i ? 'checked' : ''} aria-label="Option ${L}"><span class="th-pv">${previews[i]}${wait ? '<i class="th-sh"></i>' : ''}<em>${it.pick === i ? ic('check', 13) : ''}${L}</em></span></label>
+    return `<div class="th-opt${it.pick === i ? ' on' : ''}${none ? ' none' : ''}"><label><input type="radio" name="o-${esc(it.id)}" data-th-o="${esc(it.id)}" value="${i}" ${it.pick === i ? 'checked' : ''} aria-label="Option ${L}"><span class="th-pv" data-ly-pv="${i}">${previews[i]}${wait ? '<i class="th-sh"></i>' : ''}<em>${it.pick === i ? ic('check', 13) : ''}${L}</em></span></label>
       ${wait ? `<p class="th-st" role="status"><i class="spin"></i>${o.state === 'busy' ? 'Making the picture…' : 'Waiting…'}</p>` : o.error ? `<p class="th-st bad" role="alert">${esc(o.error)}</p>` : ''}
-      <div class="th-oa"><button type="button" class="btn ghost sm" data-th="again" data-id="${esc(it.id)}" data-i="${i}" ${wait ? 'disabled' : ''}>${ic('refresh', 15)}${o.state === 'error' ? 'Try again' : 'New picture'}</button><button type="button" class="btn ghost sm" data-th="upload" data-id="${esc(it.id)}" data-i="${i}" aria-label="Upload a picture for option ${L}">${ic('upload', 15)}Upload</button></div></div>`;
+      <div class="th-oa">${none || gone ? '' : copy(i, ' ' + L)}<button type="button" class="btn ghost sm" data-th="again" data-id="${esc(it.id)}" data-i="${i}" ${wait ? 'disabled' : ''}>${ic('refresh', 15)}${o.state === 'error' ? 'Try again' : 'New picture'}</button><button type="button" class="btn ghost sm" data-th="upload" data-id="${esc(it.id)}" data-i="${i}" aria-label="Upload a picture for option ${L}">${ic('upload', 15)}Upload</button></div></div>`;
   }).join('') + tell;
 }
 function versionPick(it, versions, axis, { esc }) {
@@ -131,7 +132,7 @@ export function installLayouts(ctx) {
   const keyOf = (l, it) => JSON.stringify([it.version, rev(versionOf(l, it)), it.values, it.own, it.options[it.pick].url]);
   // a font that arrives changes the measures: build again
   try { document.fonts.addEventListener('loadingdone', () => { pages.clear(); if (open() && W.step === 'results') mine().run.items.forEach((it) => drawOptions(it.id)); }); } catch (e) { /* no font events */ }
-  async function fontsOf(l, it) { if (!document.fonts) return; await Promise.all(pageOf(l, it, it.pick).page.layers.filter((t) => t.type === 'text' && !t.hidden && t.font).map((t) => document.fonts.load(`${t.weight || 400} ${t.size || 40}px '${t.font}'`, String(t.text || 'A')).catch(() => {}))); }
+  async function fontsOf(l, it, i = it.pick) { if (!document.fonts) return; await Promise.all(pageOf(l, it, i).page.layers.filter((t) => t.type === 'text' && !t.hidden && t.font).map((t) => document.fonts.load(`${t.weight || 400} ${t.size || 40}px '${t.font}'`, String(t.text || 'A')).catch(() => {}))); }
 
   /* ---------- the window ---------- */
   function show(step, p = {}) {
@@ -266,12 +267,20 @@ export function installLayouts(ctx) {
     if (!open() || key() !== k || W.step !== 'results') return; // the work goes on; opening the window draws it
     mine().run.items.forEach((it) => { const s = JSON.stringify(it); if (shown.get(it.id) !== s || !$(`[data-item="${it.id}"] .th-opt`, W.el)) { shown.set(it.id, s); drawOptions(it.id); } }); drawFoot();
   }
+  /** A picture small enough to show the AI; none when the browser may not read it */
+  async function small(url) { try { const i = new window.Image(); i.crossOrigin = 'anonymous'; i.src = url; await i.decode(); const k = Math.min(1, 768 / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.naturalWidth * k)); c.height = Math.max(1, Math.round(i.naturalHeight * k)); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); const d = c.toDataURL('image/jpeg', 0.8); return d.length < 600000 ? d : null; } catch (e) { return null; } }
   function create() {
     const b = B(), l = layout(b), t = table(l), k = key(), lid = l.id, c = cleanRows(t.rows.map((r) => pickFields(r, t.fields)), t.max), ai = hasAi(l), model = W.model; if (!c.rows.length) return;
-    const about = [b.industry, b.tagline || b.about].filter(Boolean).join(': ').replace(/\s+/g, ' ').slice(0, 200), place = (v) => { const f = fieldsOf(v.layers).find((x) => x.kind === 'ai'), p = f && v.layers.find((x) => x.id === f.layer), s = sizeOf(v.ratio); return p && p.w * p.h < s[0] * s[1] * 0.85 ? { w: p.w, h: p.h } : { w: s[0], h: s[1], calm: calmSide(v, s) }; }, p0 = ai && place(l.versions.find((v) => fieldsOf(v.layers).some((f) => f.kind === 'ai'))), r0 = ai && p0.w / p0.h;
+    const about = [b.industry, b.tagline || b.about].filter(Boolean).join(': ').replace(/\s+/g, ' ').slice(0, 200), place = (v) => { const f = fieldsOf(v.layers).find((x) => x.kind === 'ai'), p = f && v.layers.find((x) => x.id === f.layer), s = sizeOf(v.ratio); return p && p.w * p.h < s[0] * s[1] * 0.85 ? { w: p.w, h: p.h } : { w: s[0], h: s[1], spots: freeSpots(v, s) }; }, p0 = ai && place(l.versions.find((v) => fieldsOf(v.layers).some((f) => f.kind === 'ai'))), r0 = ai && p0.w / p0.h;
+    // the layout's own backgrounds show the style to follow (one per version, three at most); without them, the brand's words do
+    const own = [...new Set(ai ? l.versions.map((v) => { const f = fieldsOf(v.layers).find((x) => x.kind === 'ai'); return f && pictureOf(v.layers.find((x) => x.id === f.layer)); }).filter(Boolean) : [])].slice(0, 3); let refs = null, style = '';
+    const look = brandLook(b), palette = brandColors(b);
     const run = createRun({ rows: c.rows.map((r) => ({ ...r, ai: wantsAi(l, r) })), options: ai ? 2 : 1, ai, slots, onChange: () => changed(k),
-      scenes: model ? async (texts, avoid) => (await api('/ai/scenes', { method: 'POST', body: { texts, ...(avoid.length ? { avoid } : {}), ...(about ? { about } : {}), shape: r0 > 1.2 ? 'wide' : r0 < 0.85 ? 'tall' : 'square', ...(p0.calm ? { calm: p0.calm } : {}) } })).scenes : async () => { throw new Error('Upload a picture, or ask an admin to add an image model'); },
-      makePicture: (scene, it) => { const x = place(versionOf(layout(b, lid), it) || l.versions[0]); return RT.aiImage.make({ prompt: `${scene} Photorealistic, cinematic light. No people, no text or letters in the image.`, w: x.w, h: x.h, provider: model, styled: false }); } });
+      scenes: model ? async (texts, avoid) => {
+        if (!refs) refs = (await Promise.all(own.map(small))).filter(Boolean);
+        const r = await api('/ai/scenes', { method: 'POST', body: { texts, ...(avoid.length ? { avoid } : {}), ...(about ? { about } : {}), ...(look ? { look } : {}), ...(palette.length ? { palette } : {}), ...(refs.length ? { refs } : {}), shape: r0 > 1.2 ? 'wide' : r0 < 0.85 ? 'tall' : 'square', ...((p0.spots || []).length ? { spots: p0.spots } : {}) } }); if (r.style) style = r.style; return r.scenes;
+      } : async () => { throw new Error('Upload a picture, or ask an admin to add an image model'); },
+      makePicture: (scene, it) => { const x = place(versionOf(layout(b, lid), it) || l.versions[0]); return RT.aiImage.make({ prompt: `${scene} ${style ? `${style.replace(/[.\s]+$/, '')}. ` : ''}Photorealistic, highly detailed, sharp focus on the main subject. No people, no text, letters or numbers in the image.`, w: x.w, h: x.h, provider: model, styled: false }); } });
     runs.set(k, { run, ai, saved: new Map(), rest: c.rest || [] }); W.step = 'results'; run.start(); draw();
   }
   const titleOf = (it) => Object.values(it.values).find((v) => plain(v)) || '';
@@ -285,10 +294,27 @@ export function installLayouts(ctx) {
     }
     save(); rerender(); drawFoot(); toast(`${plural(list.length, 'design')} saved to Designs`);
   }
+  async function pngOf(l, it, i) { await fontsOf(l, it, i); const p = pageOf(l, it, i); return RT.toBlob(await RT.renderPage(p.page, ...sizeOf(p.ratio), 1, false), 'image/png'); }
+  const itemOf = (id) => mine() && mine().run.items.find((x) => x.id === id);
+  /** The whole design as an image in the clipboard. The browser wants to be asked during the click: the image follows */
+  function copyImage(id, i, btn) {
+    flush(); const l = layout(), it = itemOf(id); if (!it) return; if (!window.ClipboardItem || !navigator.clipboard || !navigator.clipboard.write) return toast('This browser can’t copy images: download it instead');
+    if (btn) busy(btn, true, 'Copying…'); const done = (t) => { if (btn && btn.isConnected) busy(btn, false); toast(t); };
+    navigator.clipboard.write([new window.ClipboardItem({ 'image/png': pngOf(l, it, i) })]).then(() => done('Image copied'), (e) => done(e && e.name === 'NotAllowedError' ? 'The browser didn’t allow copying: click the page, then try again' : 'Could not copy the image: download it instead'));
+  }
+  async function downloadOne(id, i) { flush(); const l = layout(), it = itemOf(id); if (!it) return; try { RT.download(await pngOf(l, it, i), fileNames([titleOf(it) || l.name])[0]); } catch (e) { toast('Could not prepare the download: ' + e.message); } }
+  /** Right click on a design: copy or download that very one */
+  function menuAt(e) {
+    const pv = e.target.closest && e.target.closest('[data-ly-pv]'), row = pv && pv.closest('[data-item]'), it = row && itemOf(row.dataset.item), i = pv && +pv.dataset.lyPv; if (!it || (mine().ai && wantsAi(layout(), it) && !it.options[i].url)) return;
+    e.preventDefault(); document.querySelectorAll('#ctx').forEach((x) => x.remove()); const c = document.createElement('div'), off = (ev) => { if (ev.type === 'keydown' ? ev.key === 'Escape' : !c.contains(ev.target)) { if (ev.type === 'keydown') { ev.preventDefault(); ev.stopPropagation(); } gone(); } }, gone = () => { c.remove(); document.removeEventListener('pointerdown', off, true); document.removeEventListener('keydown', off, true); };
+    c.className = 'ctx'; c.id = 'ctx'; c.dataset.owner = 'layouts'; c.setAttribute('role', 'menu'); c.innerHTML = [['copy', 'copy', 'Copy image'], ['down', 'download', 'Download PNG']].map(([k, icon, t]) => `<button role="menuitem" data-k="${k}"><span class="ci">${ic(icon, 16)}${t}</span></button>`).join('');
+    document.body.append(c); c.style.left = Math.max(8, Math.min(e.clientX, window.innerWidth - c.offsetWidth - 8)) + 'px'; c.style.top = Math.max(8, Math.min(e.clientY, window.innerHeight - c.offsetHeight - 8)) + 'px'; c.querySelector('button').focus();
+    c.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (!b) return; gone(); if (b.dataset.k === 'copy') copyImage(it.id, i); else downloadOne(it.id, i); }); document.addEventListener('pointerdown', off, true); document.addEventListener('keydown', off, true);
+  }
   async function downloadAll(btn) {
     flush(); const l = layout(), list = usable(mine()), names = fileNames(list.map(titleOf)); if (!list.length) return; busy(btn, true, 'Preparing…');
     try {
-      const out = []; for (const [i, it] of list.entries()) { await fontsOf(l, it); const p = pageOf(l, it, it.pick), c = await RT.renderPage(p.page, ...sizeOf(p.ratio), 1, false); out.push({ name: names[i], blob: await RT.toBlob(c, 'image/png') }); }
+      const out = []; for (const [i, it] of list.entries()) out.push({ name: names[i], blob: await pngOf(l, it, it.pick) });
       if (out.length === 1) RT.download(out[0].blob, out[0].name);
       else RT.download(RT.zipStore(await Promise.all(out.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.blob.arrayBuffer()) })))), fileNames([l.name])[0].replace(/png$/, 'zip'));
     } catch (e) { toast('Could not prepare the download: ' + e.message); }
@@ -307,7 +333,7 @@ export function installLayouts(ctx) {
     open: (el) => { W.lid = el.dataset.k; W.step = runs.has(key()) ? 'results' : 'fill'; draw(); },
     edit: (el) => edit(el.dataset.k),
     select: () => { W.close(); ACT.selDesigns(); }, remove: (el) => removeLayout(el.dataset.k),
-    saveForm, create, save: saveAll, download: downloadAll, again: (el) => { flush(); mine().run.retry(el.dataset.id, +el.dataset.i); },
+    saveForm, create, save: saveAll, download: downloadAll, copy: (el) => copyImage(el.dataset.id, +el.dataset.i, el), again: (el) => { flush(); mine().run.retry(el.dataset.id, +el.dataset.i); },
     upload: (el) => { const r = mine().run; upload((url) => r.setPicture(el.dataset.id, +el.dataset.i, url)); }, own: (el) => { const r = mine().run; upload((url) => r.setOwn(el.dataset.id, el.dataset.f, url)); },
     delRow: (el) => { const i = +el.dataset.i; drafts.get(key()).rows.splice(i, 1); draw(); const x = $(`[data-ly-r="${i}"]`, W.el); if (x) x.focus(); },
     over: () => {
@@ -331,7 +357,7 @@ export function installLayouts(ctx) {
   function wire(bg) {
     const cand = (id) => W.form.cands.find((c) => c.layer === id), light = (id) => bg.querySelectorAll('.th-ol').forEach((o) => o.classList.toggle('hot', o.dataset.ol === id)), overRow = (e) => { const li = e.target.closest && e.target.closest('.ly-what li'); light(li ? li.dataset.l : ''); };
     bg.addEventListener('click', (e) => { const x = e.target.closest('[data-th]'); if (x && !x.disabled && act[x.dataset.th]) act[x.dataset.th](x); });
-    bg.addEventListener('pointerover', overRow); bg.addEventListener('focusin', overRow); bg.addEventListener('paste', paste);
+    bg.addEventListener('pointerover', overRow); bg.addEventListener('focusin', overRow); bg.addEventListener('paste', paste); bg.addEventListener('contextmenu', menuAt);
     bg.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.stopPropagation(); W.close(); return; }
       if (e.key === 'Tab') { const f = [...bg.querySelectorAll('button,input,select,textarea,summary')].filter((x) => !x.disabled && x.offsetParent), end = e.shiftKey ? f[0] : f[f.length - 1]; if (f.length && (document.activeElement === end || (e.shiftKey && document.activeElement === $('.modal', bg)))) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); } return; } const d = e.target.dataset || {}; if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;

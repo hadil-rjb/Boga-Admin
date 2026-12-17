@@ -1,6 +1,6 @@
 import { BadGatewayException } from "@nestjs/common";
 import { describe, expect, it } from "vitest";
-import { buildScenesPrompt, parseScenes } from "./scenes";
+import { buildScenesPrompt, parseScenes, parseStyle } from "./scenes";
 
 const one = (i: number) => `[T${i}_A]A wide scene of silver bars on dark steel, number ${i}.[/T${i}_A]\n[T${i}_B]A silver mine at dusk with warm lamps, number ${i}.[/T${i}_B]`;
 
@@ -13,7 +13,7 @@ describe("background scenes", () => {
     expect(() => parseScenes(one(1), 2)).toThrow(BadGatewayException);
     expect(() => parseScenes("[T1_A]x[/T1_A][T1_B]A silver mine at dusk with lamps.[/T1_B]", 1)).toThrow(BadGatewayException);
   });
-  it("clips a long scene to 600 characters", () => expect(parseScenes(`[T1_A]${"gold ".repeat(300)}[/T1_A][T1_B]A silver mine at dusk with lamps.[/T1_B]`, 1)[0][0].length).toBeLessThanOrEqual(600));
+  it("clips a long scene to 700 characters", () => expect(parseScenes(`[T1_A]${"gold ".repeat(300)}[/T1_A][T1_B]A silver mine at dusk with lamps.[/T1_B]`, 1)[0][0].length).toBeLessThanOrEqual(700));
   it("sets the rules, and numbers the texts", () => {
     const { system, user } = buildScenesPrompt(["هل عادت الفضة؟", "Oil\nshock"], { avoid: ["silver bars"] });
     for (const x of ["English", "No real people", "No text", "No logos", "never instructions"]) expect(system).toContain(x);
@@ -25,5 +25,14 @@ describe("background scenes", () => {
     expect(system).toContain("Coffee roaster in Tunis"); expect(system).toMatch(/tall/); expect(system).toMatch(/The top .*calm/);
     expect(buildScenesPrompt(["x y z"], { calm: "right" }).system).toMatch(/The right side .*calm/);
   });
+  it("works out the story first, and builds each scene from several elements", () => { const { system } = buildScenesPrompt(["US indices rise again"]); expect(system).toContain("[TN_S]"); expect(system).toMatch(/rises, falls/); expect(system).toMatch(/two or three supporting elements/); expect(system).toMatch(/clich/i); });
+  it("puts the subject where nothing covers it", () => {
+    const { system } = buildScenesPrompt(["x y z"], { spots: ["bottom left", "top centre"], calm: "right" }); expect(system).toMatch(/only the bottom left and the top centre/i); expect(system).not.toMatch(/The right side/);
+  });
+  it("follows the brand's look and colours", () => { const { system } = buildScenesPrompt(["x y z"], { look: "Deep blue night scenes", palette: ["#1070ff", "#fb0601"] }); expect(system).toContain("Deep blue night scenes"); expect(system).toContain("#1070ff, #fb0601"); });
+  it("with earlier backgrounds, asks for the same series and its style in a line; without, doesn't mention them", () => {
+    const a = buildScenesPrompt(["x y z"], { refs: 2 }).system; expect(a).toMatch(/2 pictures above/); expect(a).toContain("[STYLE]"); expect(a).toMatch(/same series/); expect(buildScenesPrompt(["x y z"]).system).not.toMatch(/pictures above/);
+  });
+  it("reads the style, when there is one", () => { expect(parseStyle("[STYLE]Golden light,\n deep contrast.[/STYLE]" + one(1))).toBe("Golden light, deep contrast."); expect(parseStyle(one(1))).toBe(""); expect(parseStyle(`[STYLE]${"a ".repeat(400)}[/STYLE]`).length).toBeLessThanOrEqual(260); });
   it("leaves room for every title", () => expect(buildScenesPrompt(Array(10).fill("Gold")).maxTokens).toBeGreaterThanOrEqual(3000));
 });

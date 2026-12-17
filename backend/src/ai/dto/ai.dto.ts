@@ -1,6 +1,6 @@
 import { Type } from "class-transformer";
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested, ValidateBy } from "class-validator";
-import { CALM, SHAPES } from "../scenes";
+import { CALM, SHAPES, SPOTS } from "../scenes";
 
 const MODEL = /^[\w.\-:\/]+$/;
 /** Image providers of Settings → AI images, the default first */
@@ -127,10 +127,17 @@ export class SocialContentDto {
 /** Texts to illustrate (Studio → Layouts). avoid: scenes already used; about: the brand in a few words; calm: the side left free */
 export class ScenesDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(10) @IsString({ each: true }) @MinLength(1, { each: true }) @MaxLength(300, { each: true }) texts: string[];
-  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(600, { each: true }) avoid?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(700, { each: true }) avoid?: string[];
   @IsOptional() @IsString() @MaxLength(200) about?: string;
   @IsOptional() @IsIn(SHAPES) shape?: (typeof SHAPES)[number];
   @IsOptional() @IsIn(CALM) calm?: (typeof CALM)[number];
+  /** The parts of the picture nothing covers: the subject goes there */
+  @IsOptional() @IsArray() @ArrayMaxSize(3) @IsIn(SPOTS, { each: true }) spots?: (typeof SPOTS)[number][];
+  /** The brand's picture style in words, and its colours */
+  @IsOptional() @IsString() @MaxLength(420) look?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(6) @Matches(/^#[0-9a-f]{6}$/i, { each: true }) palette?: string[];
+  /** The brand's earlier backgrounds, small: the new ones follow their style */
+  @IsOptional() @IsArray() @ArrayMaxSize(3) @IsString({ each: true }) @MaxLength(600_000, { each: true }) @Matches(/^data:image\/(png|jpeg|webp);base64,/, { each: true }) refs?: string[];
 }
 /** One generated image. ratio: between 1:3 and 3:1, decimals allowed (a design's own shape) */
 export class ImageDto {
