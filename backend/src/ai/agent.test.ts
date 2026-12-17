@@ -7,6 +7,9 @@ describe('agent design system', () => {
     expect((t('view_reference').parameters as any).required).toEqual(['id']);
     expect(t('check_design')).toBeTruthy();
   });
+  it('can take the background of a picture away, and is told to rather than to frame it', () => {
+    expect((AGENT_TOOLS.find((x) => x.name === 'remove_image_background')!.parameters as any).required).toEqual(['id']); expect(AGENT_PROMPT).toMatch(/remove_image_background: never hide it in a tilted or rounded panel/);
+  });
   it('adds the design system section only when the context has a system', () => {
     const withSys = JSON.stringify({ brand: { name: 'B', designSystem: { summary: 'x' } } });
     const without = JSON.stringify({ brand: { name: 'B', designSystem: null } });
@@ -49,9 +52,9 @@ describe('agent modes', () => {
   const DESIGN_ONLY = ['manage_slides', 'resize_canvas', 'apply_brand_template', 'build_live_slide', 'make_video'];
   const ANIMATE_ONLY = ['animate_layers', 'auto_animate', 'manage_scenes', 'set_scene', 'view_frame'];
 
-  it('gives design 23 tools and animate 30', () => {
-    expect(names('design')).toHaveLength(24);
-    expect(names('animate')).toHaveLength(31);
+  it('gives design 25 tools and animate 32', () => {
+    expect(names('design')).toHaveLength(25);
+    expect(names('animate')).toHaveLength(32);
     DESIGN_ONLY.forEach((n) => { expect(names('design')).toContain(n); expect(names('animate')).not.toContain(n); });
     ANIMATE_ONLY.forEach((n) => { expect(names('animate')).toContain(n); expect(names('design')).not.toContain(n); });
     ['update_layers', 'add_layers', 'view_slide', 'check_design', 'write_caption'].forEach((n) => { expect(names('design')).toContain(n); expect(names('animate')).toContain(n); });
@@ -91,9 +94,9 @@ describe('agent modes', () => {
     ['{date}', '{weekday}', '{week}', '{headline}', '{price}', '{website}', '{hashtags}'].forEach((f) => expect(JSON.stringify(AGENT_TOOLS.find((x) => x.name === 'propose_automation'))).toContain(f));
     expect(PLAN_PROMPT).toMatch(/Never say that something is scheduled or created/);
   });
-  it('gives video exactly its 11 tools, and leaves the other modes at 23 and 30', () => {
+  it('gives video exactly its 11 tools, and leaves the other modes at 25 and 32', () => {
     expect(names('video')).toEqual(['edit_captions', 'propose_automation', 'propose_schedule', 'read_captions', 'read_planner', 'rename_design', 'set_audio', 'set_grade', 'style_captions', 'view_frame', 'write_caption']);
-    expect(names('design')).toHaveLength(24); expect(names('animate')).toHaveLength(31);
+    expect(names('design')).toHaveLength(25); expect(names('animate')).toHaveLength(32);
   });
   it('adds the video section in video mode only, with the plan section, and no make_video hint', () => {
     const v = JSON.stringify({ design: { mode: 'video', kind: 'video' } });

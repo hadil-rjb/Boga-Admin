@@ -1,5 +1,5 @@
 /* ============================================================
-   Studio Content UI: the Content calendar (#/content), the content page (#/content/:id), its AI (Generate / Regenerate, Fix) and Send to Studio.
+   Studio Content UI: the Content calendar (#/content), the content page (#/content/:id), its AI (Generate / Regenerate, Fix) and Design in Studio.
    installContent(ctx) registers PAGES.content and the ACT.ct* actions. The calendar looks and works like the Planner
    (Month / Week / List, search, status filter, a side panel with Unplanned | Ideas); dragging a card only changes its
    planned date. The Content section is calendar only: post ideas live on it (dashed tiles, ✦ Plan ▾ in the toolbar,
@@ -7,7 +7,7 @@
    showIdeas to it). The events radar (radar-ui.js, STV.radar) adds event chips, day dots, a heat tint, List rows, the
    Events filter group and Radar ▾; STV.openContent opens the post it makes. The old #/content/strategy lands on the calendar.
    ============================================================ */
-import { AI_FIELDS, AI_FIELD_LABEL, cleanSuggestions, aiError, draftRequest, applyDraft, agentDesignPrompt, questionsRequest, Q_FIELDS, fixRequest, copyEmpty, applyGenerated, copySnapshot, restoreCopy, autoFormula, applyFix, nextFix, formulaToast } from './content-ai.js';
+import { AI_FIELDS, AI_FIELD_LABEL, cleanSuggestions, aiError, draftRequest, applyDraft, agentDesignPrompt, autoDesign, questionsRequest, Q_FIELDS, fixRequest, copyEmpty, applyGenerated, copySnapshot, restoreCopy, autoFormula, applyFix, nextFix, formulaToast } from './content-ai.js';
 import { checkContent, scoreLevel, failCount } from './formula-check.js';
 import { contentLang, otherOf, langMode, setLangMode, LANG_SHORT, LANG_NAME, mainLang, bothByDefault, hasLang, langStale, langFilled, applyTranslation, langView, fromView, markCurrent } from './content-lang.js';
 import { translateRequest, pickDirection } from './content-ai.js';
@@ -15,12 +15,10 @@ import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './c
 import { OCCASION_GROUPS, occasionsIn, brandGroups, suggestGroups, isFintech, hasOccasion, seasonalContent } from './occasions.js';
 import { PILLAR_COLORS, normalizeStrategy, isSetUp, calendarSlots, weekProgress, pillarDeficits } from './strategy-model.js';
 import { reconcile, pillarIndex, withPillarIds } from './strategy-view.js';
-import { visualHTML, visualTopic, shapeFor, placeElements } from './content-visual.js';
-import { modelsFor, brandLook, brandColors } from './ai-image.js';
-import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, slideWords, SLIDE_LABELS, migrateSlides, CONTENT_TYPES, FORMATS, formatOf, formatLabel, verticalFormat, formulaPlan, applyPlan, sourceOk, Q_TYPES, coverRotation, captionWithQ, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
+import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, slideWords, SLIDE_LABELS, migrateSlides, CONTENT_TYPES, FORMATS, formatOf, formatLabel, formulaPlan, applyPlan, sourceOk, Q_TYPES, coverRotation, captionWithQ, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
 
 export function installContent(ctx) {
-  const { getDesign, agentDesign, makeLangVersion, S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, save: saveAll, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV = {}, aiImage = () => null, Im, brandBgs = { list: () => [], lay: () => null } } = ctx;
+  const { getDesign, agentDesign, makeLangVersion, S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, save: saveAll, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV = {}, aiImage = () => null, brandBackgrounds = () => [] } = ctx;
   // the tracked page globals (runtime.js): destroy() removes these listeners and timers when the studio unmounts
   const { document, addEventListener, setTimeout, clearTimeout } = ctx.scope;
   /** Saves one content; with the content modal open, the calendar behind it shows the change too */
@@ -278,7 +276,7 @@ export function installContent(ctx) {
   });
 
   /* ============================================================
-     The content page (#/content/:id): header (title, status, Saved, Send to Studio), the Brief card (key message and a
+     The content page (#/content/:id): header (title, status, Saved, Design in Studio), the Brief card (key message and a
      meta line; Edit brief opens the fields), Copy (hook, body, CTA, caption; the cover / closing questions behind + Add; ✦ Generate / ↻ Regenerate in its header),
      Slides (carousel) and a bottom row that opens Sources and Comments: one centered column, with the Checks panel
      (data-ct-rail) beside it while open. Typing changes the content at once and saves
@@ -365,7 +363,7 @@ export function installContent(ctx) {
     c = findReal(c.id) || real(c);
     const both = langFilled(c, otherOfC(c)), tag = both ? ` <small class="ct-sendl">${LANG_SHORT[mainOf(c)]} + ${LANG_SHORT[otherOfC(c)]}</small>` : '';
     const r = readyToSend(c, approveOn()), why = role() === 'viewer' ? 'View only' : r.ok ? '' : r.missing;
-    return `<span class="ct-send" data-ct-send-wrap title="${esc(why)}"><button type="button" class="btn primary sm" data-act="ctSend" data-ct-send data-cid="${esc(c.id)}" ${why ? 'disabled aria-disabled="true"' : ''}>Send to Studio${tag}${ic('chevR', 16)}</button></span>`;
+    return `<span class="ct-send" data-ct-send-wrap title="${esc(why)}"><button type="button" class="btn primary sm" data-act="ctSend" data-ct-send data-ct-key="send" data-cid="${esc(c.id)}" ${why || opening.has(c.id) ? 'disabled aria-disabled="true"' : ''} ${opening.has(c.id) ? 'aria-busy="true"' : ''}>${opening.has(c.id) ? '<i class="spin" aria-hidden="true"></i>Opening Studio…' : `${ic('wand', 14)}Design in Studio${tag}`}</button></span>`;
   }
   /** The Content Formula checks for this content (the brand's rules, its other contents for the hook rotation) */
   const checksOf = (c) => checkContent(c, { brand: brand(), others: list() });
@@ -802,7 +800,7 @@ export function installContent(ctx) {
     i.value = ''; commit(c); paint();
   };
   /* ============================================================
-     Send to Studio: pick the template (single post) or the Cover / Middle / End templates (carousel) and the size,
+     Design in Studio: the agent designs the post (designNow). Without an AI key: pick the template (single post) or the Cover / Middle / End templates (carousel) and the size,
      see the cover, a middle slide and the end filled in, then createDesign fills every page by role (content-fill).
      A brand template with no hook/title text asks which text is which first; the answer is saved on the template.
      Text with no place and text longer than its box go to the design's one-time fill notice in the editor.
@@ -822,13 +820,13 @@ export function installContent(ctx) {
     flush();
     const c = findReal(c0.id); if (!c) return; // the main copy goes to Studio; the other language becomes its version
     const r = readyToSend(c, approveOn()); if (!r.ok) return toast(r.missing);
-    if (!c.designId || designGone(c, S.designs)) return sendModal(c);
-    modal(`<div class="mh"><h2>Send again?</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
+    if (!c.designId || designGone(c, S.designs)) return designNow(c);
+    modal(`<div class="mh"><h2>Design it again?</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
       <div class="mb"><p class="sm-t">This creates a new design. The one already in Studio stays as it is.</p></div>
-      <div class="mf"><button class="btn secondary" data-close>Cancel</button><button class="btn primary" data-ct-again>Send again</button></div>`, {
+      <div class="mf"><button class="btn secondary" data-close>Cancel</button><button class="btn primary" data-ct-again>Design again</button></div>`, {
       onMount: (bg, close) => {
         const go = bg.querySelector('[data-ct-again]'); setTimeout(() => go.focus(), 30);
-        go.addEventListener('click', () => { close(); const x = findReal(c.id); if (x) sendModal(x); });
+        go.addEventListener('click', () => { close(); const x = findReal(c.id); if (x) designNow(x); });
       },
     });
   };
@@ -845,76 +843,38 @@ export function installContent(ctx) {
     try { const v = await makeLangVersion(designId, o); if (v) toast(`${LANG_NAME[o]} version ready: switch above the canvas`); }
     catch (e) { toast(`Couldn’t make the ${LANG_NAME[o]} version. Use Versions above the canvas.`); }
   }
+  const sizesOf = () => Object.keys(RATIOS).filter((k) => !/x/.test(k));
+  const opening = new Set(); // contents on their way to Studio (a second click does nothing)
   /**
-   * Send to Studio: the Studio Agent designs the post from scratch, from the content and the brand style (no template).
-   * A size, the visual (content-visual.js) and an optional style note; "Use a template instead" opens the template flow (templateModal).
+   * Design in Studio: nothing to choose. A blank design opens at once and the Studio Agent designs the post in it, from
+   * the content and the brand (autoDesign: size and visual; agentDesignPrompt: the brief). Without an AI key: templateModal.
    */
-  function sendModal(c) {
-    const b = brand(), carousel = (c.brief || {}).format === 'carousel', n = slideCount(c);
-    const sizes = Object.keys(RATIOS).filter((k) => !/x/.test(k));
-    const st = { ratio: verticalFormat(formatOf(c.brief)) && sizes.includes('9:16') ? '9:16' : sizes.includes(b.defaultRatio) ? b.defaultRatio : sizes.includes('4:5') ? '4:5' : sizes[0], ai: null };
-    const refs = ((c.brief || {}).refs || []).map((x) => x.url).filter((u) => /^data:image\/(png|jpeg|webp);base64,/.test(u || '')).slice(0, 4), made = { element: { pics: [], picked: [] }, picture: { pics: [], picked: [] } }, V = { visual: 'element', models: null, model: null, pics: [], picked: [], busy: 0, err: '', inspo: refs.length, used: [], backs: [], back: '' };
-    // the brand's backgrounds, those made for this size first
-    const all = brandBgs.list(), seen = () => [...all].sort((x, y) => (y.ratio === st.ratio) - (x.ratio === st.ratio)).slice(0, 12), backs = () => { V.backs = seen().map((x) => { const l = brandBgs.lay(x.id, RATIOS[st.ratio]); return l && { id: x.id, name: x.name, preview: thumb(l, st.ratio, 92, 92) }; }).filter(Boolean); if (!V.backs.some((x) => x.id === V.back)) V.back = ''; }; backs();
-    const kind = (k) => { V.visual = k; Object.assign(V, made[k] || { pics: [], picked: [] }); }; kind('element');
-    const ad = agentDesign && agentDesign();
-    const body = () => `<div class="ct-ai-hero">${ic('wand', 20)}<p class="sm-t">The Studio Agent designs this ${carousel && n > 1 ? `${n}-slide carousel` : 'post'} from your content and ${esc(b.name || 'your brand')}’s style. You can change anything after.</p></div>
-      <div class="lab"><span>Size</span><div class="seg" role="group" aria-label="Size">${sizes.map((r) => `<button type="button" class="${r === st.ratio ? 'on' : ''}" data-ct-ratio="${esc(r)}" aria-pressed="${r === st.ratio}">${esc(r)}</button>`).join('')}</div></div>
-      <div class="lab"><span>Visual</span><div class="ctcv" id="ctVis">${visualHTML(V, { ic, esc })}</div></div>
-      <div class="lab"><span>Style note <small class="muted">(optional)</small></span><textarea class="inp" id="ctAiNote" rows="2" maxlength="300" placeholder="e.g. dark background, one bold headline, show a phone screen"></textarea></div>
-      ${st.ai === false ? `<p class="xs-t ct-ai-warn">${ic('alert', 14)}<span>Add an AI key in Settings → AI assistant to design with the agent, or use a template.</span></p>` : ''}`;
-    modal(`<div class="mh"><h2>Send to Studio</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
-      <div class="mb" id="ctAiBody">${body()}</div>
-      <div class="mf"><button class="btn ghost" id="ctUseTpl">${ic('layout', 15)}Use a template</button><span class="grow"></span><button class="btn secondary" data-close>Cancel</button><button class="btn primary" id="ctAiGo">${ic('wand', 15)}Design with AI</button></div>`, {
-      onMount: (bg, close) => {
-        const go = bg.querySelector('#ctAiGo'), redraw = () => { const note = (bg.querySelector('#ctAiNote') || {}).value || ''; bg.querySelector('#ctAiBody').innerHTML = body(); bg.querySelector('#ctAiNote').value = note; go.disabled = st.ai === false; };
-        if (ad) ad.ready().then((ok) => { st.ai = ok; redraw(); }).catch(() => { st.ai = false; redraw(); }); else { st.ai = false; redraw(); }
-        const vis = () => { const e = bg.querySelector('#ctVis'); if (!e) return; const a = document.activeElement, at = a && e.contains(a) ? (a.dataset.cvKind ? `[data-cv-kind="${V.visual}"]` : 'cvPic' in a.dataset ? `[data-cv-pic][value="${a.value}"]` : 'cvBack' in a.dataset ? `[data-cv-back="${V.back}"]` : a.dataset.cv ? `[data-cv="${a.dataset.cv}"]` : '') : ''; e.innerHTML = visualHTML(V, { ic, esc }); const f = at && e.querySelector(at); if (f) f.focus(); };
-        const img = aiImage(); (img ? img.ready(true) : Promise.resolve([])).catch(() => []).then((m) => { V.models = m; V.model = modelsFor(m, false, null).cur; if (!m.length) kind('graphic'); if (bg.isConnected) vis(); });
-        /** Two pictures from the content: scenes first (they follow the inspiration and the brand), then one request each */
-        const makePics = async () => {
-          const x = findReal(c.id) || c, topic = visualTopic(real(x)) || visualTopic(c); if (!topic) { V.err = 'Give the content a title or a headline first'; return vis(); } const [w, h] = RATIOS[st.ratio], look = brandLook(b), palette = brandColors(b), about = [b.industry, b.tagline || b.about].filter(Boolean).join(': ').replace(/\s+/g, ' ').slice(0, 200);
-          const k = V.visual, cut = k === 'element', into = made[k]; V.busy = 2; V.err = ''; vis();
-          try {
-            const r = await api('/ai/scenes', { method: 'POST', body: { texts: [topic], shape: shapeFor([w, h]), ...(cut ? { element: true } : { calm: w > h * 1.2 ? 'left' : 'bottom' }), ...(about ? { about } : {}), ...(look ? { look } : {}), ...(palette.length ? { palette } : {}), ...(V.used.length ? { avoid: V.used.slice(-8) } : {}), ...(refs.length ? { refs: refs.slice(0, 3), inspo: true } : {}) } }), style = String(r.style || '').replace(/[.\s]+$/, '');
-            V.used.push(...r.scenes[0]); const note = ((bg.querySelector('#ctAiNote') || {}).value || '').trim().slice(0, 200);
-            await Promise.all(r.scenes[0].map(async (scene) => { try { const p = await img.make({ prompt: `${scene} ${style ? style + '. ' : ''}${note ? note.replace(/[.\s]+$/, '') + '. ' : ''}${cut ? 'Highly detailed.' : 'Highly detailed, sharp focus on the main subject. No people, no text, letters or numbers in the image.'}`, w, h, provider: V.model, styled: false, cutout: cut }); into.pics.push({ url: p.url, w: p.w, h: p.h }); if (!into.picked.length) into.picked.push(into.pics.length - 1); } catch (e) { V.err = e.message; } V.busy--; if (bg.isConnected) vis(); }));
-          } catch (e) { V.err = e.message; }
-          V.busy = 0; if (bg.isConnected) vis();
-        };
-        bg.addEventListener('click', (e) => {
-          const r = e.target.closest('[data-ct-ratio]'); if (r && r.dataset.ctRatio !== st.ratio) { st.ratio = r.dataset.ctRatio; backs(); redraw(); }
-          const m = e.target.closest('[data-cv="make"]'); if (m && !m.disabled) makePics();
-        });
-        bg.addEventListener('change', (e) => { const t = e.target, d = t.dataset; if (d.cvKind) { if (V.busy) return vis(); kind(d.cvKind); vis(); } else if ('cvPic' in d) { const i = +t.value, p = V.picked; if (V.visual === 'element') { if (t.checked) { if (p.length < 3) p.push(i); else toast('Three elements at most'); } else p.splice(p.indexOf(i), 1); } else p.splice(0, p.length, i); vis(); } else if ('cvBack' in d) { V.back = d.cvBack; vis(); } else if ('cvModel' in d) V.model = t.value; });
-        bg.querySelector('#ctUseTpl').addEventListener('click', () => { const x = findReal(c.id); close(); if (x) templateModal(x); });
-        go.addEventListener('click', () => {
-          if (go.disabled || !ad) return;
-          const x = findReal(c.id); if (!x) { close(); return toast('This content was deleted'); }
-          const r = readyToSend(x, approveOn()); if (!r.ok) { close(); return toast(r.missing); }
-          const note = (bg.querySelector('#ctAiNote') || {}).value || '';
-          const got = V.picked.map((i) => V.pics[i]).filter(Boolean), pic = V.visual === 'picture' && got[0], els = V.visual === 'element' ? got : [], bk = V.visual !== 'picture' && V.back && V.backs.find((y) => y.id === V.back); let layer = '', layers = [];
-          const d = createDesign({ name: String(x.title || 'Untitled content').slice(0, 80), tpl: 'blank', ratio: st.ratio, slides: slideCount(x), source: 'Content', mutate: (d) => { d.contentId = x.id; if (pic) { const [w, h] = RATIOS[st.ratio], l = Im(0, 0, w, h, `url(${pic.url}) center/cover no-repeat`, { name: 'Visual', r: 0 }); layer = l.id; d.pages[0].layers.push(l); }
-            if (bk) d.pages.forEach((pg) => { const l = brandBgs.lay(bk.id, RATIOS[st.ratio]); if (l) { pg.layers = l.layers; pg.bg = l.bg; } });
-            if (els.length) { const at = placeElements(els, RATIOS[st.ratio]), L = els.map((e, i) => Im(at[i].x, at[i].y, at[i].w, at[i].h, `url(${e.url}) center/contain no-repeat`, { name: els.length > 1 ? `Element ${i + 1}` : 'Element', r: 0 })); layers = L.map((l) => l.id); d.pages[0].layers.push(...L); } } });
-          x.designId = d.id; x.status = 'In design'; saveContent(x);
-          const both = langFilled(findReal(x.id) || x, otherOfC(c));
-          close(); toast(both ? `Opening Studio: the agent designs the ${LANG_NAME[mainOf(c)]} post, then the ${LANG_NAME[otherOfC(c)]} version is made from it` : 'Opening Studio: the agent is designing your post');
-          location.hash = '#/editor/' + d.id;
-          const looks = recentLooks(), direction = pickDirection(looks.map((l) => l.dir), Math.random, { visual: V.visual, content: real(x), full: !!pic });
-          const prompt = agentDesignPrompt(real(x), brand(), { ratio: st.ratio, note, direction, visual: V.visual, layer, layers, back: bk ? bk.name : '', inspo: refs.length, avoid: [...new Set(looks.map((l) => l.bg).filter(Boolean))] });
-          ad.start(d.id, prompt, () => { rememberLook(d.id, direction.id); if (both) langVersion(d.id, otherOfC(x)); }, refs);
-        });
-        setTimeout(() => { const t = bg.querySelector('#ctAiNote'); if (t) t.focus(); }, 30);
-      },
-    });
+  async function designNow(c) {
+    if (opening.has(c.id)) return;
+    const ad = agentDesign && agentDesign(), img = aiImage(), at = S.active;
+    opening.add(c.id); paint();
+    let ai = false, models = [], known = null;
+    try { [ai, models, known] = await Promise.all([ad ? Promise.resolve(ad.ready()).catch(() => false) : false, img ? img.ready(true).catch(() => []) : [], img ? Promise.race([img.visualStyle(), new Promise((ok) => setTimeout(ok, 25_000, null))]) : null]); } finally { opening.delete(c.id); paint(); }
+    if (S.active !== at) return; // another brand was opened meanwhile
+    const x = findReal(c.id); if (!x) return toast('This content was deleted');
+    const r = readyToSend(x, approveOn()); if (!r.ok) return toast(r.missing);
+    if (!ai) return templateModal(x);
+    const b = brand(), { ratio, visual, slides } = autoDesign(x, b, { sizes: sizesOf(), models });
+    const refs = ((x.brief || {}).refs || []).map((y) => y.url).filter((u) => /^data:image\/(png|jpeg|webp);base64,/.test(u || '')).slice(0, 4);
+    const d = createDesign({ name: String(x.title || 'Untitled content').slice(0, 80), tpl: 'blank', ratio, slides, source: 'Content', mutate: (y) => { y.contentId = x.id; } });
+    x.designId = d.id; x.status = 'In design'; saveContent(x);
+    const both = langFilled(findReal(x.id) || x, otherOfC(x)), looks = recentLooks(), direction = pickDirection(looks.map((l) => l.dir), Math.random, { visual, content: x });
+    toast(both ? `Designing the ${LANG_NAME[mainOf(x)]} post, then its ${LANG_NAME[otherOfC(x)]} version` : `Designing your post in the ${b.name ? b.name + ' ' : 'brand '}style`);
+    location.hash = '#/editor/' + d.id;
+    const say = `Design this ${slides > 1 ? `${slides}-slide carousel` : 'post'} from my content, in the ${b.name ? b.name + ' ' : 'brand '}style`;
+    const brief = agentDesignPrompt(x, b, { ratio, direction, visual, visuals: !!(known && known.element), backs: brandBackgrounds().length, inspo: refs.length, avoid: [...new Set(looks.map((l) => l.bg).filter(Boolean))] });
+    ad.start(d.id, say, brief, () => { rememberLook(d.id, direction.id); if (both) langVersion(d.id, otherOfC(x)); }, refs);
   }
 
-  /** The template flow (cover / middle / end templates, text mapped by role), kept behind "Use a template" */
+  /** The template flow (cover / middle / end templates, text mapped by role): only without an AI key, when nothing can design the post */
   function templateModal(c) {
     const b = brand(), carousel = (c.brief || {}).format === 'carousel', n = slideCount(c);
-    const sizes = Object.keys(RATIOS).filter((k) => !/x/.test(k));
-    const st = { ratio: verticalFormat(formatOf(c.brief)) && sizes.includes('9:16') ? '9:16' : sizes.includes(b.defaultRatio) ? b.defaultRatio : sizes.includes('4:5') ? '4:5' : sizes[0], picks: {} };
+    const sizes = sizesOf(), st = { ratio: autoDesign(c, b, { sizes }).ratio, picks: {} };
     let map = brandTplMap(st.ratio);
     const all = () => [...builtIns(), ...Object.keys(map)], has = (k) => !!k && all().includes(k);
     const last = b.contentTpl || {}, first = has(last.cover) ? last.cover : has('quote') ? 'quote' : all()[0];
@@ -950,9 +910,9 @@ export function installContent(ctx) {
       <div class="lab"><span>Size</span><div class="seg" role="group" aria-label="Size">${sizes.map((r) => `<button type="button" class="${r === st.ratio ? 'on' : ''}" data-ct-ratio="${esc(r)}" aria-pressed="${r === st.ratio}">${esc(r)}</button>`).join('')}</div></div>
       <div data-ct-roles>${rolesHTML()}</div>
       <div class="ct-pvs" data-ct-pv aria-label="Preview">${previewHTML()}</div>`;
-    modal(`<div class="mh"><h2>Send to Studio</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
-      <div class="mb ct-sendm">${carousel ? `<p class="xs-t muted">${n} slide${n > 1 ? 's' : ''}: each page uses the template for its place.</p>` : ''}<div data-ct-sb>${body()}</div></div>
-      <div class="mf"><button class="btn secondary" data-close>Cancel</button><button class="btn primary" id="ctSendGo">Send to Studio${ic('chevR', 16)}</button></div>`, {
+    modal(`<div class="mh"><h2>Choose a template</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
+      <div class="mb ct-sendm"><p class="xs-t ct-ai-warn">${ic('alert', 14)}<span>Add an AI key in Settings → AI assistant and your posts are designed for you, without this step.</span></p>${carousel ? `<p class="xs-t muted">${n} slide${n > 1 ? 's' : ''}: each page uses the template for its place.</p>` : ''}<div data-ct-sb>${body()}</div></div>
+      <div class="mf"><button class="btn secondary" data-close>Cancel</button><button class="btn primary" id="ctSendGo">Open in Studio${ic('chevR', 16)}</button></div>`, {
       onMount: (bg, close) => {
         const sb = bg.querySelector('[data-ct-sb]');
         const redraw = () => { sb.innerHTML = body(); };
@@ -991,7 +951,7 @@ export function installContent(ctx) {
           const bk = brand(); bk.contentTpl = carousel ? { cover: st.cover, middle: st.middle, end: st.end } : { ...(bk.contentTpl || {}), cover: st.cover };
           x.designId = d.id; x.status = 'In design'; saveContent(x);
           const both = langFilled(findReal(x.id) || x, otherOfC(c));
-          close(); toast(both ? `Sent to Studio: making the ${LANG_NAME[otherOfC(c)]} version…` : 'Sent to Studio'); location.hash = '#/editor/' + d.id;
+          close(); toast(both ? `Opened in Studio: making the ${LANG_NAME[otherOfC(c)]} version…` : 'Opened in Studio'); location.hash = '#/editor/' + d.id;
           if (both) langVersion(d.id, otherOfC(x));
         });
       },

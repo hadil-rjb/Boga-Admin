@@ -5,8 +5,10 @@ import { HOURLY_LIMIT, ImageGenService } from "./image-gen.service";
 
 // Mongoose decorators need type metadata that vitest (esbuild) does not emit
 vi.mock("../articles/article.schema", () => ({ Article: class Article {} }));
+vi.mock("../media/media.schema", () => ({ Media: class Media {} }));
 vi.mock("./ai-settings.schema", () => ({ AiSettings: class AiSettings {} }));
 
+const REF = "a".repeat(24);
 const SECRET = "test-secret-for-images", me = { id: "u1", name: "U" };
 let covers: any[], doc: any, svc: ImageGenService, prompts: string[], png: Buffer;
 beforeEach(async () => {
@@ -14,7 +16,7 @@ beforeEach(async () => {
   prompts = [];
   covers = await Promise.all(["own", "a", "b"].map(async (slug, i) => ({ slug, img: `data:image/png;base64,${(await sharp({ create: { width: 64, height: 36, channels: 3, background: { r: 40 * i, g: 0, b: 0 } } }).png().toBuffer()).toString("base64")}` })));
   doc = { hfKey: encrypt("hf_secretkey", SECRET), hfModel: "black-forest-labs/FLUX.1-schnell", openaiImageKey: encrypt("sk-secretkey", SECRET), openaiImageModel: "gpt-image-2", geminiImageKey: encrypt("AQ.secretkey", SECRET), geminiImageModel: "gemini-nano-banana-3", cloudflareImageKey: encrypt("cf-secretkey", SECRET), cloudflareAccountId: "a".repeat(32), imageKeywords: "soft glass", imageNegative: "", coverProfile: { ratio: "16:9", palette: ["#112233"] } };
-  svc = new ImageGenService({ findOne: () => ({ select: async () => doc }) } as any, { getOrThrow: () => SECRET } as any, { find: () => ({ sort: () => ({ limit: () => ({ select: () => ({ lean: async () => covers }) }) }) }) } as any);
+  svc = new ImageGenService({ findOne: () => ({ select: async () => doc }) } as any, { getOrThrow: () => SECRET } as any, { find: () => ({ sort: () => ({ limit: () => ({ select: () => ({ lean: async () => covers }) }) }) }) } as any, { installed: () => false } as any, { findById: (id: string) => ({ select: () => ({ lean: async () => (id === REF ? { data: png, mime: "image/png" } : null) }) }) } as any);
   svc.makeClient = () => ({ textToImage: async (a: any) => { prompts.push(a.inputs); return new Blob([new Uint8Array(png)]); } });
   svc.fetch = async (_u, i) => { prompts.push(JSON.parse(String(i!.body)).prompt); return new Response(JSON.stringify({ data: [{ b64_json: png.toString("base64") }] })); };
 });
@@ -60,13 +62,22 @@ describe("ImageGenService", () => {
   const onPlain = (bg: string, obj = true) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><rect width="400" height="400" fill="${bg}"/>${obj ? '<circle cx="200" cy="200" r="90" fill="#c8202c"/>' : ""}</svg>`)).png().toBuffer();
   it("an element comes without its background, trimmed, and its prompt asks for a plain backdrop instead of the brand's look", async () => {
     const pic = await onPlain("#d6d6d6"); svc.makeClient = () => ({ textToImage: async (a: any) => { prompts.push(a.inputs); return new Blob([new Uint8Array(pic)]); } });
-    const r = await svc.generate({ prompt: "A red bauble", cutout: true, use: "social", palette: ["#0000ff"], look: "Neon city" }, me); expect(r.width).toBeLessThan(200); const { data } = await sharp(Buffer.from(r.image.split(",")[1], "base64")).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); expect(data[3]).toBe(0);
-    expect(prompts[0]).toMatch(/plain, seamless/); expect(prompts[0]).not.toMatch(/Neon city|palette/);
+    const r = await svc.generate({ prompt: "A red bauble", cutout: true, use: "social", palette: ["#0000ff"] }, me); expect(r.width).toBeLessThan(200); expect(r.cut).toBe(true); const { data } = await sharp(Buffer.from(r.image.split(",")[1], "base64")).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); expect(data[3]).toBe(0);
+    expect(prompts[0]).toMatch(/plain, seamless/); expect(prompts[0]).not.toMatch(/palette/);
   });
   it("a free model that drew a scene is asked once more, a paid one isn't; it counts as one image", async () => {
     const [scene, plain] = [await onPlain("#c8202c", false), await onPlain("#d6d6d6")]; let n = 0; svc.makeClient = () => ({ textToImage: async () => new Blob([new Uint8Array(n++ ? plain : scene)]) });
     const r = await svc.generate({ prompt: "A red bauble", cutout: true }, me); expect(n).toBe(2); expect(r.left).toBe(HOURLY_LIMIT - 1);
     let m = 0; svc.fetch = async () => { m++; return new Response(JSON.stringify({ data: [{ b64_json: scene.toString("base64") }] })); }; await expect(svc.generate({ prompt: "A red bauble", cutout: true, provider: "openai" }, me)).rejects.toThrow(/plain background/); expect(m).toBe(1);
+  });
+  it("an element the plain-backdrop way can't free is freed by the model, without drawing again", async () => {
+    const scene = await onPlain("#c8202c", false); let n = 0; svc.makeClient = () => ({ textToImage: async () => { n++; return new Blob([new Uint8Array(scene)]); } });
+    (svc as any).matting = { installed: () => true, cut: async () => ({ buf: png, width: 50, height: 60 }) }; const r = await svc.generate({ prompt: "A red bauble", cutout: true }, me); expect(n).toBe(1); expect([r.width, r.cut]).toEqual([50, true]);
+  });
+  it("the brand's earlier visuals go with the request, on the same backdrop, and its style in words", async () => {
+    const pic = await onPlain("#d6d6d6"), sent: any[] = []; svc.fetch = async (u, i) => { sent.push({ u, f: i!.body }); return new Response(JSON.stringify({ success: true, result: { image: pic.toString("base64") } })); };
+    await svc.generate({ prompt: "A red bauble", cutout: true, use: "social", provider: "cloudflare", refs: [REF, "b".repeat(24)], look: "Glossy 3D renders" } as any, me);
+    expect(sent[0].u).toMatch(/klein/); expect(sent[0].f.get("prompt")).toMatch(/A red bauble\. Glossy 3D renders\. Shown whole/); expect(sent[0].f.get("input_image_0")).toBeTruthy(); expect(sent[0].f.get("input_image_1")).toBeNull();
   });
   it("parallel calls never pass the hourly limit", async () => {
     for (let i = 0; i < HOURLY_LIMIT - 2; i++) await svc.generate({ prompt: "a red boat" }, me);

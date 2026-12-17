@@ -23,6 +23,7 @@ import { openAiImageModels } from "./openai-image";
 import { hfImageModels, hfWhoami } from "./hf";
 import { trackClaude } from "./usage";
 import { buildContentPrompt, parseContentAnswer } from "./social-content";
+import { buildStylePrompt, parseVisualStyle } from "./visual-style";
 import { buildScenesPrompt, parseScenes, parseStyle } from "./scenes";
 import { NoAnthropicKey, parseJsonLoose } from "../footage/caption-style";
 import { FIX_SYSTEM } from "../footage/transcript-fix";
@@ -324,6 +325,13 @@ Only state facts that appear on the slides; never invent figures, dates or promi
     const { system, user, maxTokens } = buildContentPrompt(d);
     const { text, model } = await this.complete(system, user, { maxTokens, feature: "Post content" });
     return { ...parseContentAnswer(d.action, text, d.brief?.format), model };
+  }
+
+  /** The style of a brand's earlier visuals, from a sheet of its pictures (visual-style.ts) */
+  async visualStyle(sheet: Buffer, n: number, about: string | undefined, actor: Actor) {
+    this.throttle(actor.id ?? "anon");
+    const { system, user } = buildStylePrompt(n, about), { text } = await this.complete(system, user, { maxTokens: 1500, json: true, images: [{ media: "image/jpeg", data: sheet.toString("base64") }], feature: "Brand visuals" });
+    return parseVisualStyle(text, n);
   }
 
   /** Two background scenes for each text of a layout (scenes.ts) */

@@ -23,7 +23,8 @@ import { normalizeStrategy, PILLAR_COLORS } from './strategy-model.js';
 import { pillarIndex } from './strategy-view.js';
 import { installRadar } from './radar-ui.js';
 import { installImages } from './image-gen-ui.js';
-import { installAiImage } from './ai-image.js';
+import { forAgentVisuals } from './brand-visuals.js';
+import { installAiImage, isCut, pictureOf } from './ai-image.js';
 import { installLayouts } from './layouts-ui.js';
 import { brandFills, withFill } from './brand-fills.js';
 import { buildPages as buildTplPages, pageTemplates } from './content-fill.js';
@@ -129,9 +130,9 @@ let renderSlide = null;
 let LIVE = null;
 /** Price alert and news templates (set by the market data section): panel, attach, build */
 let FEEDS = null;
-/** Send to Studio with AI (Content): { ready(): Promise<boolean>, start(designId, prompt) } — set by the agent block */
+/** Design in Studio with AI (Content): { ready(): Promise<boolean>, start(designId, say, brief) } — set by the agent block */
 let AGENT_DESIGN = null;
-/** Makes a language version of a design (set by the Versions code below; Send to Studio · EN + AR uses it) */
+/** Makes a language version of a design (set by the Versions code below; Design in Studio · EN + AR uses it) */
 let MAKE_LANG_VERSION = null;
 let IMPORT_FILE = null; // importDesign(file): an image, SVG or HTML file becomes layers of the open design (set by the live-data block), for the top bar's Import menu
 let AGAPI = null; // the Studio Agent's models and loop, for the Overview's prompt box (set by the v25 block)
@@ -590,9 +591,15 @@ function paintCss(l) {
     else if (k.a === 'outside') outs.push(`0 0 0 ${k.w}px ${k.c}`);
     else { ins.push(`inset 0 0 0 ${k.w / 2}px ${k.c}`); outs.push(`0 0 0 ${k.w / 2}px ${k.c}`); }
   });
-  sh.forEach((e) => (e.k === 'inner' ? ins : outs).push(`${e.k === 'inner' ? 'inset ' : ''}${e.x}px ${e.y}px ${e.b}px ${e.s}px ${shadowColor(e.c, e.o)}`));
+  if (!isCut(l)) sh.forEach((e) => (e.k === 'inner' ? ins : outs).push(`${e.k === 'inner' ? 'inset ' : ''}${e.x}px ${e.y}px ${e.b}px ${e.s}px ${shadowColor(e.c, e.o)}`));
   if (ins.length || outs.length) s += `box-shadow:${[...ins, ...outs].join(',')};`;
-  return s;
+  return s; // a picture without a background: its drop shadows follow the object (cutShadow)
+}
+/** The drop shadows of a picture without a background, as a filter: around the object, not its box. Added to the layer's own filter, after it */
+function cutShadow(l, css) {
+  const sh = isCut(l) ? shadowsOf(l).filter((e) => e.k !== 'inner') : []; if (!sh.length) return css;
+  const f = sh.map((e) => `drop-shadow(${e.x}px ${e.y}px ${e.b / 2}px ${shadowColor(e.c, e.o)})`).join(' '), own = [...css.matchAll(/(?:^|;)filter:([^;]*)/g)].pop();
+  return `${css}filter:${own ? own[1] + ' ' : ''}${f};`;
 }
 /**
  * A path layer's drawing: inline SVG at the layer's size. Fills, bottom first: the base fill, then `ovs` (fills above it).
@@ -6548,6 +6555,7 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
     return `<div class="im8"><div class="row sp"><span class="label" style="margin:0">Image adjustments</span>${any ? `<button type="button" class="btn link sm" data-act="fxReset">Reset</button>` : ''}</div>
       <div class="chips">${Object.keys(FXPRE).map((k) => `<button type="button" class="chip${fxSig(fx) === fxSig(FXPRE[k]) ? ' on' : ''}" data-act="fxPre" data-k="${k}">${k}</button>`).join('')}</div>
       ${FXK.map(([k, n]) => `<label class="fx8" title="Double-click to reset"><span>${n}</span><input type="range" class="ctr ${k}" min="-100" max="100" data-fx="${k}" value="${fx[k] || 0}"><b>${fx[k] || 0}</b></label>`).join('')}
+      ${pictureOf(l) && !isCut(l) ? `<button type="button" class="btn secondary sm" data-act="edCutBg" title="Keep the object, take its background away">${ic('cutout', 16)}Remove background</button>` : ''}
       <label class="btn secondary sm" style="cursor:pointer" title="Or drop an image on the picture: it keeps its size, crop, mask and effects">${ic('upload', 16)}Replace image<input type="file" accept="image/*" id="rpl" hidden></label></div>`;
   }
 
@@ -9375,7 +9383,7 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
         logos: (b.logos || []).filter((l) => l.src).map((l) => ({ id: l.id, kind: l.kind, name: l.name })), assets: (b.assets || []).map((a) => ({ id: a.id, name: a.name })),
         backgrounds: brandBackgrounds(b).map((x) => ({ id: x.id, name: x.name, theme: x.theme, format: x.ratio, ...(x.category ? { category: x.category } : {}) })),
         templates: (b.templates || []).slice(0, 80).map((t) => ({ id: t.id, name: t.name, ...(t.category ? { category: t.category } : {}), format: t.ratio, live: !!t.live, ...((t.versions || []).length ? { versions: t.versions.map((v) => ({ name: v.name, format: v.ratio || t.ratio, ref: t.id + '__' + v.id })) } : {}) })),
-        ...agentExtras(b.designSystem),
+        visuals: forAgentVisuals(b.visualStyle), ...agentExtras(b.designSystem),
       },
       slides: all ? d.pages.map(slideOf) : [slideOf(curP(), ED.pi)],
       otherSlides: all ? undefined : d.pages.map((pg, i) => (i === ED.pi ? null : { number: i + 1, texts: pg.layers.filter((l) => l.type === 'text' && !l.hidden).slice(0, 4).map((l) => String(l.text).slice(0, 80)) })).filter(Boolean),
@@ -9525,6 +9533,7 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
       run.images = (run.images || 0) + 1; if (run.images > 4) throw new Error('At most 4 images per request: use what you have');
       return RT.aiImage.agent(a, () => halt(run));
     },
+    remove_image_background: (a, run) => RT.aiImage.agentCut(a, () => halt(run)),
     async manage_slides(a) {
       const d = ED.d, i = a.index == null ? ED.pi : pageIx(a.index), [W, H] = dim();
       if (a.action === 'go') { ED.pi = i; ED.sel = null; edAll(); return `Showing slide ${i + 1}.`; }
@@ -9791,7 +9800,7 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
   const STEP = {
     update_layers: (a) => `Editing ${n(a, 'updates')} layer${n(a, 'updates') === 1 ? '' : 's'}`, add_layers: (a) => `Adding ${n(a, 'layers')} layer${n(a, 'layers') === 1 ? '' : 's'}`,
     delete_layers: (a) => `Deleting ${n(a, 'ids')} layer${n(a, 'ids') === 1 ? '' : 's'}`, duplicate_layers: () => 'Duplicating layers', arrange_layers: (a) => `Moving layers ${a.to || ''}`,
-    align_layers: (a) => `Aligning: ${a.align || ''}`, set_background: () => 'Changing the background', generate_image: (a) => (a.edit ? 'Editing a picture' : 'Making an image') + ' (up to a minute)', manage_slides: (a) => ({ add: 'Adding a page', duplicate: 'Duplicating a page', delete: 'Deleting a page', move: 'Moving a page', go: 'Opening a page' }[a.action] || 'Pages'),
+    align_layers: (a) => `Aligning: ${a.align || ''}`, set_background: () => 'Changing the background', remove_image_background: () => 'Removing a background', generate_image: (a) => (a.edit ? 'Editing a picture' : 'Making an image') + ' (up to a minute)', manage_slides: (a) => ({ add: 'Adding a page', duplicate: 'Duplicating a page', delete: 'Deleting a page', move: 'Moving a page', go: 'Opening a page' }[a.action] || 'Pages'),
     resize_canvas: (a) => `Resizing to ${a.ratio}`, rename_design: () => 'Renaming the design', apply_brand_template: () => 'Applying a brand template', apply_brand_background: () => 'Applying a brand background', build_live_slide: (a) => `Building a live ${a.kind || ''} slide`,
     write_caption: () => 'Writing the caption', select_layer: () => 'Selecting a layer', get_slide: (a) => `Reading slide ${a.index}`, view_slide: () => 'Looking at the slide',
     view_reference: () => 'Looking at a reference', check_design: () => 'Checking the design',
@@ -9884,19 +9893,19 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
     if ((ED.agRefs || []).length) { ED.agRefs = []; agRefsDraw(); toast('Add an AI key in Settings to use inspiration pictures'); }
     return _run(text, key);
   };
-  /* Send to Studio (Content): once the new design is open, the agent panel opens and designs it from the content */
+  /* Design in Studio (Content): once the new design is open, the agent panel opens and designs it from the content */
   /** Inspiration pictures as the agent's chat keeps them: small in the thread, whole for the model */
   const withThumbs = (pics) => Promise.all(pics.map(async (full) => { let thumb = full; try { const i = new Image(); i.src = full; await i.decode(); const k = Math.min(1, 160 / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.naturalWidth * k)); c.height = Math.max(1, Math.round(i.naturalHeight * k)); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); thumb = c.toDataURL('image/jpeg', 0.8); } catch (e) { /* the whole picture then */ } return { thumb, full }; }));
   AGENT_DESIGN = {
     ready: async () => { await loadModels(); return aiOn(); },
-    /** then: runs once the agent's run is over (Send to Studio makes the other language version then) */
-    start: (id, text, then, pics = []) => {
+    /** say: the line shown in the chat; brief: the whole brief, for the model only; then: runs once the agent's run is over (Design in Studio makes the other language version then) */
+    start: (id, say, brief, then, pics = []) => {
       let n = 0;
       const go = () => {
         if (!ED.d || ED.d.id !== id || !$('#edPanel')) { if (++n < 80) setTimeout(go, 100); return; }
         ED.tab = 'agent'; $('#edPanel').classList.add('open'); edRail(); edPanel();
         const rtlAll = () => { const d = ED.d; if (!d || d.id !== id) return; const [w] = dim(); let n = 0; mutate(() => d.pages.forEach((pg) => { n += vFixRtl(pg, w, brand().fonts || {}).length; })); if (n) { requestAnimationFrame(() => (d.pages[ED.pi] || { layers: [] }).layers.forEach((l) => l.type === 'text' && fitText(l))); save(); } };
-        setTimeout(() => { if (ED.d && ED.d.id === id) Promise.resolve(pics.length && aiOn() ? withThumbs(pics).then((refs) => agAI(text, '', refs)) : agRun(text)).catch(() => {}).finally(() => { rtlAll(); if (then) then(); }); else if (then) then(); }, 150);
+        setTimeout(() => { if (ED.d && ED.d.id === id) withThumbs(pics).then((refs) => agAI(say, brief, refs)).catch(() => {}).finally(() => { rtlAll(); if (then) then(); }); else if (then) then(); }, 150);
       };
       go();
     },
@@ -11490,7 +11499,7 @@ function clipCss(l, frames) {
   /* ---------- drawing: hidden / locked / faded containers pass it down, frames clip ---------- */
   const _ls31 = lstyle;
   lstyle = function (l) {
-    let s = _ls31(l); if (!l) return s;
+    let s = cutShadow(l, _ls31(l)); if (!l) return s;
     if (l.mask) s += 'visibility:hidden;'; // a mask draws nothing: it shapes the layers above it
     const T = RT.tree || (ED.d ? treeOf(P()) : null);
     // Chrome drops a background blur cut by clip-path inside a rounded box that clips (every thumbnail): a glass layer is
@@ -13851,17 +13860,17 @@ const wrapEd = (w) => {
 };
 const edApi = { all: () => edAll(), stage: () => edStage(), panel: () => edPanel(), props: () => edProps(), pages: () => edPages(), rail: () => edRail() };
 /* the shell (video-studio.js) takes videos over: rail, transport, timeline and inspector; the footage editor is its `video` source */
-/* the Content calendar (#/content); the content page, AI rail and Send to Studio extend this ctx */
+/* the Content calendar (#/content); the content page, AI rail and Design in Studio extend this ctx */
 /* STV: the post ideas' hooks shared by both (content-ui adds undoToast, changed, draft and showIdeas; strategy-ui the cache, ✦ Plan, the Ideas tab and the idea popover) */
 const STV = {};
-installContent({ aiImage: () => RT.aiImage, Im, brandBgs: { list: () => brandBackgrounds(), lay: layBrandBackground }, getDesign: (id) => getD(id), agentDesign: () => AGENT_DESIGN, makeLangVersion: (id, lang) => (MAKE_LANG_VERSION ? MAKE_LANG_VERSION(id, lang) : Promise.resolve(null)), S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, save: () => save(), persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV, scope: runtime.scope });
+installContent({ aiImage: () => RT.aiImage, brandBackgrounds: () => brandBackgrounds(), getDesign: (id) => getD(id), agentDesign: () => AGENT_DESIGN, makeLangVersion: (id, lang) => (MAKE_LANG_VERSION ? MAKE_LANG_VERSION(id, lang) : Promise.resolve(null)), S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, save: () => save(), persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV, scope: runtime.scope });
 installStrategy({ ACT, BKP, ic, esc, toast, user, brand, save: () => save(), persist, api, rerender, scope: runtime.scope });
 installStrategyView({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, route, STV, paintPending,
   openSettings: () => { BK.tab = 'strategy'; if (location.hash === '#/brand') route(); else location.hash = '#/brand'; }, scope: runtime.scope });
 /* the events radar on the calendar and in the Ideas tab (STV.radar) */
 installImages({ S, SP, SETS, ACT, AIS, ic, esc, api, user, toast, modal, busy, rerender, ui: { phead, fld, fgrid, acts, sbadge }, scope: runtime.scope }); // Settings → AI images
 /* AI images on the canvas: the prompt beside the selection, and the Agent's generate_image */
-RT.aiImage = installAiImage({ S, ACT, ED, ic, esc, api, user, brand, toast, canEdit, dim, curP, curL, Im, mutate, save: () => save(), redraw: () => edAll(), onSel: (fn) => { const _d = drawSel; drawSel = function () { const r = _d.apply(this, arguments); fn(); return r; }; }, scope: runtime.scope });
+RT.aiImage = installAiImage({ dimsOf: (r) => RATIOS[ensureRatio(r)], readOnly: () => persist.readOnly, S, ACT, ED, ic, esc, api, user, brand, toast, canEdit, dim, curP, curL, Im, mutate, save: () => save(), redraw: () => edAll(), onSel: (fn) => { const _d = drawSel; drawSel = function () { const r = _d.apply(this, arguments); fn(); return r; }; }, scope: runtime.scope });
 /* layouts: a design filled again and again (Start from → Layouts, "Use as layout") */
 installLayouts({ S, ACT, RT, ED, ic, esc, api, brand, toast, modal, busy, canEdit, rerender, createDesign, reIdPage, ensureRatio, RATIOS, thumb, textHeight, syncTree, readImage, tplApi, tplDraft, persist, uid, save: () => save(), curP, scope: runtime.scope });
 installRadar({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, STV, scope: runtime.scope });

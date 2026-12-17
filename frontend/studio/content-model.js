@@ -49,7 +49,7 @@ const hasMessage = (c) => !!str(c && c.brief && c.brief.message).trim();
 /** Whether a card may move to a status: { ok: true } or { ok: false, reason } */
 export function canMove(c, to, { role, approveRequired } = {}) {
   if (role === 'viewer') return { ok: false, reason: "Viewers can't change content" };
-  if (to === 'In design') return { ok: false, reason: 'Use Send to Studio' };
+  if (to === 'In design') return { ok: false, reason: 'Use Design in Studio' };
   if (to === 'In review' && !approveRequired) return { ok: false, reason: 'Approval is off for this brand' };
   if (to === 'Approved') {
     if (approveRequired && role !== 'admin') return { ok: false, reason: 'Only Owners can approve content' };

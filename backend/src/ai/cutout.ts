@@ -21,6 +21,8 @@ export function backdropFor(subject: string): Backdrop {
   return (COLOURS.find(([has]) => !has.test(subject)) ?? COLOURS[2])[1];
 }
 
+/** A brand's look in words, without what would stay around the object once it is cut out */
+export const objectLook = (look?: string) => (look ?? "").split(/[,;.]\s+|\.$/).filter(x => x.trim() && !/shadow|glow|backdrop|background|cut-?out|floor|surface|bokeh|spark|haze|smoke/i.test(x)).map(x => x.trim()).join(", ");
 export const cutoutPrompt = (subject: string, on: Backdrop = backdropFor(subject)) => `${subject.trim().replace(/[.\s]+$/, "")}. Shown whole, alone and centred, with a wide margin all around, floating in front of a plain, seamless, perfectly even ${on.name} studio backdrop. Soft even light on the object, crisp edges, no shadow on the backdrop, no floor, no glow. Nothing else in the picture: no scene, no text.`;
 
 /** Least squares on 1, x, y, x², y², xy: a backdrop's gentle gradient */
@@ -32,7 +34,8 @@ function surface(pts: number[][], val: number[]) {
 const basis = (x: number, y: number) => [1, x, y, x * x, y * y, x * y];
 const median = (a: number[]) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1] ?? 0; };
 
-export async function cutOut(raw: Buffer, on: Backdrop = GREY): Promise<{ buf: Buffer; width: number; height: number }> {
+/** on: the backdrop that was asked for; null: any plain one. box: where the object was, as shares of the picture */
+export async function cutOut(raw: Buffer, on: Backdrop | null = GREY, trim = true): Promise<{ buf: Buffer; width: number; height: number; box: { x: number; y: number; w: number; h: number }; source: { width: number; height: number } }> {
   const { data: px, info } = await sharp(raw, { failOn: "none" }).removeAlpha().toColourspace("srgb").resize({ width: 1536, height: 1536, fit: "inside", withoutEnlargement: true }).raw().toBuffer({ resolveWithObject: true });
   const W = info.width, H = info.height, N = W * H, rim = Math.max(2, Math.round(Math.min(W, H) * 0.015));
 
@@ -43,8 +46,8 @@ export async function cutOut(raw: Buffer, on: Backdrop = GREY): Promise<{ buf: B
   const off = (i: number) => Math.max(Math.abs(px[i * 3] - bgAt(i, 0)), Math.abs(px[i * 3 + 1] - bgAt(i, 1)), Math.abs(px[i * 3 + 2] - bgAt(i, 2)));
   const mid = [0, 1, 2].map((c) => median(pts.map((i) => px[i * 3 + c])));
   // the backdrop that was asked for, give or take (lighter, darker), not the object's own colour
-  const plain = on === GREY || on.name === GREY.name, hueOff = (() => { const n = (v: number[]) => { const m = v.reduce((a, b) => a + b, 0) / 3; return v.map((x) => x - m); }, a = n(mid), b = n(on.rgb), d = Math.hypot(...a) * Math.hypot(...b); return d ? 1 - a.reduce((t, x, i) => t + x * b[i], 0) / d : 1; })();
-  if (plain ? Math.max(...mid) - Math.min(...mid) > 45 || Math.min(...mid) < 100 : Math.max(...mid) - Math.min(...mid) < 50 || hueOff > 0.25) throw new NotPlain();
+  const plain = !on || on.name === GREY.name, hueOff = !on ? 0 : (() => { const n = (v: number[]) => { const m = v.reduce((a, b) => a + b, 0) / 3; return v.map((x) => x - m); }, a = n(mid), b = n(on.rgb), d = Math.hypot(...a) * Math.hypot(...b); return d ? 1 - a.reduce((t, x, i) => t + x * b[i], 0) / d : 1; })();
+  if (on && (plain ? Math.max(...mid) - Math.min(...mid) > 45 || Math.min(...mid) < 100 : Math.max(...mid) - Math.min(...mid) < 50 || hueOff > 0.25)) throw new NotPlain();
   pts = pts.filter((i) => [0, 1, 2].every((c) => Math.abs(px[i * 3 + c] - mid[c]) < 48));
   for (let k = 0; k < 2; k++) { if (pts.length < total * 0.6) throw new NotPlain(); const B = pts.map((i) => basis((i % W) / W, Math.floor(i / W) / H)); fit = [0, 1, 2].map((c) => surface(B, pts.map((i) => px[i * 3 + c]))); const d = pts.map(off); noise = median(d); pts = pts.filter((_, j) => d[j] < Math.max(12, noise * 4)); }
   if (pts.length < total * 0.6 || noise > 14) throw new NotPlain();
@@ -90,10 +93,10 @@ export async function cutOut(raw: Buffer, on: Backdrop = GREY): Promise<{ buf: B
     }
     if (a === 0 && !deep[i] && state[i] && col[0] === px[i * 3]) col = [128, 128, 128]; // unseen, but the backdrop's colour would bleed into the edges when the file is compressed
     if (!plain && a > 0) { // light from the backdrop on the object
-      const [r, g, b] = col; if (on.name.includes("green")) col[1] = Math.min(g, Math.max(r, b) + 8); else if (on.name.includes("blue")) col[2] = Math.min(b, Math.max(r, g) + 8); else { const over = Math.min(r, b) - g - 8; if (over > 0) { col[0] = r - over; col[2] = b - over; } }
+      const [r, g, b] = col; if (on!.name.includes("green")) col[1] = Math.min(g, Math.max(r, b) + 8); else if (on!.name.includes("blue")) col[2] = Math.min(b, Math.max(r, g) + 8); else { const over = Math.min(r, b) - g - 8; if (over > 0) { col[0] = r - over; col[2] = b - over; } }
     }
     const al = Math.round(a * 255); out[i * 4] = col[0]; out[i * 4 + 1] = col[1]; out[i * 4 + 2] = col[2]; out[i * 4 + 3] = al; if (al > 12) { const x = i % W, y = (i / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   }
-  const pad = 4, l = Math.max(0, x0 - pad), t = Math.max(0, y0 - pad), w = Math.min(W, x1 + pad + 1) - l, h = Math.min(H, y1 + pad + 1) - t;
-  return { buf: await sharp(out, { raw: { width: W, height: H, channels: 4 } }).extract({ left: l, top: t, width: w, height: h }).webp({ quality: 92, alphaQuality: 100, smartSubsample: true }).toBuffer(), width: w, height: h };
+  const pad = 4, l = trim ? Math.max(0, x0 - pad) : 0, t = trim ? Math.max(0, y0 - pad) : 0, w = trim ? Math.min(W, x1 + pad + 1) - l : W, h = trim ? Math.min(H, y1 + pad + 1) - t : H;
+  return { buf: await sharp(out, { raw: { width: W, height: H, channels: 4 } }).extract({ left: l, top: t, width: w, height: h }).webp({ quality: 92, alphaQuality: 100, smartSubsample: true }).toBuffer(), width: w, height: h, box: { x: l / W, y: t / H, w: w / W, h: h / H }, source: { width: W, height: H } };
 }

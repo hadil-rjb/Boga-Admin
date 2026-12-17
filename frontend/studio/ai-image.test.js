@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cutLayer, brandColors, brandLook, fillWith, modelsFor, pictureOf, placeBackground, ratioFor, targetOf } from './ai-image.js';
+import { cutLayer, cutPlace, isCut, brandColors, brandLook, fillWith, modelsFor, pictureOf, placeBackground, ratioFor, targetOf } from './ai-image.js';
 const W = 1080, H = 1350, R = (id, o = {}) => ({ id, type: 'rect', x: 0, y: 0, w: W, h: H, fill: '#fff', ...o }), T = { id: 't', type: 'text', x: 50, y: 50, w: 400, h: 90, text: 'Hi' }, img = { id: 'n', type: 'image', fill: 'url(x)' };
 const ids = (L) => L.map((l) => l.id);
 describe('placeBackground', () => {
@@ -46,4 +46,17 @@ it('a free model is chosen unless the person picked another; only some can edit'
 describe('an element without a background', () => {
   const Im = (x, y, w, h, fill, o) => ({ x, y, w, h, fill, type: 'image', ...o });
   it('keeps its shape, centred in the room it gets', () => { const l = cutLayer({ url: '/t.webp', w: 300, h: 600 }, { x: 100, y: 100, w: 600, h: 600 }, Im); expect(l).toMatchObject({ x: 250, y: 100, w: 300, h: 600, type: 'image' }); expect(l.fill).toBe('url(/t.webp) center/contain no-repeat'); });
+});
+
+describe('a picture that loses its background', () => {
+  const l = (o) => ({ id: 'p', type: 'image', x: 100, y: 100, w: 400, h: 400, r: 24, stroke: '#fff', sw: 3, shb: 20, fill: 'url(/a.png) center/cover no-repeat', ...o }), pic = { url: '/cut.webp', source: { width: 1000, height: 1000 }, box: { x: 0.25, y: 0.1, w: 0.5, h: 0.8 } };
+  it('the object stays where it was and as large as it was', () => expect(cutPlace(l(), pic)).toMatchObject({ x: 200, y: 140, w: 200, h: 320 }));
+  it('a picture cropped by its frame: the object comes back whole, at its size', () => expect(cutPlace(l({ h: 200 }), pic)).toMatchObject({ x: 200, y: 40, w: 200, h: 320 }));
+  it('a picture that fits inside its frame', () => expect(cutPlace(l({ w: 800, fill: 'url(/a.png) center/contain no-repeat' }), pic)).toMatchObject({ x: 400, y: 140, w: 200, h: 320 }));
+  it('turned or mirrored, it stays in place', () => {
+    const off = { ...pic, box: { x: 0, y: 0.25, w: 0.5, h: 0.5 } }, c = (p) => [p.x + p.w / 2, p.y + p.h / 2].map(Math.round);
+    expect(c(cutPlace(l(), off))).toEqual([200, 300]); expect(c(cutPlace(l({ rot: 90 }), off))).toEqual([300, 200]); expect(c(cutPlace(l({ fx: true }), off))).toEqual([400, 300]);
+  });
+  it('a crop made by hand keeps its frame', () => { expect(cutPlace(l({ fill: 'url(/a.png) -20px -40px/900px 900px no-repeat' }), pic)).toBeNull(); expect(cutPlace(l({ clip: 'polygon(0 0,1px 1px)' }), pic)).toBeNull(); expect(cutPlace(l({ mask: true }), pic)).toBeNull(); });
+  it('knows it has no background, until its picture is replaced', () => { const x = { type: 'image', fill: 'url(/cut.webp) center/contain no-repeat', cut: '/cut.webp' }; expect(isCut(x)).toBe(true); expect(isCut({ ...x, fill: 'url(/b.png) center/cover' })).toBe(false); expect(isCut(l())).toBe(false); });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiRequest, cleanSuggestions, cleanSlides, aiError, draftRequest, applyDraft, agentDesignPrompt, DIRECTIONS, pickDirection, questionsRequest, Q_FIELDS, fixRequest, copyEmpty, applyGenerated, copySnapshot, restoreCopy, autoFormula, applyFix, nextFix, formulaToast } from './content-ai.js';
+import { aiRequest, cleanSuggestions, cleanSlides, aiError, draftRequest, applyDraft, agentDesignPrompt, autoDesign, DIRECTIONS, pickDirection, questionsRequest, Q_FIELDS, fixRequest, copyEmpty, applyGenerated, copySnapshot, restoreCopy, autoFormula, applyFix, nextFix, formulaToast } from './content-ai.js';
 import { checkContent } from './formula-check.js';
 
 const c = { brief: { idea: 'i', pf: ['ig'], format: 'carousel' }, copy: { hook: 'Hook', body: 'B', cta: 'Buy', caption: 'C' },
@@ -88,37 +88,48 @@ describe('agentDesignPrompt', () => {
     expect(t).toMatch(/Headline: shorten/); expect(t).toMatch(/Supporting line .*shorten this to 16 words/);
   });
   it('gives the creative direction and the backgrounds to avoid', () => {
-    const t = agentDesignPrompt(single, { name: 'B' }, { direction: DIRECTIONS[1], avoid: ['bg1', 'bg2'] });
+    const t = agentDesignPrompt(single, { name: 'B' }, { direction: DIRECTIONS[1], backs: 5, avoid: ['bg1', 'bg2'] });
     expect(t).toContain(DIRECTIONS[1].text); expect(t).toMatch(/bg1, bg2.*different/);
   });
   it('lists every carousel slide in order with the risk line on every slide', () => {
     const c = { ...single, brief: { ...single.brief, format: 'carousel' }, slides: [{ type: 'hook', title: 'One', body: '' }, { type: 'why', title: 'Two', body: 'Detail' }, { type: 'take', title: 'Three', body: '' }] };
-    const t = agentDesignPrompt(c, { name: 'B' }, { ratio: '1:1', note: 'dark and calm' });
+    const t = agentDesignPrompt(c, { name: 'B' }, { ratio: '1:1' });
     expect(t).toContain('3-slide carousel'); expect(t.indexOf('“One”')).toBeLessThan(t.indexOf('“Two”'));
-    expect(t).toContain('“Detail”'); expect(t).toContain('dark and calm'); expect(t).toMatch(/20 words/); expect(t).toMatch(/every slide/);
+    expect(t).toContain('“Detail”'); expect(t).toMatch(/20 words/); expect(t).toMatch(/every slide/);
   });
   it('says what the post is about, from its title and idea', () => { const t = agentDesignPrompt({ ...single, brief: { ...single.brief, idea: 'A seasonal post from UX Boğa' } }, { name: 'B' }, {}); expect(t).toContain('What it is about: “New Year”'); expect(t).toContain('“A seasonal post from UX Boğa”'); expect(agentDesignPrompt({ ...single, title: 'Untitled content' }, {}, {})).not.toContain('Untitled'); });
   it('without a headline yet, asks for one about this very topic', () => expect(agentDesignPrompt({ ...single, copy: {} }, { name: 'B' }, {})).toMatch(/Headline: none written yet\. Write one of 6 words or fewer/));
-  it('a picture to make: names the tool, the topic and inspiration; one chosen already: keeps it', () => {
-    const make = agentDesignPrompt(single, { name: 'B' }, { visual: 'picture', inspo: 2 }); expect(make).toMatch(/generate_image/); expect(make).toMatch(/2 inspiration pictures are attached/); expect(make).not.toMatch(/no illustration/i);
-    const has = agentDesignPrompt(single, { name: 'B' }, { visual: 'picture', layer: 'l9' }); expect(has).toContain('layer l9'); expect(has).toMatch(/Don't make another picture/); expect(has).not.toMatch(/with generate_image \(/);
+  it('an element: made cut out, set on the brand’s own background, with the inspiration', () => {
+    const t = agentDesignPrompt(single, { name: 'B' }, { visual: 'element', backs: 3, avoid: ['bg1'], inspo: 2 });
+    expect(t).toMatch(/generate_image, cutout true/); expect(t).toMatch(/apply_brand_background/); expect(t).toMatch(/bg1.*different/); expect(t).toMatch(/2 inspiration pictures are attached/);
   });
-  it('drawn shapes, or words alone: no picture is made', () => { expect(agentDesignPrompt(single, { name: 'B' }, { visual: 'graphic' })).toMatch(/Don't use generate_image/); expect(agentDesignPrompt(single, { name: 'B' }, { visual: 'text' })).toMatch(/Words only/); });
-  it('elements to make, or ready: cut out, on the brand’s own background', () => {
-    const make = agentDesignPrompt(single, { name: 'B' }, { visual: 'element', avoid: ['bg1'] }); expect(make).toMatch(/cutout true/); expect(make).toMatch(/apply_brand_background/); expect(make).toContain('bg1');
-    const has = agentDesignPrompt(single, { name: 'B' }, { visual: 'element', layers: ['l1', 'l2'], back: 'Blue glow', avoid: ['bg1'] }); expect(has).toContain('layers l1, l2'); expect(has).toMatch(/“Blue glow” is on the canvas already/); expect(has).not.toContain('bg1'); expect(has).not.toMatch(/cutout true/);
-    expect(new Set(Array.from({ length: 30 }, (_, i) => pickDirection([], () => i / 30, { visual: 'element', content: single }).id)).has('type')).toBe(false);
-  });
-  it('with a picture, the brand’s recent backgrounds don’t matter', () => expect(agentDesignPrompt(single, { name: 'B' }, { visual: 'picture', avoid: ['bg1'] })).not.toContain('bg1'));
+  it('the element belongs to the family of the brand’s earlier visuals', () => { expect(agentDesignPrompt(single, { name: 'B' }, { visual: 'element', visuals: true })).toMatch(/brand\.visuals/); expect(agentDesignPrompt(single, { name: 'B' }, { visual: 'element' })).not.toMatch(/brand\.visuals/); });
+  it('drawn shapes: on the brand’s own background too, no picture is made', () => { const t = agentDesignPrompt(single, { name: 'B' }, { visual: 'graphic', backs: 2 }); expect(t).toMatch(/Don't use generate_image/); expect(t).toMatch(/apply_brand_background/); });
+  it('a brand without backgrounds gets one in its colours', () => { const t = agentDesignPrompt(single, { name: 'B' }, { visual: 'element', backs: 0 }); expect(t).not.toMatch(/apply_brand_background/); expect(t).toMatch(/background in the brand's colours/); });
+  it('a brand whose backgrounds were all used lately may use one again', () => expect(agentDesignPrompt(single, { name: 'B' }, { visual: 'element', backs: 2, avoid: ['bg1', 'bg2'] })).not.toContain('bg1'));
   it('picks a direction that suits the visual and the content', () => {
-    const all = (visual, c) => new Set(Array.from({ length: 40 }, (_, i) => pickDirection([], () => i / 40, { visual, content: c || single }).id)); expect([...all('picture')]).not.toContain('type'); expect([...all('picture')]).not.toContain('chart'); expect([...all('text')].every((x) => ['giant', 'type', 'card', 'frame'].includes(x))).toBe(true);
-    expect([...all('graphic')]).not.toContain('chart'); expect([...all('graphic', { ...single, copy: { hook: 'Inflation fell to 2.1%' } })]).toContain('chart');
+    const all = (visual, c) => [...new Set(Array.from({ length: 40 }, (_, i) => pickDirection([], () => i / 40, { visual, content: c || single }).id))];
+    expect(all('element')).not.toContain('chart'); expect(all('graphic')).not.toContain('chart'); expect(all('graphic', { ...single, copy: { hook: 'Inflation fell to 2.1%' } })).toContain('chart');
   });
   it('never picks a recent direction', () => {
     const recent = DIRECTIONS.slice(0, 4).map((d) => d.id);
     for (let i = 0; i < 20; i++) expect(recent).not.toContain(pickDirection(recent, () => i / 20).id);
     expect(pickDirection([], () => 0)).toBe(DIRECTIONS[0]);
   });
+});
+
+describe('autoDesign: what Design in Studio chooses', () => {
+  const sizes = ['1:1', '4:5', '9:16'];
+  it('the size: tall for a story or a reel, else the brand’s usual one, else 4:5', () => {
+    const r = (format, defaultRatio, s = sizes) => autoDesign({ brief: { format } }, { defaultRatio }, { sizes: s }).ratio;
+    expect(r('story', '1:1')).toBe('9:16'); expect(r('reel', '1:1')).toBe('9:16'); expect(r('single', '1:1')).toBe('1:1'); expect(r('single')).toBe('4:5'); expect(r('single', '2:3')).toBe('4:5'); expect(r('story', '', ['1:1'])).toBe('1:1');
+  });
+  it('the pages: one per slide that has words, as many as the Agent is told about; one for anything else', () => {
+    const c = { brief: { format: 'carousel' }, copy: {}, slides: [{ type: 'hook', title: 'One' }, { type: 'why', title: ' ', body: '' }, { type: 'take', title: '', body: 'Three' }] };
+    expect(autoDesign(c, {}, { sizes }).slides).toBe(2); expect(agentDesignPrompt(c, {}, {})).toContain('2-slide carousel');
+    expect(autoDesign({ ...c, slides: [] }, {}, { sizes }).slides).toBe(1); expect(autoDesign({ ...c, brief: { format: 'single' } }, {}, { sizes }).slides).toBe(1);
+  });
+  it('the visual: an element when pictures can be made, else drawn shapes', () => { expect(autoDesign({}, {}, { sizes, models: ['cloudflare'] }).visual).toBe('element'); expect(autoDesign({}, {}, { sizes, models: [] }).visual).toBe('graphic'); });
 });
 
 describe('question helper ai', () => {

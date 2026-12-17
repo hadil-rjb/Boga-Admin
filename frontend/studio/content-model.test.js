@@ -21,7 +21,7 @@ describe('content model', () => {
     expect(canMove({ status: 'Writing' }, 'In review', { role: 'editor', approveRequired: false }).reason).toBe('Approval is off for this brand');
   });
   it('In design cannot be dragged to by hand', () => {
-    expect(canMove({ status: 'Approved' }, 'In design', { role: 'admin', approveRequired: true }).reason).toBe('Use Send to Studio');
+    expect(canMove({ status: 'Approved' }, 'In design', { role: 'admin', approveRequired: true }).reason).toBe('Use Design in Studio');
   });
   it('readyToSend respects approval', () => {
     const c = { status: 'Writing', copy: { hook: 'h' }, brief: { message: 'm' } };

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs the local voice engines of the video editor (see README.md):
 #   Kokoro (English, French…)                          ~350 MB
+#   Studio's "Remove background"                     nothing on a Mac, ~224 MB elsewhere
 #   Arabic: SILMA TTS v1 + Habibi-TTS MSA / EGY / MAR / ALG   ~8 GB with PyTorch (ARABIC=0 skips it,
 #   HABIBI="MSA EGY" installs only some dialects)
 # Only commercially licensed models are downloaded (Apache-2.0). Everything runs on this machine: no account, no API key,
@@ -27,6 +28,15 @@ if [ -n "$DF_T" ]; then
   get "https://github.com/Rikorose/DeepFilterNet/releases/download/v$DF_VER/deep-filter-$DF_VER-$DF_T" ".tts/bin/deep-filter-$DF_VER-$DF_T"
   chmod +x ".tts/bin/deep-filter-$DF_VER-$DF_T"
 else echo "No DeepFilterNet build for $(uname -s)-$(uname -m): background noise uses the ffmpeg filter"; fi
+
+# ---------- "Remove background" in Studio: macOS's own cut-out on a Mac, else BiRefNet lite (MIT, 224 MB, ~5 GB of memory) ----------
+CUT=
+if [ "$(uname -s)" = Darwin ] && command -v swiftc >/dev/null; then mkdir -p .tts/bin; swiftc -O tts/cutout_mac.swift -o .tts/bin/cutout-mac && CUT=1 || true; fi
+if [ -z "$CUT" ]; then
+  [ -x .tts/venv/bin/python ] || "$PY" -m venv .tts/venv
+  .tts/venv/bin/pip install --quiet numpy pillow onnxruntime
+  get https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx .tts/models/cutout/birefnet-lite.onnx
+fi
 
 # ---------- Kokoro (Apache-2.0) ----------
 [ -x .tts/venv/bin/python ] || "$PY" -m venv .tts/venv
