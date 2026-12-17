@@ -23,6 +23,7 @@ describe('cells into rows', () => {
     expect(fillRows([['subtitle', 'TITLE'], ['Weekly', 'Gold']], F, V)).toEqual([{ values: { Title: 'Gold', Subtitle: 'Weekly' }, version: null }]);
     expect(fillRows([['Title', 'Version'], ['Gold', 'Milad']], F, V)).toEqual([{ values: { Title: 'Gold' }, version: 'b' }]);
   });
+  it('the column of the versions may have its own name', () => expect(fillRows([['Title', 'Presenter'], ['Gold', 'Milad']], F, V, 'Presenter')[0]).toEqual({ values: { Title: 'Gold' }, version: 'b' }));
   it('an unknown or missing version is left to the table, and a lone row equal to a field name is content', () => {
     expect(fillRows([['Gold', 'x', 'Nobody']], F, V)[0].version).toBe(null); expect(fillRows([['Title']], F, V)[0].values.Title).toBe('Title');
   });

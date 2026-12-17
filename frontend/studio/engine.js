@@ -13963,6 +13963,7 @@ installCardPreview({ getD, reel: (...a) => RT.moCardPlay(...a), videoUrl: (d) =>
           <button class="btn ghost" data-act="sel39All">${n === all.length && n ? 'Clear selection' : `Select all ${all.length}${q() ? ' matching' : ''}`}</button></div>
         <div class="sel39-r"><span class="sel39-hint">Shift+click to select a range</span>
           <button class="btn secondary" data-act="sel39Vers" ${n > 1 ? '' : 'disabled'} title="One original, the others its versions">${ic('copy', 16)}Make versions</button>
+          <button class="btn secondary" data-act="sel39Lay" ${n ? '' : 'disabled'} title="Finds what changes in these designs, to fill them again and again">${ic('slides', 16)}Make layouts</button>
           <button class="btn danger" data-act="sel39Del" ${n ? '' : 'disabled'}>${ic('trash', 16)}Delete${n ? ` ${n}` : ''}</button></div></div>`;
     return html.replace(/<div class="lib-bar">[\s\S]*?<\/label><\/div>/, row);
   };
@@ -14015,6 +14016,14 @@ installCardPreview({ getD, reel: (...a) => RT.moCardPlay(...a), videoUrl: (d) =>
         },
       });
     },
+    /** Layouts of the selected designs (layouts-ui.js) */
+    sel39Lay: () => {
+      if (!canEdit()) return; const ds = matching().filter((d) => SEL.ids.has(d.id)); if (!ds.length) return;
+      const own = new Set(ds.map((d) => (S.brands.find((b) => S.data[b.id] && (S.data[b.id].designs || []).some((x) => x.id === d.id)) || {}).id)); if (own.size > 1) return toast('Choose designs of one brand to make layouts');
+      const list = ds.map((d) => getD(d.id)); exit(); redraw(); ACT.makeLayouts(list, [...own][0]);
+    },
+    /** From the Layouts window: the designs, ready to be selected */
+    selDesigns: () => { if (!canEdit()) return; ST.tab = 0; SEL.on = true; redraw(); const b = $('.lib-bar'); if (b) b.scrollIntoView({ block: 'start', behavior: 'smooth' }); },
     sel39Del: () => {
       if (!canEdit()) return;
       const ds = [...SEL.ids].map((id) => getD(id)).filter(Boolean); if (!ds.length) return;

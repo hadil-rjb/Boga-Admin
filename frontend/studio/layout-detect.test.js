@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { detectLayouts } from './layout-detect.js';
-import { fieldsOf } from './layouts.js';
+import { detectLayouts, fits } from './layout-detect.js';
+import { fieldsOf, layoutsIn } from './layouts.js';
 
 let n = 0; const id = () => 'l' + ++n;
 const T = (name, x, y, w, h, text, size, o = {}) => ({ id: id(), type: 'text', name, x, y, w, h, text, size, lh: 1.1, color: '#fff', ...o }), R = (name, x, y, w, h, fill, o = {}) => ({ id: id(), type: 'rect', name, x, y, w, h, fill, ...o }), I = (name, x, y, w, h, url) => ({ id: id(), type: 'image', name, x, y, w, h, fill: `url(${url}) center/cover no-repeat` });
@@ -12,6 +12,11 @@ const news = (title, body, photo, o = {}) => ({ name: 'News', ratio: '9:16', pag
 /** A Q&A post in four colours: each colour has its own backdrop pictures, white has none */
 const qa = (name, colour, title, intro, outro, o = {}) => { const C = { Blue: ['#163891', '#FFFFFF', ['/b7.webp', '/b8.webp'], 'rgba(255,255,255,0.2)'], Orange: ['#B53E1F', '#1E1E1E', ['/o7.webp', '/o8.webp'], 'rgba(255,255,255,0.2)'], Black: ['#0F0F0F', '#FFFFFF', ['/k6.webp'], 'rgba(27,85,236,0.2)'], White: ['#F3F3F3', '#1E1E1E', [], 'rgba(27,85,236,0.2)'] }[colour], st = (n2, x, y, w, h, u) => ({ ...I(n2, x, y, w, h, u), fill: `url(${u}) center/100% 100% no-repeat` });
   return { name, family: o.family, ratio: o.ratio || '4:5', page: { bg: '#000', layers: [R('Background', 0, 0, 1080, 1350, `radial-gradient(62.5% 51.6% at 50% 50%, ${C[0]} 0%, ${C[0]} 100%)`), ...C[2].map((u, i) => (C[2].length === 1 ? st('BG 6', -2205, -1317, 4070, 4070, u) : i ? st('BG 8', -1821, -547, 2822, 2822, u) : st('BG 7', -178, -740, 3147, 3147, u))), I('image 3', -949, -1075, 2186, 1639, '/wave.jpg'), R('Rectangle 3', 99, 493, 883, 405, `linear-gradient(90deg, ${C[3]} 0%, #0000 100%)`), R('Rectangle 2', 299, 442, 481, 104, 'linear-gradient(90deg, #1B55EC 0%, #163891 100%)'), I('Flare copy 1', 300, 387, 353, 120, '/flare.webp'), T('Q&A', 367, 457, 347, 73, 'Q&A', 50), ...[794, 765, 720, 683].map((x) => ({ id: id(), type: 'path', name: 'Vector', x, y: 224, w: 32, h: 42, fill: C[1] })), T('When to Take Profi', 198, 673, 685, 140, title, o.size || 70, { color: C[1] }), T('How do you decide', 198, 609, 685, 32, intro, 40, { color: C[1] }), T('Add your opinion i', 201, 940, 619, 41, outro, 40, { color: '#FF6A3D' }), st('Group 20', 837, 951, 28, 31, `data:image/png;base64,${colour}`), T('This is not invest', 79, 1244, 386, 43, 'This is not investment advice. Past performance is no guide.', 14), T('neomarkets.ae', 725, 1246, 277, 45, 'neomarkets.ae', 25)] } }; };
+/** An XTB thumbnail as Figma gives it. Every import stores its pictures again, so the same photo has another address each time */
+let up = 0; const P = (name, x, y, w, h, fill) => ({ id: id(), type: 'path', name, x, y, w, h, fill });
+const xtb = (who, title, o = {}) => { const u = (n2) => `/media/${++up}-${n2}`, glass = o.flat ? [I('image 12', 53, 118, 601, 412, u('glass.webp'))] : o.simple ? [P('Vector', 53, 118, 601, 412, 'linear-gradient(138deg, rgba(40,40,40,0.3), #282828)')] : [P('Vector blur', 53, 118, 601, 412, 'none'), P('Vector shape', 53, 118, 601, 412, '#FFFFFF'), P('Vector', 53, 118, 601, 412, 'linear-gradient(138deg, rgba(40,40,40,0.3), #282828)'), P('Vector stroke', 53, 118, 601, 412, 'linear-gradient(124deg, #fff, #000)'), I('image 6', 53, 118, 601, 411, u('grain.webp')), P('Vector', 55, 120, 598, 409, 'linear-gradient(124deg, #fff, #000)')];
+  const men = { 'Hani Abuagla': [['A71V1220-Edit-3 2', 563, -46, 717, 840]], 'Milad Azar': [['milad 1', 700, 60, 560, 700]], 'Hani & Milad': [['A71V1220-Edit-3 3', 470, 90, 560, 660], ['milad 2', 800, 110, 500, 640]] }[who];
+  return { name: o.name || title, ratio: '1280x720', page: { bg: '#000', layers: [R('Background', 0, 0, 1280, 720, '#000000'), I('image 709', -5, -3, 1285, 723, u('bg.jpg')), P('Vector 1', 538, 47, 910, 752, '#1070FF'), ...glass, R('Rectangle 1', 141, 167, 353, 86, o.dark ? '#1E1E1E' : '#FFFFFF'), T(who, 179, 189, 289, 60, who, 50, { color: o.dark ? '#fff' : '#111' }), P('Vector', 514, 170, 80, 80, '#FFFFFF'), P('Vector', 511, 167, 86, 86, '#FB0601'), ...men.map(([n2, ...b]) => I(n2, ...b, u('man.webp'))), T(title, 55, 291, 543, 220, title, 53)] } }; };
 const Q = ['When to Take Profits or Cut Losses?', 'How do you decide', 'Add your opinion in the comments'], names = (l) => fieldsOf(l.versions[0].layers).map((f) => `${f.name}:${f.kind}`);
 
 describe('layouts found in several designs', () => {
@@ -85,6 +90,49 @@ describe('one design in several colours', () => {
     const [, o, k, w] = four(), bg = { ...I('photo of a city', 0, 0, 1080, 1350, '/x.jpg') }, put = (d, u) => ({ ...d, page: { ...d.page, layers: [d.page.layers[0], { ...bg, id: id(), fill: `url(${u}) center/cover no-repeat` }, ...d.page.layers.slice(1)] } });
     expect(names(detectLayouts([put(w, '/1.jpg')])[0])).toContain('Background:ai'); expect(names(detectLayouts([{ ...put(w, '/1.jpg'), also: [put(o, '/2.jpg'), put(k, '/3.jpg')].map((x) => ({ name: x.name, ratio: x.ratio, page: x.page })) }])[0]).some((x) => /Background/.test(x))).toBe(false);
   });
+});
+
+describe('thumbnails of several presenters, imported one by one', () => {
+  const hani = (t, o) => xtb('Hani Abuagla', t, o), milad = (t, o) => xtb('Milad Azar', t, { dark: true, simple: true, ...o }), both = (t, o) => xtb('Hani & Milad', t, { simple: true, ...o });
+  const want = (r, versions) => { expect(r).toHaveLength(1); expect(names(r[0])).toEqual(['Title:text', 'Background:ai']); expect(r[0].versions.map((v) => v.name)).toEqual(versions); r[0].versions.forEach((v) => expect(fieldsOf(v.layers).map((f) => f.name)).toEqual(['Title', 'Background'])); };
+  it('one each: one layout, a version per presenter', () => want(detectLayouts([hani('هل حسمت بيانات التضخم قرار الفدرالي'), both('الفضة و حرب الخليج صعود ام هدوء'), milad('هل عادت الفضة للاتجاه الصعودي')]), ['Hani Abuagla', 'Hani & Milad', 'Milad Azar']));
+  it('several each, the same photo under other addresses: still a version per presenter', () => want(detectLayouts([hani('واشنطن تدعو للحوار وطهران تنفي'), hani('قبل نهاية العام أسبوع حاسم', { dark: true }), both('الفضة و حرب الخليج'), both('الذهب إلى أين بعد القرار'), milad('هل عادت الفضة'), milad('النفط تحت الضغط اليوم')]), ['Hani Abuagla', 'Hani & Milad', 'Milad Azar']));
+  it('the same title for two of them: the presenter is still the version', () => want(detectLayouts([hani('هل حسمت بيانات التضخم'), both('هل حسمت بيانات التضخم'), milad('هل عادت الفضة')]), ['Hani Abuagla', 'Hani & Milad', 'Milad Azar']));
+  it('a glass box flattened into one picture is the same box', () => want(detectLayouts([hani('عنوان أول للفيديو'), both('عنوان ثان للفيديو', { flat: true })]), ['Hani Abuagla', 'Hani & Milad']));
+  it('the very same title on all three: the presenter is the version, title and background still change', () => {
+    const same = 'هل حسمت بيانات التضخم قرار الفدرالي المقبل'; want(detectLayouts([both(same), milad(same), hani(same, { name: 'قبل نهاية 2026.. أسبوع حاسم للأسواق: الفائدة والتضخم' })]), ['Hani & Milad', 'Milad Azar', 'Hani Abuagla']); want(detectLayouts([both(same, { dark: true }), milad(same, { dark: false }), hani(same)]), ['Hani & Milad', 'Milad Azar', 'Hani Abuagla']);
+  });
+  it('its column is the presenter; colours and languages have theirs', () => {
+    const axis = (r) => layoutsIn({ templates: [{ id: 't', name: r.name, ratio: r.ratio, layers: r.versions[0].layers.map((l, i) => (l.fld === 'Title' ? { ...l, fvn: r.versions[0].name } : l)), versions: r.versions.slice(1).map((v, i) => ({ id: 'v' + i, ...v })) }] })[0].axis;
+    expect(axis(detectLayouts([both('عنوان أول'), milad('عنوان ثان'), hani('عنوان ثالث')])[0])).toBe('Presenter'); expect(axis(detectLayouts([qa('Q&A 1 · Blue', 'Blue', ...Q), qa('Q&A 1 · White', 'White', ...Q)])[0])).toBe('Color'); expect(axis(detectLayouts([hani('عنوان')])[0])).toBe('Version');
+  });
+  it('tells which layouts a design fits', () => { const l = { id: 'x', name: 'T', ...detectLayouts([hani('عنوان أول للفيديو')])[0] }; expect(fits({ name: '', ratio: '1280x720', page: milad('عنوان آخر').page }, l)).toBe(true); expect(fits(astro('A', 'b'), l)).toBe(false); });
+  it('small differences from one presenter to the next don’t split them', () => {
+    const move = (d, f) => { d.page.layers.forEach((l) => f(l)); return d; }, glass = (l) => l.x >= 50 && l.x <= 56 && l.w > 560, pill = (l) => /Rectangle 1|Azar|Milad$/.test(l.name) && l.y > 160 && l.y < 200;
+    const m = () => move(milad('هل عادت الفضة للاتجاه الصعودي'), (l) => { if (glass(l)) { l.y += 22; l.h -= 64; } if (pill(l)) { l.x += 48; l.y += 18; } if (l.size === 53) Object.assign(l, { y: 318, h: 147, size: 56 }); });
+    const one = () => { const d = both('الفضة و حرب الخليج صعود ام هدوء'), L = d.page.layers.filter((l) => l.name !== 'milad 2'); L.find((l) => /A71V/.test(l.name)).w = 780; d.page.layers = L; return d; }; // both people in one picture
+    want(detectLayouts([hani('هل حسمت بيانات التضخم قرار الفدرالي'), one(), m()]), ['Hani Abuagla', 'Hani & Milad', 'Milad Azar']);
+  });
+  it('is called Thumbnail, not after a long title', () => { expect(detectLayouts([hani('هل حسمت بيانات التضخم', { name: 'قبل نهاية 2026.. أسبوع حاسم للأسواق: الفائدة والتضخم' })])[0].name).toBe('Thumbnail'); expect(detectLayouts([hani('a b c d'), milad('e f g h')])[0].name).toBe('Thumbnail'); });
+  it('later, a new title of Hani is already there and Milad joins as a version', () => {
+    const made = detectLayouts([hani('عنوان أول للفيديو'), both('عنوان ثان للفيديو')])[0], r = detectLayouts([hani('عنوان ثالث للفيديو'), milad('عنوان رابع للفيديو')], { layouts: [{ id: 'x', name: 'Thumbnail', ...made }] }); expect(r).toHaveLength(1); expect(r[0]).toMatchObject({ into: 'x', versions: [{ name: 'Milad Azar' }] });
+  });
+  it('a category above a news photo is not a presenter: both are filled', () => {
+    const n = (cat, t, u) => { const d = news(t, 'A body that changes with ' + t, u); d.page.layers.push(T('Text', 99, 790, 300, 40, cat, 30)); return d; }, r = detectLayouts([n('Gold', 'Gold is up today', '/g.jpg'), n('Oil', 'Oil falls again', '/o.jpg'), n('Silver', 'Silver waits for the Fed', '/s.jpg')]); expect(r[0].versions).toHaveLength(1); expect(names(r[0]).map((x) => x.split(':')[1]).sort()).toEqual(['own', 'text', 'text', 'text']);
+  });
+});
+
+describe('what a brand puts on everything', () => {
+  it('a logo made of many shapes, a web address and small print don’t make two designs one layout', () => {
+    const q = qa('Q&A 1', 'Black', ...Q), ad = qa('Bonus Ads', 'Black', 'Get a 50% bonus', 'x', 'y'), keep = /^(Background|BG|image 3|Vector|This is not|neomarkets)/; ad.page.layers = [...ad.page.layers.filter((l) => keep.test(l.name)), T('Bonus', 90, 420, 700, 260, 'Get a 50% bonus', 96), T('Line', 90, 720, 700, 60, 'On your first deposit this month', 36), R('Button', 90, 840, 300, 80, '#1B55EC'), T('Open', 110, 860, 260, 40, 'Open account', 30), I('coins', 560, 700, 520, 560, '/coins.webp')];
+    q.page.layers.push(...[602, 528, 478, 433, 383, 254].map((x) => P('Vector', x, 224, 42, 42, '#fff'))); ad.page.layers.push(...[602, 528, 478, 433, 383, 254].map((x) => P('Vector', x, 224, 42, 42, '#fff')));
+    expect(detectLayouts([q, ad]).map((l) => l.name)).toEqual(['Q&A 1', 'Bonus Ads']);
+  });
+  it('the same name on two compositions doesn’t make them one', () => { const r = detectLayouts([astro('ONE TITLE', 'sub one here', { name: 'Christmas' }), { ...google, name: 'Christmas' }, astro('TWO TITLES', 'sub two here', { name: 'New Year' }), { ...google, name: '53' }]); expect(r.map((l) => l.from)).toEqual([[0, 2], [1, 3]]); });
+  it('a card at the same place with its texts elsewhere is another layout', () => {
+    const q = qa('Q&A 1', 'Blue', ...Q, { ratio: '9:16' }), ad = { name: 'Bonus Ads', ratio: '9:16', page: { bg: '#163891', layers: [R('Background', 0, 0, 1080, 1920, '#163891'), I('coins', 116, 500, 850, 405, '/c.webp'), R('Rectangle 2', 355, 1298, 370, 86, '#1B55EC'), I('Flare copy 1', 300, 384, 353, 120, '/f.webp'), T('Deposit', 170, 1090, 741, 97, 'Deposit bonus up to', 70), T('Boost', 170, 1216, 741, 66, 'Boost your margin today', 40), T('Claim', 355, 1319, 370, 44, 'Claim bonus', 40)] } }; expect(detectLayouts([q, ad])).toHaveLength(2);
+  });
+  it('posts with the same title place but another composition stay apart', () => expect(detectLayouts([astro('ONE TITLE', 'sub one here'), astro('TWO TITLES', 'sub two here'), { ...google, name: '53' }]).map((l) => l.from.length)).toEqual([2, 1]));
 });
 
 describe('designs that fit a layout already there', () => {

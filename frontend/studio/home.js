@@ -20,7 +20,7 @@ export const SIZES = [
 
 /** [action, label, one line, icon, title] */
 export const STARTS = [
-  ['layouts', 'Layouts', 'Select designs, fill them again and again', 'slides', 'Select designs: their layouts are found, then filled from a table'],
+  ['layouts', 'Layouts', 'Your designs, filled from a table', 'slides', 'Fill a layout: one row of words makes one design'],
   ['crUpload', 'Upload a video', 'Add captions to your clip', 'upload', 'Opens an empty video and asks for your file'],
   ['ftNew', 'Match a reference', 'Copy a video’s look and captions', 'play37', 'Upload a clip and a reference video: copies the reference’s look and subtitles'],
 ];
