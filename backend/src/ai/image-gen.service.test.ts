@@ -57,6 +57,17 @@ describe("ImageGenService", () => {
     await svc.generate({ prompt: "make it night", image, provider: "openai", use: "social" }, me);
     expect(sent[1].u).toMatch(/images\/edits$/); expect(sent[1].b.get("prompt")).toBe("make it night"); expect(sent[1].b.get("image[]").size).toBeGreaterThan(100); expect(sent[1].h["Content-Type"]).toBeUndefined();
   });
+  const onPlain = (bg: string, obj = true) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><rect width="400" height="400" fill="${bg}"/>${obj ? '<circle cx="200" cy="200" r="90" fill="#c8202c"/>' : ""}</svg>`)).png().toBuffer();
+  it("an element comes without its background, trimmed, and its prompt asks for a plain backdrop instead of the brand's look", async () => {
+    const pic = await onPlain("#d6d6d6"); svc.makeClient = () => ({ textToImage: async (a: any) => { prompts.push(a.inputs); return new Blob([new Uint8Array(pic)]); } });
+    const r = await svc.generate({ prompt: "A red bauble", cutout: true, use: "social", palette: ["#0000ff"], look: "Neon city" }, me); expect(r.width).toBeLessThan(200); const { data } = await sharp(Buffer.from(r.image.split(",")[1], "base64")).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); expect(data[3]).toBe(0);
+    expect(prompts[0]).toMatch(/plain, seamless/); expect(prompts[0]).not.toMatch(/Neon city|palette/);
+  });
+  it("a free model that drew a scene is asked once more, a paid one isn't; it counts as one image", async () => {
+    const [scene, plain] = [await onPlain("#c8202c", false), await onPlain("#d6d6d6")]; let n = 0; svc.makeClient = () => ({ textToImage: async () => new Blob([new Uint8Array(n++ ? plain : scene)]) });
+    const r = await svc.generate({ prompt: "A red bauble", cutout: true }, me); expect(n).toBe(2); expect(r.left).toBe(HOURLY_LIMIT - 1);
+    let m = 0; svc.fetch = async () => { m++; return new Response(JSON.stringify({ data: [{ b64_json: scene.toString("base64") }] })); }; await expect(svc.generate({ prompt: "A red bauble", cutout: true, provider: "openai" }, me)).rejects.toThrow(/plain background/); expect(m).toBe(1);
+  });
   it("parallel calls never pass the hourly limit", async () => {
     for (let i = 0; i < HOURLY_LIMIT - 2; i++) await svc.generate({ prompt: "a red boat" }, me);
     const r = await Promise.allSettled([1, 2, 3, 4].map(() => svc.generate({ prompt: "a red boat" }, me)));

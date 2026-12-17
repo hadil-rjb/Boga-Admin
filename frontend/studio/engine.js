@@ -2762,12 +2762,15 @@ function brandBackgrounds(b = brand()) {
   }
   return BGS.list;
 }
+/** A brand background's layers (copies), fitted to a size: { layers, bg, from: the background } */
+function layBrandBackground(id, to) {
+  const bg = brandBackgrounds().find((x) => x.id === id); if (!bg) return null;
+  const fresh = reIdPage({ layers: JSON.parse(JSON.stringify(bg.layers)) }).layers;
+  return { from: bg, bg: bg.bg, layers: coverLayers(fresh, RATIOS[ensureRatio(bg.ratio)], to).map((l) => ({ ...l, bgOf: bg.id, ...(l.pid ? {} : { locked: true }) })) };
+}
 /** Puts a brand background behind the current slide (in place of the one applied before), fitted to its size */
 function applyBrandBackground(id) {
-  const bg = brandBackgrounds().find((x) => x.id === id); if (!bg) return null;
-  const from = RATIOS[ensureRatio(bg.ratio)], to = dim();
-  const fresh = reIdPage({ layers: JSON.parse(JSON.stringify(bg.layers)) }).layers;
-  const placed = coverLayers(fresh, from, to).map((l) => ({ ...l, bgOf: bg.id, ...(l.pid ? {} : { locked: true }) }));
+  const to = dim(), laid = layBrandBackground(id, to); if (!laid) return null; const { from: bg, layers: placed } = laid;
   mutate(() => {
     const cur = curP(), [w, h] = to;
     // what made the old background: the one applied before, and a plain full-size shape at the very bottom
@@ -13851,7 +13854,7 @@ const edApi = { all: () => edAll(), stage: () => edStage(), panel: () => edPanel
 /* the Content calendar (#/content); the content page, AI rail and Send to Studio extend this ctx */
 /* STV: the post ideas' hooks shared by both (content-ui adds undoToast, changed, draft and showIdeas; strategy-ui the cache, ✦ Plan, the Ideas tab and the idea popover) */
 const STV = {};
-installContent({ aiImage: () => RT.aiImage, Im, getDesign: (id) => getD(id), agentDesign: () => AGENT_DESIGN, makeLangVersion: (id, lang) => (MAKE_LANG_VERSION ? MAKE_LANG_VERSION(id, lang) : Promise.resolve(null)), S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, save: () => save(), persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV, scope: runtime.scope });
+installContent({ aiImage: () => RT.aiImage, Im, brandBgs: { list: () => brandBackgrounds(), lay: layBrandBackground }, getDesign: (id) => getD(id), agentDesign: () => AGENT_DESIGN, makeLangVersion: (id, lang) => (MAKE_LANG_VERSION ? MAKE_LANG_VERSION(id, lang) : Promise.resolve(null)), S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, save: () => save(), persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV, scope: runtime.scope });
 installStrategy({ ACT, BKP, ic, esc, toast, user, brand, save: () => save(), persist, api, rerender, scope: runtime.scope });
 installStrategyView({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, route, STV, paintPending,
   openSettings: () => { BK.tab = 'strategy'; if (location.hash === '#/brand') route(); else location.hash = '#/brand'; }, scope: runtime.scope });

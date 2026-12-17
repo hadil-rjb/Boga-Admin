@@ -18,3 +18,14 @@ illustration"; the title and idea weren't in the brief; nobody asked what the vi
 - Pictures made and not chosen stay in the media library, like other AI images.
 - On a carousel the chosen picture is for slide 1.
 - An agent message may hold 8,000 characters (it was 4,000): a long carousel brief was cut.
+
+## Elements without a background, on the brand's own (same day, after first use)
+Asked for: the visual as separate elements, not a whole picture, on the brand's background.
+- **Element** is the first kind of visual: an object made by AI, cut out, on one of the brand's own backgrounds (Auto or chosen).
+  Up to three can be kept; each is its own layer. *Full picture* is the scene made before.
+- Image models don't give transparent pictures, the free ones least of all. The object is drawn on a plain backdrop in a colour
+  it doesn't have (grey; green, blue or pink for silver, white or glass), then the server takes the backdrop away
+  (`ai/cutout.ts`): soft shadows, gaps and holes too, with clean edges. No new dependency, no extra service.
+- If the model drew a scene anyway, a free one is asked once more; a paid one isn't. It counts as one image.
+- The same option is in the editor ("No background" in the AI image prompt) and in the Agent's image tool (`cutout`).
+- Not possible this way: smoke, glow, liquids and see-through objects. The scene writer is told to avoid them.

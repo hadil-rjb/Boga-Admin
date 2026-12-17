@@ -140,6 +140,8 @@ export class ScenesDto {
   @IsOptional() @IsArray() @ArrayMaxSize(3) @IsString({ each: true }) @MaxLength(600_000, { each: true }) @Matches(/^data:image\/(png|jpeg|webp);base64,/, { each: true }) refs?: string[];
   /** refs are pictures chosen as inspiration, not the brand's earlier ones */
   @IsOptional() @IsBoolean() inspo?: boolean;
+  /** Objects to cut out, instead of whole scenes */
+  @IsOptional() @IsBoolean() element?: boolean;
 }
 /** One generated image. ratio: between 1:3 and 3:1, decimals allowed (a design's own shape) */
 export class ImageDto {
@@ -155,6 +157,8 @@ export class ImageDto {
   @IsOptional() @IsArray() @ArrayMaxSize(6) @Matches(/^#[0-9a-f]{6}$/i, { each: true }) palette?: string[];
   /** Social images: the brand's look in words (its design system), put before the prompt */
   @IsOptional() @IsString() @MaxLength(600) look?: string;
+  /** One object without a background (transparent, trimmed) instead of a scene */
+  @IsOptional() @IsBoolean() cutout?: boolean;
   /** A picture to change: the prompt is then the edit. Gemini and OpenAI only */
   @IsOptional() @IsString() @MaxLength(9_000_000) @Matches(/^data:image\/(png|jpeg|webp);base64,/) image?: string;
 }
