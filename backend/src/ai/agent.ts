@@ -520,7 +520,7 @@ export function cleanMessages(raw: unknown, maxImages = 3): AgentMsg[] {
   const out: AgentMsg[] = raw.slice(-80).map((m: any) => {
     if (m?.role === "user") {
       const refs = (Array.isArray(m.refs) ? m.refs : []).filter((r: unknown) => typeof r === "string" && DATA_IMG.test(r)).slice(0, MAX_REFS);
-      return { role: "user", text: clipText(m.text, 4000) || "(no text)", image: DATA_IMG.test(m.image || "") ? m.image : undefined, ...(refs.length ? { refs } : {}) };
+      return { role: "user", text: clipText(m.text, 8000) || "(no text)", image: DATA_IMG.test(m.image || "") ? m.image : undefined, ...(refs.length ? { refs } : {}) };
     }
     if (m?.role === "assistant") {
       const calls = (Array.isArray(m.calls) ? m.calls : []).slice(0, 20).filter((c: any) => ID_RE.test(c?.id || "") && names.has(c?.name)).map((c: any) => ({ id: c.id, name: c.name, input: c.input && typeof c.input === "object" ? c.input : {} }));

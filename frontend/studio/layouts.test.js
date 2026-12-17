@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import fixture from './fixtures/thumbnails.json';
-import { candidates, fieldsOf, withFields, transfer, problems, lacking, layoutsIn, buildPage, createRun, createSlots, rescale, calmSide } from './layouts.js';
+import { candidates, fieldsOf, withFields, transfer, problems, lacking, layoutsIn, buildPage, createRun, createSlots, rescale, freeSpots } from './layouts.js';
 
 const SIZE = [1280, 720], by = (ls, id) => ls.find((l) => l.id === id);
 /** One line per 10 characters, whatever the size: the text decides its height */
@@ -181,11 +181,11 @@ describe('Arabic words in a layout designed in English', () => {
   it('a layout already in Arabic keeps its own font and side', () => expect(t({ text: 'هل عادت', align: 'left', font: 'Cairo' }, 'النفط')).toMatchObject({ align: 'left', font: 'Cairo' }));
 });
 
-describe('the side a background leaves calm', () => {
-  const v = (...l) => ({ layers: [CARD[0], ...l] });
-  it('is the one the design covers most', () => {
-    expect(calmSide(v(CARD[1], { ...CARD[5], x: 700, y: 80, w: 560, h: 640 }), SIZE)).toBe('right'); expect(calmSide(v({ ...CARD[1], x: 0, y: 420, w: 1280, h: 300 }), SIZE)).toBe('bottom'); expect(calmSide(v({ ...CARD[1], x: 340, y: 160, w: 600, h: 400 }), SIZE)).toBe('center');
-  });
+describe('where a background can be seen', () => {
+  const v = (...l) => ({ layers: [CARD[0], ...l] }), glass = { ...CARD[1], x: 53, y: 118, w: 601, h: 412, bbl: 12 }, man = { ...CARD[5], x: 600, y: 60, w: 680, h: 660 };
+  it('a thumbnail: under and over the text box, not behind the presenter', () => { const s = freeSpots(v(glass, man), SIZE); expect(s[0]).toBe('bottom left'); expect(s.some((x) => /right/.test(x))).toBe(false); });
+  it('a story with its words at the bottom: the top', () => { const s = freeSpots(v({ ...CARD[1], x: 0, y: 420, w: 1280, h: 300 }), SIZE); expect(s.length).toBeGreaterThan(0); expect(s.every((x) => !/bottom/.test(x))).toBe(true); });
+  it('three places at most, and all of it free gives none', () => { expect(freeSpots(v({ ...CARD[1], x: 500, y: 300, w: 250, h: 120 }), SIZE).length).toBeLessThanOrEqual(3); expect(freeSpots(v(), SIZE)).toEqual([]); });
 });
 
 describe('layouts as Figma makes them', () => {

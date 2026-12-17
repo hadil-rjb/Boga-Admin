@@ -9882,16 +9882,18 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
     return _run(text, key);
   };
   /* Send to Studio (Content): once the new design is open, the agent panel opens and designs it from the content */
+  /** Inspiration pictures as the agent's chat keeps them: small in the thread, whole for the model */
+  const withThumbs = (pics) => Promise.all(pics.map(async (full) => { let thumb = full; try { const i = new Image(); i.src = full; await i.decode(); const k = Math.min(1, 160 / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.naturalWidth * k)); c.height = Math.max(1, Math.round(i.naturalHeight * k)); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); thumb = c.toDataURL('image/jpeg', 0.8); } catch (e) { /* the whole picture then */ } return { thumb, full }; }));
   AGENT_DESIGN = {
     ready: async () => { await loadModels(); return aiOn(); },
     /** then: runs once the agent's run is over (Send to Studio makes the other language version then) */
-    start: (id, text, then) => {
+    start: (id, text, then, pics = []) => {
       let n = 0;
       const go = () => {
         if (!ED.d || ED.d.id !== id || !$('#edPanel')) { if (++n < 80) setTimeout(go, 100); return; }
         ED.tab = 'agent'; $('#edPanel').classList.add('open'); edRail(); edPanel();
         const rtlAll = () => { const d = ED.d; if (!d || d.id !== id) return; const [w] = dim(); let n = 0; mutate(() => d.pages.forEach((pg) => { n += vFixRtl(pg, w, brand().fonts || {}).length; })); if (n) { requestAnimationFrame(() => (d.pages[ED.pi] || { layers: [] }).layers.forEach((l) => l.type === 'text' && fitText(l))); save(); } };
-        setTimeout(() => { if (ED.d && ED.d.id === id) Promise.resolve(agRun(text)).catch(() => {}).finally(() => { rtlAll(); if (then) then(); }); else if (then) then(); }, 150);
+        setTimeout(() => { if (ED.d && ED.d.id === id) Promise.resolve(pics.length && aiOn() ? withThumbs(pics).then((refs) => agAI(text, '', refs)) : agRun(text)).catch(() => {}).finally(() => { rtlAll(); if (then) then(); }); else if (then) then(); }, 150);
       };
       go();
     },
@@ -13849,7 +13851,7 @@ const edApi = { all: () => edAll(), stage: () => edStage(), panel: () => edPanel
 /* the Content calendar (#/content); the content page, AI rail and Send to Studio extend this ctx */
 /* STV: the post ideas' hooks shared by both (content-ui adds undoToast, changed, draft and showIdeas; strategy-ui the cache, ✦ Plan, the Ideas tab and the idea popover) */
 const STV = {};
-installContent({ getDesign: (id) => getD(id), agentDesign: () => AGENT_DESIGN, makeLangVersion: (id, lang) => (MAKE_LANG_VERSION ? MAKE_LANG_VERSION(id, lang) : Promise.resolve(null)), S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, save: () => save(), persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV, scope: runtime.scope });
+installContent({ aiImage: () => RT.aiImage, Im, getDesign: (id) => getD(id), agentDesign: () => AGENT_DESIGN, makeLangVersion: (id, lang) => (MAKE_LANG_VERSION ? MAKE_LANG_VERSION(id, lang) : Promise.resolve(null)), S, ACT, PAGES, ic, esc, modal, toast, user, brand, saveContent, save: () => save(), persist, createDesign, TPL, PLATFORMS, CAPTION_LIMITS, route, api, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV, scope: runtime.scope });
 installStrategy({ ACT, BKP, ic, esc, toast, user, brand, save: () => save(), persist, api, rerender, scope: runtime.scope });
 installStrategyView({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, route, STV, paintPending,
   openSettings: () => { BK.tab = 'strategy'; if (location.hash === '#/brand') route(); else location.hash = '#/brand'; }, scope: runtime.scope });

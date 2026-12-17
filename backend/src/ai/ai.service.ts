@@ -23,7 +23,7 @@ import { openAiImageModels } from "./openai-image";
 import { hfImageModels, hfWhoami } from "./hf";
 import { trackClaude } from "./usage";
 import { buildContentPrompt, parseContentAnswer } from "./social-content";
-import { buildScenesPrompt, parseScenes } from "./scenes";
+import { buildScenesPrompt, parseScenes, parseStyle } from "./scenes";
 import { NoAnthropicKey, parseJsonLoose } from "../footage/caption-style";
 import { FIX_SYSTEM } from "../footage/transcript-fix";
 
@@ -329,9 +329,15 @@ Only state facts that appear on the slides; never invent figures, dates or promi
   /** Two background scenes for each text of a layout (scenes.ts) */
   async scenes(d: ScenesDto, actor: Actor) {
     this.throttle(actor.id ?? "anon");
-    const { system, user, maxTokens } = buildScenesPrompt(d.texts, d);
-    const { text, model } = await this.complete(system, user, { maxTokens, feature: "Layouts" });
-    return { scenes: parseScenes(text, d.texts.length), model };
+    const images = (d.refs ?? []).map((r) => /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(r)).filter((m): m is RegExpExecArray => !!m).map((m) => ({ media: m[1], data: m[2] }));
+    const ask = async (pics: Img[]) => {
+      const { system, user, maxTokens } = buildScenesPrompt(d.texts, { ...d, refs: pics.length });
+      const { text, model } = await this.complete(system, user, { maxTokens, images: pics, feature: "Layouts" });
+      return { scenes: parseScenes(text, d.texts.length), style: parseStyle(text), model };
+    };
+    if (!images.length) return ask([]);
+    // a model that can't look at pictures (or an answer it spoils) still gives scenes, from the words alone
+    try { return await ask(images); } catch (e: any) { if (e?.getStatus?.() === 429) throw e; return ask([]); }
   }
 
   /**

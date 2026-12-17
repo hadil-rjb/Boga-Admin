@@ -286,11 +286,13 @@ export function createRun({ rows, options = 2, ai = true, scenes, makePicture, o
     stop() { stopped = true; queue.length = 0; slots.off(pump); },
   };
 }
-/** Where a page's texts, boxes and pictures stand, so its background stays calm there */
-export function calmSide(version, size) {
-  const [W, H] = size, on = version.layers.filter((l) => !l.hidden && !l.mask && l.type !== 'group' && (l.type === 'text' || pictureOf(l) || drawn(l)) && !fillsPage(l, size));
-  const part = (x, y, w, h) => on.reduce((n, l) => n + Math.max(0, Math.min(x + w, l.x + l.w) - Math.max(x, l.x)) * Math.max(0, Math.min(y + h, l.y + l.h) - Math.max(y, l.y)), 0);
-  const s = { left: part(0, 0, W / 2, H), right: part(W / 2, 0, W / 2, H), top: part(0, 0, W, H / 2), bottom: part(0, H / 2, W, H / 2) }, all = s.left + s.right || 1, x = (s.right - s.left) / all, y = (s.bottom - s.top) / all;
-  if (Math.max(Math.abs(x), Math.abs(y)) < 0.15) return 'center';
-  return Math.abs(x) >= Math.abs(y) * 0.6 ? (x > 0 ? 'right' : 'left') : y > 0 ? 'bottom' : 'top';
+const PLACES = ['top left', 'top centre', 'top right', 'left', 'centre', 'right', 'bottom left', 'bottom centre', 'bottom right'];
+/** The parts of a page (in thirds) where its background can be seen, the freest first, three at most. Glass hides half */
+export function freeSpots(version, size) {
+  const [W, H] = size, on = version.layers.filter((l) => !l.hidden && !l.mask && l.type !== 'group' && (l.type === 'text' || pictureOf(l) || drawn(l)) && !fillsPage(l, size)); if (!on.length) return [];
+  const hides = (l) => (l.bbl > 0 || /rgba\([^)]*,\s*0?\.\d+\s*\)/.test(String(l.fill || '')) ? 0.6 : 1), n = 8;
+  return PLACES.map((name, i) => {
+    let seen = 0; for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) { const x = ((i % 3) + (a + 0.5) / n) * (W / 3), y = (Math.floor(i / 3) + (b + 0.5) / n) * (H / 3); seen += 1 - Math.max(0, ...on.filter((l) => x >= l.x && x <= l.x + l.w && y >= l.y && y <= l.y + l.h).map(hides)); }
+    return { name, free: seen / (n * n) };
+  }).filter((x) => x.free >= 0.5).sort((a, b) => b.free - a.free).slice(0, 3).map((x) => x.name);
 }

@@ -97,6 +97,18 @@ describe('agentDesignPrompt', () => {
     expect(t).toContain('3-slide carousel'); expect(t.indexOf('“One”')).toBeLessThan(t.indexOf('“Two”'));
     expect(t).toContain('“Detail”'); expect(t).toContain('dark and calm'); expect(t).toMatch(/20 words/); expect(t).toMatch(/every slide/);
   });
+  it('says what the post is about, from its title and idea', () => { const t = agentDesignPrompt({ ...single, brief: { ...single.brief, idea: 'A seasonal post from UX Boğa' } }, { name: 'B' }, {}); expect(t).toContain('What it is about: “New Year”'); expect(t).toContain('“A seasonal post from UX Boğa”'); expect(agentDesignPrompt({ ...single, title: 'Untitled content' }, {}, {})).not.toContain('Untitled'); });
+  it('without a headline yet, asks for one about this very topic', () => expect(agentDesignPrompt({ ...single, copy: {} }, { name: 'B' }, {})).toMatch(/Headline: none written yet\. Write one of 6 words or fewer/));
+  it('a picture to make: names the tool, the topic and inspiration; one chosen already: keeps it', () => {
+    const make = agentDesignPrompt(single, { name: 'B' }, { visual: 'picture', inspo: 2 }); expect(make).toMatch(/generate_image/); expect(make).toMatch(/2 inspiration pictures are attached/); expect(make).not.toMatch(/no illustration/i);
+    const has = agentDesignPrompt(single, { name: 'B' }, { visual: 'picture', layer: 'l9' }); expect(has).toContain('layer l9'); expect(has).toMatch(/Don't make another picture/); expect(has).not.toMatch(/with generate_image \(/);
+  });
+  it('drawn shapes, or words alone: no picture is made', () => { expect(agentDesignPrompt(single, { name: 'B' }, { visual: 'graphic' })).toMatch(/Don't use generate_image/); expect(agentDesignPrompt(single, { name: 'B' }, { visual: 'text' })).toMatch(/Words only/); });
+  it('with a picture, the brand’s recent backgrounds don’t matter', () => expect(agentDesignPrompt(single, { name: 'B' }, { visual: 'picture', avoid: ['bg1'] })).not.toContain('bg1'));
+  it('picks a direction that suits the visual and the content', () => {
+    const all = (visual, c) => new Set(Array.from({ length: 40 }, (_, i) => pickDirection([], () => i / 40, { visual, content: c || single }).id)); expect([...all('picture')]).not.toContain('type'); expect([...all('picture')]).not.toContain('chart'); expect([...all('text')].every((x) => ['giant', 'type', 'card', 'frame'].includes(x))).toBe(true);
+    expect([...all('graphic')]).not.toContain('chart'); expect([...all('graphic', { ...single, copy: { hook: 'Inflation fell to 2.1%' } })]).toContain('chart');
+  });
   it('never picks a recent direction', () => {
     const recent = DIRECTIONS.slice(0, 4).map((d) => d.id);
     for (let i = 0; i < 20; i++) expect(recent).not.toContain(pickDirection(recent, () => i / 20).id);

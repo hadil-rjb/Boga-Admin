@@ -52,6 +52,10 @@ describe('results', () => {
     const two = optionsHTML(item([done, bad]), { previews: ['', ''], long: [], ai: true }, h); expect((two.match(/type="radio"/g) || []).length).toBe(2); expect(two).toContain('You reached the limit'); expect(two).toContain('Try again');
     const one = optionsHTML(item([{ ...done, url: null }]), { previews: ['PV'], long: [], ai: false }, h); expect(one).toContain('PV'); expect(one).not.toMatch(/type="radio"|background/i);
   });
+  it('a finished picture can be copied, with AI or without; one still missing can’t', () => {
+    const two = optionsHTML(item([done, bad]), { previews: ['', ''], long: [], ai: true }, h); expect(two).toMatch(/data-th="copy" data-id="i" data-i="0" aria-label="Copy image A"/); expect(two).not.toMatch(/data-th="copy" data-id="i" data-i="1"/);
+    expect(optionsHTML(item([{ ...done, url: null }]), { previews: [''], long: [], ai: false }, h)).toContain('data-th="copy" data-id="i" data-i="0"');
+  });
   it('names the text to shorten, and a deleted layout', () => { expect(optionsHTML(item([done]), { previews: [''], long: ['Subtitle'], ai: false }, h)).toContain('Shorten the Subtitle'); expect(optionsHTML(item([done]), { previews: [''], long: [], ai: false, gone: true }, h)).toContain('Choose another version'); });
   it('the first text is always there, the others fold; each own picture has its upload', () => {
     const html = editHTML(item([done]), { texts: ['Title', 'Subtitle'], own: ['Photo'], versions: [{ id: 'a', name: 'x' }] }, h); expect(html.indexOf('aria-label="Title"')).toBeLessThan(html.indexOf('<details')); expect(html.indexOf('aria-label="Subtitle"')).toBeGreaterThan(html.indexOf('<details')); expect(html).toContain('Upload Photo');

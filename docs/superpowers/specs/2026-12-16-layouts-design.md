@@ -86,3 +86,12 @@ Import from Figma cards (the Templates tab and the Import menu have them).
   select changes the photo and the name tag together, so the tag is never typed.
 - If the designs are in layouts Studio made before and it now finds better ones, it asks before replacing them. Versions of the
   replaced layouts are kept in the new ones. If nothing would change, it just opens the layout.
+
+## Backgrounds that look like the brand and tell the title; copy an image (2026-12-17)
+- The scene writer gets the layout's own backgrounds (one per version, three at most, 768 px), the brand's look and colours. New
+  scenes belong to the same series; their style, in one line, goes into every image prompt. If the text model can't look at
+  pictures, the words alone are used.
+- It first names the story of each title (topic, place, what happens), then builds a scene like an editorial cover: one main
+  subject, two or three supporting ones. Clichés and nameless skylines are out.
+- The subject goes where nothing covers the page (`freeSpots`, in thirds), instead of only "keep one side calm".
+- **Copy image** on each design, and on right click with Download PNG: the whole design at full size, in the clipboard.
