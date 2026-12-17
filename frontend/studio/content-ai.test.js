@@ -103,6 +103,7 @@ describe('agentDesignPrompt', () => {
     const t = agentDesignPrompt(single, { name: 'B' }, { visual: 'element', backs: 3, avoid: ['bg1'], inspo: 2 });
     expect(t).toMatch(/generate_image, cutout true/); expect(t).toMatch(/apply_brand_background/); expect(t).toMatch(/bg1.*different/); expect(t).toMatch(/2 inspiration pictures are attached/);
   });
+  it('the element belongs to the family of the brand’s earlier visuals', () => { expect(agentDesignPrompt(single, { name: 'B' }, { visual: 'element', visuals: true })).toMatch(/brand\.visuals/); expect(agentDesignPrompt(single, { name: 'B' }, { visual: 'element' })).not.toMatch(/brand\.visuals/); });
   it('drawn shapes: on the brand’s own background too, no picture is made', () => { const t = agentDesignPrompt(single, { name: 'B' }, { visual: 'graphic', backs: 2 }); expect(t).toMatch(/Don't use generate_image/); expect(t).toMatch(/apply_brand_background/); });
   it('a brand without backgrounds gets one in its colours', () => { const t = agentDesignPrompt(single, { name: 'B' }, { visual: 'element', backs: 0 }); expect(t).not.toMatch(/apply_brand_background/); expect(t).toMatch(/background in the brand's colours/); });
   it('a brand whose backgrounds were all used lately may use one again', () => expect(agentDesignPrompt(single, { name: 'B' }, { visual: 'element', backs: 2, avoid: ['bg1', 'bg2'] })).not.toContain('bg1'));

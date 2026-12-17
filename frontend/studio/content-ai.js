@@ -256,10 +256,10 @@ export const ARABIC_LAYOUT = [
 /**
  * The Studio Agent's brief for a design from content. The texts that go on the image are given word for word: the
  * headline (the hook), the supporting line (the body), a small call to action, and the risk line exactly as written as
- * the disclaimer. `visual`: 'element' or 'graphic', `backs`: how many backgrounds the brand has, `inspo`: how many
+ * the disclaimer. `visual`: 'element' or 'graphic', `visuals`: the style of its earlier visuals is known, `backs`: how many backgrounds the brand has, `inspo`: how many
  * inspiration pictures go with the message. `direction` (from DIRECTIONS) and `avoid` (background ids used lately) keep every design different.
  */
-export function agentDesignPrompt(content, brand = {}, { ratio = '4:5', direction = null, avoid = [], visual = '', backs = 0, inspo = 0 } = {}) {
+export function agentDesignPrompt(content, brand = {}, { ratio = '4:5', direction = null, avoid = [], visual = '', visuals = false, backs = 0, inspo = 0 } = {}) {
   const c = content || {}, b = (c.brief || {}), cp = (c.copy || {}), q = (v) => `“${str(v).trim()}”`;
   const words = (v) => str(v).trim().split(/\s+/).filter(Boolean).length;
   const slides = writtenSlides(c);
@@ -291,7 +291,7 @@ export function agentDesignPrompt(content, brand = {}, { ratio = '4:5', directio
   if (ctx.length) lines.push(ctx.join('. ') + '.');
   lines.push(backs ? "Start with one of the brand's own backgrounds (apply_brand_background) whose theme and mood fit the message; everything goes on it, so that the post is clearly this brand's. Don't cover it with a full-size shape." : "Start with a background in the brand's colours: a plain colour or a soft gradient.");
   if (visual === 'element') {
-    lines.push(`The focal visual is an object without a background: make it with generate_image, cutout true, place "new", before you place the texts. In the prompt, describe one solid object, or one compact group, that names this topic at once for this brand and audience: what it is, its materials and colours, the angle, the light. No setting, no floor, no smoke or glow. Then set it large on the background, with a soft shadow. ${slides.length > 1 ? 'One for slide 1, at most one more for a slide that needs it.' : 'One is enough.'} If it comes out weak or off topic, make it once more with a clearer prompt; if none can be made, draw the visual with shapes and say so.`);
+    lines.push(`The focal visual is an object without a background: make it with generate_image, cutout true, place "new", before you place the texts. In the prompt, describe one solid object, or one compact group, that names this topic at once for this brand and audience: what it is, its materials and colours, the angle, the light. No setting, no floor, no smoke or glow. ${visuals ? "It belongs to the family of brand.visuals, the visuals this brand made before: an object as solid and crafted as those, its rendering and finish come from them by themselves, so leave the style out of the prompt. " : ''}Then set it large on the background, with a soft shadow. ${slides.length > 1 ? 'One for slide 1, at most one more for a slide that needs it.' : 'One is enough.'} If it comes out weak or off topic, make it once more with a clearer prompt; if none can be made, draw the visual with shapes and say so.`);
   } else if (visual === 'graphic') lines.push("The focal visual is drawn: compose it from shapes, icons or a simple chart that show this very topic (several parts that make one clear object or idea, not a lone icon), large, in the brand colours. Don't use generate_image.");
   if (inspo) lines.push(`${inspo > 1 ? `${inspo} inspiration pictures are` : '1 inspiration picture is'} attached. Look first: take the kind of subject, the composition, the depth and the mood, and make them this brand's. Never copy words, logos or the exact picture.`);
   if (str(b.inspo).trim()) lines.push(`Inspiration (composition and mood only): ${str(b.inspo).trim().slice(0, 300)}`);

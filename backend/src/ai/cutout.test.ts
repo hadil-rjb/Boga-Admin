@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
-import { backdropFor, cutOut, cutoutPrompt } from "./cutout";
+import { backdropFor, cutOut, cutoutPrompt, objectLook } from "./cutout";
 
 const S = 512;
 /** A picture as a model gives it: a subject on a plain backdrop with a soft gradient, some grain, then lossy */
@@ -48,4 +48,7 @@ describe("cutting an object out", () => {
     const g = backdropFor("silver bar"), a = await alphaOf((await cutOut(await shot(bar, { from: "#45d765", to: "#34b850" }), g)).buf); expect(a.w).toBeGreaterThan(268); expect(a.h).toBeGreaterThan(183); expect(a.w).toBeLessThan(290); let tint = 0, gone = 0; for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) { const [r, gg, b, al] = a.at(x, y); if (al > 128 && gg > Math.max(r, b) + 24) tint++; } for (let x = 60; x < 180; x += 5) if (a.at(x, 100)[3] < 250) gone++; expect(tint).toBeLessThan(40); expect(gone).toBe(0);
   });
   it("asks for one whole object on plain grey, without a scene", () => { const p = cutoutPrompt("A Christmas tree with gold balls."); for (const x of ["A Christmas tree with gold balls", "plain", "grey", "no shadow", "whole", "Nothing else"]) expect(p).toContain(x); });
+  it("a brand's look goes with an object without what can't be cut out: its shadow, glow or backdrop", () => {
+    expect(objectLook("Glossy 3D render, polished metal with sharp highlights, soft drop shadow, clean cut-out look, warm amber glow, cobalt blue on a dark background, three-quarter view.")).toBe("Glossy 3D render, polished metal with sharp highlights, three-quarter view"); expect(objectLook("")).toBe(""); expect(objectLook(undefined)).toBe("");
+  });
 });

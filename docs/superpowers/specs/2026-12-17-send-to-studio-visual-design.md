@@ -54,3 +54,17 @@ had been started before `cutout` existed, so it ignored it. The studio now says 
   48 s and swapped, so it is only the second choice.
 - "No background" when making a picture uses it too, when the plain-backdrop way fails: no second drawing.
 - The Agent is told never to hide a backdrop in a panel.
+
+## Visuals like the brand's earlier ones (same day)
+Asked for: generated visuals in the same style as those the brand already made (Neomarkets: gold and silver bars, blue coins, blue candles).
+- **Learned once.** The pictures of the brand's templates (its designs when it has none; not effects, logos or what the AI made) go on
+  one numbered sheet, 48 at most. Claude says which are the brand's own visuals, elements or scenes, and puts each style in a
+  line. Kept on the brand (`visualStyle`), learned again when those pictures change. `POST /ai/visual-style`, about one cent.
+- **Used for every picture** in the brand's style: Design in Studio, the Agent, the AI image prompt with *Brand* on. Up to three
+  of the closest earlier visuals go with the request, with the style in words. Layouts keep their own way (their earlier backgrounds).
+- **The model.** FLUX schnell can't look at pictures. With references, Cloudflare uses FLUX.2 klein 4B: free within the same daily
+  allowance, about 80 pictures a day, in the shape asked for. If it refuses, schnell makes it from the words. Gemini gets the references too.
+- The Agent is told what the brand made before, and leaves style and materials out of its prompts.
+- Cut-outs: finding the object comes first now, taking the backdrop's colour away second. It leaves no shadow or jagged glow. The
+  edge comes in by about a pixel, so no line of the old background shows.
+- Checked with six real pictures on Neomarkets' visuals.

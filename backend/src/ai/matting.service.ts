@@ -47,8 +47,9 @@ export class MattingService implements OnModuleDestroy {
     let png: Buffer, W: number, H: number;
     try { const r = await sharp(raw).rotate().toColourspace("srgb").resize({ width: 1536, height: 1536, fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).png().toBuffer({ resolveWithObject: true }); png = r.data; W = r.info.width; H = r.info.height; }
     catch { throw new BadRequestException("This picture could not be read"); }
-    const N = W * H, a = await sharp(await this.mask(png)).resize(W, H, { fit: "fill" }).toColourspace("b-w").extractChannel(0).raw().toBuffer(), px = await sharp(png).removeAlpha().raw().toBuffer();
-    let sum = 0; for (let i = 0; i < N; i++) { a[i] = a[i] < 10 ? 0 : a[i] > 247 ? 255 : a[i]; sum += a[i]; }
+    const N = W * H, a = await sharp(await this.mask(png)).resize(W, H, { fit: "fill" }).toColourspace("b-w").extractChannel(0).blur(Math.max(1.2, Math.max(W, H) / 800)).raw().toBuffer(), px = await sharp(png).removeAlpha().raw().toBuffer();
+    // a mask is often a pixel or two too wide, which shows as a line of the old background: its edge comes in a little
+    let sum = 0; for (let i = 0; i < N; i++) { a[i] = Math.max(0, Math.min(255, ((a[i] - 158) / 84) * 255)); sum += a[i]; }
     if (sum < N * 255 * 0.003 || sum > N * 255 * 0.97) throw new NoObject();
     // soft edges still hold the old background's colour: the object's own colour, from just inside, takes its place
     const solid = Buffer.alloc(N), inside = Buffer.alloc(N * 3); for (let i = 0; i < N; i++) if (a[i] > 242) { solid[i] = 255; for (let c = 0; c < 3; c++) inside[i * 3 + c] = px[i * 3 + c]; }

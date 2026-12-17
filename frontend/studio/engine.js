@@ -23,6 +23,7 @@ import { normalizeStrategy, PILLAR_COLORS } from './strategy-model.js';
 import { pillarIndex } from './strategy-view.js';
 import { installRadar } from './radar-ui.js';
 import { installImages } from './image-gen-ui.js';
+import { forAgentVisuals } from './brand-visuals.js';
 import { installAiImage, isCut, pictureOf } from './ai-image.js';
 import { installLayouts } from './layouts-ui.js';
 import { brandFills, withFill } from './brand-fills.js';
@@ -9382,7 +9383,7 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
         logos: (b.logos || []).filter((l) => l.src).map((l) => ({ id: l.id, kind: l.kind, name: l.name })), assets: (b.assets || []).map((a) => ({ id: a.id, name: a.name })),
         backgrounds: brandBackgrounds(b).map((x) => ({ id: x.id, name: x.name, theme: x.theme, format: x.ratio, ...(x.category ? { category: x.category } : {}) })),
         templates: (b.templates || []).slice(0, 80).map((t) => ({ id: t.id, name: t.name, ...(t.category ? { category: t.category } : {}), format: t.ratio, live: !!t.live, ...((t.versions || []).length ? { versions: t.versions.map((v) => ({ name: v.name, format: v.ratio || t.ratio, ref: t.id + '__' + v.id })) } : {}) })),
-        ...agentExtras(b.designSystem),
+        visuals: forAgentVisuals(b.visualStyle), ...agentExtras(b.designSystem),
       },
       slides: all ? d.pages.map(slideOf) : [slideOf(curP(), ED.pi)],
       otherSlides: all ? undefined : d.pages.map((pg, i) => (i === ED.pi ? null : { number: i + 1, texts: pg.layers.filter((l) => l.type === 'text' && !l.hidden).slice(0, 4).map((l) => String(l.text).slice(0, 80)) })).filter(Boolean),
@@ -13869,7 +13870,7 @@ installStrategyView({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, s
 /* the events radar on the calendar and in the Ideas tab (STV.radar) */
 installImages({ S, SP, SETS, ACT, AIS, ic, esc, api, user, toast, modal, busy, rerender, ui: { phead, fld, fgrid, acts, sbadge }, scope: runtime.scope }); // Settings → AI images
 /* AI images on the canvas: the prompt beside the selection, and the Agent's generate_image */
-RT.aiImage = installAiImage({ S, ACT, ED, ic, esc, api, user, brand, toast, canEdit, dim, curP, curL, Im, mutate, save: () => save(), redraw: () => edAll(), onSel: (fn) => { const _d = drawSel; drawSel = function () { const r = _d.apply(this, arguments); fn(); return r; }; }, scope: runtime.scope });
+RT.aiImage = installAiImage({ dimsOf: (r) => RATIOS[ensureRatio(r)], readOnly: () => persist.readOnly, S, ACT, ED, ic, esc, api, user, brand, toast, canEdit, dim, curP, curL, Im, mutate, save: () => save(), redraw: () => edAll(), onSel: (fn) => { const _d = drawSel; drawSel = function () { const r = _d.apply(this, arguments); fn(); return r; }; }, scope: runtime.scope });
 /* layouts: a design filled again and again (Start from → Layouts, "Use as layout") */
 installLayouts({ S, ACT, RT, ED, ic, esc, api, brand, toast, modal, busy, canEdit, rerender, createDesign, reIdPage, ensureRatio, RATIOS, thumb, textHeight, syncTree, readImage, tplApi, tplDraft, persist, uid, save: () => save(), curP, scope: runtime.scope });
 installRadar({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, STV, scope: runtime.scope });

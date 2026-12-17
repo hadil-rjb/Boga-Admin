@@ -25,6 +25,17 @@ describe("free images (Cloudflare)", () => {
     expect(await at(800, 25)).toBeGreaterThan(180); expect(await at(800, 870)).toBeGreaterThan(180); // both ends of the tall bar are there
     expect(await at(20, 450)).toBeLessThan(20);
   });
+  it("with reference pictures, uses the model that can look at them, in the shape asked for", async () => {
+    const image = (await sharp({ create: { width: 896, height: 1120, channels: 3, background: "#336699" } }).jpeg().toBuffer()).toString("base64"), sent: any[] = [];
+    const r = await generateCloudflare("tok-123456", { account: ACC, prompt: "A boat.", ratio: "4:5", refs: [Buffer.from("a"), Buffer.from("b")] }, async (u, i) => { sent.push({ u, i }); return json({ success: true, result: { image } }); });
+    const f = sent[0].i.body as FormData; expect(sent[0].u).toMatch(/flux-2-klein-4b$/); expect(f.get("prompt")).toMatch(/A boat\..*earlier visuals of the same brand/s); expect(f.get("input_image_1")).toBeTruthy(); expect(f.get("input_image_2")).toBeNull();
+    expect(Number(f.get("width")) / Number(f.get("height"))).toBeCloseTo(0.8, 1); expect(Number(f.get("width")) % 16).toBe(0); expect(sent[0].i.headers["Content-Type"]).toBeUndefined(); expect(r.model).toMatch(/klein/);
+  });
+  it("goes back to the first model when that one refuses, but not when the day's images are used up", async () => {
+    const image = (await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#336699" } }).jpeg().toBuffer()).toString("base64"), o = { account: ACC, prompt: "A boat.", ratio: "1:1", refs: [Buffer.from("a")] };
+    const r = await generateCloudflare("tok-123456", o, async (u) => (/klein/.test(u) ? json(err(5006, "bad input"), 400) : json({ success: true, result: { image } }))); expect(r.model).toMatch(/schnell/);
+    let n = 0; await expect(generateCloudflare("tok-123456", o, async () => { n++; return json(err(3036), 429); })).rejects.toThrow(/used up/); expect(n).toBe(1);
+  });
   it("tries a dropped connection once more, then says so", async () => {
     let n = 0; await checkCloudflare(ACC, "tok-123456", async () => { if (!n++) throw new TypeError("fetch failed"); return json({ success: true, result: [] }); });
     expect(n).toBe(2); n = 0;

@@ -10,12 +10,14 @@ import { Actor } from "../share/activity.service";
 import { AiSettings, AiSettingsDocument } from "./ai-settings.schema";
 import { coverRefs } from "./cover-refs";
 import { paletteMatch } from "./cover-profile";
-import { backdropFor, cutOut, cutoutPrompt, NotPlain } from "./cutout";
+import { backdropFor, cutOut, cutoutPrompt, NotPlain, objectLook } from "./cutout";
 import { ImageDto } from "./dto/ai.dto";
 import { CLOUDFLARE_MODEL, generateCloudflare } from "./cloudflare-image";
 import { GEMINI_IMAGE_DEFAULT, generateGemini } from "./gemini-image";
 import { composePrompt, generateCover, HF_DEFAULT_MODEL, HfLike, splitCoverPrompt } from "./hf";
 import { MattingService } from "./matting.service";
+import { Media, MediaDocument } from "../media/media.schema";
+import { contactSheet, refPicture } from "./visual-style";
 import { FetchLike, generateOpenAi, OPENAI_IMAGE_DEFAULT } from "./openai-image";
 
 /** The picture to edit, checked and as PNG, 1536 px at most, within the shapes the providers take (cropped in the middle) */
@@ -46,10 +48,17 @@ export class ImageGenService {
   private running = new Map<string, number>();
   private secret: string;
 
-  constructor(@InjectModel(AiSettings.name) private settings: Model<AiSettingsDocument>, cfg: ConfigService, @InjectModel(Article.name) private articles: Model<ArticleDocument>, private matting: MattingService) { this.secret = cfg.getOrThrow<string>("JWT_SECRET"); }
+  constructor(@InjectModel(AiSettings.name) private settings: Model<AiSettingsDocument>, cfg: ConfigService, @InjectModel(Article.name) private articles: Model<ArticleDocument>, private matting: MattingService, @InjectModel(Media.name) private media: Model<MediaDocument>) { this.secret = cfg.getOrThrow<string>("JWT_SECRET"); }
 
   private recent(uid: string) { const now = Date.now(), h = (this.hits.get(uid) ?? []).filter(t => now - t < HOUR); this.hits.set(uid, h); return h; }
   private open(v?: string) { if (!v) return null; try { return decrypt(v, this.secret); } catch { return null; } }
+
+  /** Hosted pictures by id, a few at a time (they can be large); null for one that is gone */
+  private async hosted<T>(ids: string[], use: (b: Buffer) => Promise<T>): Promise<(T | null)[]> {
+    const out: (T | null)[] = []; for (let i = 0; i < ids.length; i += 4) out.push(...(await Promise.all(ids.slice(i, i + 4).map(async id => { try { const d: any = (await this.media.findById(id).select("+data").lean())?.data; return d ? await use(Buffer.isBuffer(d) ? d : Buffer.from(d.buffer)) : null; } catch { return null; } })))); return out;
+  }
+  /** A brand's pictures on one numbered sheet (a missing one leaves its place empty) */
+  async sheet(ids: string[]) { const small = await this.hosted(ids, b => sharp(b, { failOn: "none" }).resize(200, 200, { fit: "inside" }).png().toBuffer()); if (!small.some(Boolean)) throw new BadRequestException("These pictures could not be read"); return contactSheet(small.map(b => b ?? Buffer.alloc(0))); }
 
   /** What the generator window needs to draw itself. No key, not even its last characters. */
   async options(actor: Actor) {
@@ -86,19 +95,21 @@ export class ImageGenService {
         const out = p === "gemini" ? await generateGemini(key, { ...o, model: s.geminiImageModel || GEMINI_IMAGE_DEFAULT }, this.fetch) : await generateOpenAi(key, { ...o, model: s.openaiImageModel || OPENAI_IMAGE_DEFAULT }, this.fetch);
         return await this.answer(out, ratio, [], false, uid);
       }
-      if (dto.cutout) { // an object alone, its background taken away. A look or a palette would colour the backdrop: the prompt carries the style
-        const on = backdropFor(parts.subject), prompt = cutoutPrompt(parts.subject.slice(0, 900), on), ratio = dto.ratio ?? "1:1", free = p === "cloudflare" || p === "flux";
-        const draw = () => p === "cloudflare" ? generateCloudflare(key, { account: s.cloudflareAccountId, prompt, ratio, signal: AbortSignal.timeout(120_000) }, this.fetch)
-          : p === "gemini" ? generateGemini(key, { prompt, ratio, model: s.geminiImageModel || GEMINI_IMAGE_DEFAULT, signal: AbortSignal.timeout(240_000) }, this.fetch)
+      if (dto.cutout) { // an object alone, its background taken away. A palette would colour the backdrop: the look (materials, finish) goes with the object, its references stand on the same backdrop
+        const on = backdropFor(parts.subject), refs = (await this.hosted(dto.refs ?? [], b => refPicture(b, on.rgb))).flatMap(b => (b ? [b] : [])), prompt = cutoutPrompt([parts.subject.slice(0, 900), objectLook(dto.look)].filter(Boolean).map(x => x!.trim().replace(/[.\s]+$/, "")).join(". "), on), ratio = dto.ratio ?? "1:1", free = p === "cloudflare" || p === "flux";
+        const draw = () => p === "cloudflare" ? generateCloudflare(key, { account: s.cloudflareAccountId, prompt, ratio, refs, signal: AbortSignal.timeout(120_000) }, this.fetch)
+          : p === "gemini" ? generateGemini(key, { prompt, ratio, refs: refs.map(b => b.toString("base64")), visuals: true, model: s.geminiImageModel || GEMINI_IMAGE_DEFAULT, signal: AbortSignal.timeout(240_000) }, this.fetch)
           : p === "openai" ? generateOpenAi(key, { prompt, ratio, model: s.openaiImageModel || OPENAI_IMAGE_DEFAULT, signal: AbortSignal.timeout(240_000) }, this.fetch)
           : generateCover(this.makeClient(key), { model: s.hfModel, prompt, ratio, sleep: this.sleep, signal: AbortSignal.timeout(150_000) });
         sent = true;
         for (let again = free; ; again = false) { // free models draw a scene now and then: once more, at no cost to the person
           const raw = await draw();
-          try { return { ...(await this.answer({ ...raw, ...(await cutOut(raw.buf, on)) }, ratio, [], false, uid)), cut: true }; }
+          const done = async (cut: { buf: Buffer; width: number; height: number }) => ({ ...(await this.answer({ ...raw, ...cut }, ratio, [], false, uid)), cut: true });
+          // finding the object leaves cleaner edges than taking a colour away (a glow, a shadow on the backdrop); the colour is for servers without it, and for what it doesn't see
+          if (this.matting.installed()) try { return await done(await this.matting.cut(raw.buf)); } catch { /* below */ }
+          try { return await done(await cutOut(raw.buf, on)); }
           catch (e) {
             if (!(e instanceof NotPlain)) throw e;
-            if (this.matting.installed()) return { ...(await this.answer({ ...raw, ...(await this.matting.cut(raw.buf)) }, ratio, [], false, uid)), cut: true }; // it drew a setting anyway: the model finds the object in it
             if (!again) throw new BadGatewayException(e.message);
           }
         }
@@ -107,16 +118,17 @@ export class ImageGenService {
       const palette = !styled ? [] : blog ? profile?.palette ?? [] : dto.palette ?? [];
       const avoid = [parts.avoid, styled && blog ? s.imageNegative : ""].filter(Boolean).join(", ");
       let prompt = composePrompt(parts.subject, !styled ? "" : blog ? s.imageKeywords : dto.look, palette);
+      const visuals = !blog && styled && (p === "cloudflare" || p === "gemini") ? (await this.hosted(dto.refs ?? [], b => refPicture(b))).flatMap(b => (b ? [b] : [])) : [];
       sent = true; // from here the provider may charge for it
       if (p === "cloudflare") { // FLUX: no "avoid" list
-        const out = await generateCloudflare(key, { account: s.cloudflareAccountId, prompt, ratio, wide: blog && styled, signal: AbortSignal.timeout(120_000) }, this.fetch);
+        const out = await generateCloudflare(key, { account: s.cloudflareAccountId, prompt, ratio, wide: blog && styled, refs: visuals, signal: AbortSignal.timeout(120_000) }, this.fetch);
         return await this.answer(out, ratio, palette, blog, uid);
       }
       if (p !== "flux") {
         if (avoid) prompt += ` Avoid: ${avoid}.`;
         const o = { prompt, ratio, signal: AbortSignal.timeout(240_000) };
-        const refs = p === "gemini" && blog && styled ? await this.refs(dto.slug) : [];
-        const out = p === "gemini" ? await generateGemini(key, { ...o, refs, model: s.geminiImageModel || GEMINI_IMAGE_DEFAULT }, this.fetch) : await generateOpenAi(key, { ...o, model: s.openaiImageModel || OPENAI_IMAGE_DEFAULT }, this.fetch);
+        const refs = p === "gemini" && blog && styled ? await this.refs(dto.slug) : visuals.map(b => b.toString("base64"));
+        const out = p === "gemini" ? await generateGemini(key, { ...o, refs, visuals: !!visuals.length, model: s.geminiImageModel || GEMINI_IMAGE_DEFAULT }, this.fetch) : await generateOpenAi(key, { ...o, model: s.openaiImageModel || OPENAI_IMAGE_DEFAULT }, this.fetch);
         return await this.answer(out, ratio, palette, blog, uid);
       }
       const out = await generateCover(this.makeClient(key), { model: s.hfModel, prompt, negative: avoid, ratio, sleep: this.sleep, signal: AbortSignal.timeout(150_000) });

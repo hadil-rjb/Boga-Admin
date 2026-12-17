@@ -157,6 +157,8 @@ export class ImageDto {
   @IsOptional() @IsArray() @ArrayMaxSize(6) @Matches(/^#[0-9a-f]{6}$/i, { each: true }) palette?: string[];
   /** Social images: the brand's look in words (its design system), put before the prompt */
   @IsOptional() @IsString() @MaxLength(600) look?: string;
+  /** The brand's earlier visuals to follow: ids of hosted pictures */
+  @IsOptional() @IsArray() @ArrayMaxSize(4) @Matches(/^[0-9a-f]{24}$/, { each: true }) refs?: string[];
   /** One object without a background (transparent, trimmed) instead of a scene */
   @IsOptional() @IsBoolean() cutout?: boolean;
   /** A picture to change: the prompt is then the edit. Gemini and OpenAI only */
@@ -214,4 +216,9 @@ export class CutoutDto {
   @IsString() @MaxLength(12_000_000) @Matches(/^data:image\/(png|jpeg|webp);base64,/) image: string;
   /** false: the picture keeps its frame instead of being trimmed to the object */
   @IsOptional() @IsBoolean() trim?: boolean;
+}
+/** A brand's pictures (ids of hosted ones), to learn the style of its visuals */
+export class VisualStyleDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(48) @Matches(/^[0-9a-f]{24}$/, { each: true }) ids: string[];
+  @IsOptional() @IsString() @MaxLength(200) about?: string;
 }

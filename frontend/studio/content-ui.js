@@ -853,8 +853,8 @@ export function installContent(ctx) {
     if (opening.has(c.id)) return;
     const ad = agentDesign && agentDesign(), img = aiImage(), at = S.active;
     opening.add(c.id); paint();
-    let ai = false, models = [];
-    try { [ai, models] = await Promise.all([ad ? Promise.resolve(ad.ready()).catch(() => false) : false, img ? img.ready(true).catch(() => []) : []]); } finally { opening.delete(c.id); paint(); }
+    let ai = false, models = [], known = null;
+    try { [ai, models, known] = await Promise.all([ad ? Promise.resolve(ad.ready()).catch(() => false) : false, img ? img.ready(true).catch(() => []) : [], img ? Promise.race([img.visualStyle(), new Promise((ok) => setTimeout(ok, 25_000, null))]) : null]); } finally { opening.delete(c.id); paint(); }
     if (S.active !== at) return; // another brand was opened meanwhile
     const x = findReal(c.id); if (!x) return toast('This content was deleted');
     const r = readyToSend(x, approveOn()); if (!r.ok) return toast(r.missing);
@@ -867,7 +867,7 @@ export function installContent(ctx) {
     toast(both ? `Designing the ${LANG_NAME[mainOf(x)]} post, then its ${LANG_NAME[otherOfC(x)]} version` : `Designing your post in the ${b.name ? b.name + ' ' : 'brand '}style`);
     location.hash = '#/editor/' + d.id;
     const say = `Design this ${slides > 1 ? `${slides}-slide carousel` : 'post'} from my content, in the ${b.name ? b.name + ' ' : 'brand '}style`;
-    const brief = agentDesignPrompt(x, b, { ratio, direction, visual, backs: brandBackgrounds().length, inspo: refs.length, avoid: [...new Set(looks.map((l) => l.bg).filter(Boolean))] });
+    const brief = agentDesignPrompt(x, b, { ratio, direction, visual, visuals: !!(known && known.element), backs: brandBackgrounds().length, inspo: refs.length, avoid: [...new Set(looks.map((l) => l.bg).filter(Boolean))] });
     ad.start(d.id, say, brief, () => { rememberLook(d.id, direction.id); if (both) langVersion(d.id, otherOfC(x)); }, refs);
   }
 

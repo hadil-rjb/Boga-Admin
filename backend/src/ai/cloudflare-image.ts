@@ -9,6 +9,8 @@ import type { FetchLike } from "./openai-image";
  * account's ID, which is not a secret.
  */
 export const CLOUDFLARE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
+/** The one that can look at pictures (up to four, each under 512 px): the brand's earlier visuals. About 120 neurons an image, so some 80 a day are free */
+export const CLOUDFLARE_REF_MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
 const BASE = "https://api.cloudflare.com/client/v4/accounts";
 
 /** Never a 401: the browser would sign the person out */
@@ -26,7 +28,7 @@ export function mapCloudflareError(status: number, body: any): HttpException {
 
 async function call(f: FetchLike, path: string, token: string, init: RequestInit) {
   let res: Response;
-  const go = () => f(BASE + path, { ...init, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } }), late = (e: any) => /Abort|Timeout/.test(e?.name);
+  const go = () => f(BASE + path, { ...init, headers: { Authorization: `Bearer ${token}`, ...(init.body instanceof FormData ? {} : { "Content-Type": "application/json" }) } }), late = (e: any) => /Abort|Timeout/.test(e?.name);
   try { res = await go().catch(async e => { if (late(e)) throw e; await new Promise(r => setTimeout(r, 400)); return go(); }); } // a dropped connection: once more
   catch (e: any) { throw new BadGatewayException(late(e) ? "Cloudflare took too long to respond" : "Could not reach Cloudflare"); }
   const text = (await res.text().catch(() => "")).split(token).join("•••");
@@ -39,7 +41,11 @@ async function call(f: FetchLike, path: string, token: string, init: RequestInit
 export const checkCloudflare = async (account: string, token: string, f: FetchLike = fetch) => { await call(f, `/${account}/ai/models/search?per_page=1`, token, { signal: AbortSignal.timeout(15_000) }); };
 
 /** wide: the picture may be widened by continuing its dark background (blog covers in the brand look), rather than cut */
-export async function generateCloudflare(token: string, o: { account: string; prompt: string; ratio: string; wide?: boolean; signal?: AbortSignal }, f: FetchLike = fetch) {
+export async function generateCloudflare(token: string, o: { account: string; prompt: string; ratio: string; wide?: boolean; refs?: Buffer[]; signal?: AbortSignal }, f: FetchLike = fetch): Promise<{ buf: Buffer; width: number; height: number; model: string }> {
+  if (o.refs?.length) {
+    try { return await withRefs(token, { ...o, refs: o.refs }, f); }
+    catch (e: any) { if (e?.getStatus?.() === 429 || /blocked this prompt|rejected the token|Account ID/.test(e?.message ?? "")) throw e; } // anything else: the first model, from the words alone
+  }
   const [a, b] = o.ratio.split(":").map(Number), square = Math.abs(a / b - 1) < 0.02, extend = !!o.wide && a / b > 1.2 && a / b < 2.9;
   // first words weigh most: where the subject must stand for what happens next
   const prompt = square ? o.prompt : extend ? `The whole subject is in the middle of the frame, complete, with a margin all around; the left and right edges are empty darkness. ${o.prompt}`
@@ -52,4 +58,15 @@ export async function generateCloudflare(token: string, o: { account: string; pr
   if (!data) throw new BadGatewayException("Cloudflare did not return an image");
   const raw = Buffer.from(data, "base64"), wide = extend ? await widen(raw, o.ratio).catch(() => null) : null;
   return { ...(await toCover(wide ?? raw, o.ratio)), model: CLOUDFLARE_MODEL };
+}
+
+/** A picture in the style of others. This model makes the shape that is asked for */
+async function withRefs(token: string, o: { account: string; prompt: string; ratio: string; refs: Buffer[]; signal?: AbortSignal }, f: FetchLike) {
+  const [a, b] = o.ratio.split(":").map(Number), r = Math.min(3, Math.max(1 / 3, a / b || 1)), side = (v: number) => String(Math.min(1920, Math.max(256, Math.round((1024 * v) / 16) * 16))), form = new FormData();
+  form.set("prompt", `${o.prompt}\n\nThe reference pictures are earlier visuals of the same brand. The new picture belongs to the same set: same kind of rendering, materials, finish, reflections, light, contrast and level of detail. Take only their look: show the new subject, never the objects, words or logos of the references.`);
+  o.refs.slice(0, 4).forEach((p, i) => form.set(`input_image_${i}`, new Blob([new Uint8Array(p)], { type: "image/jpeg" }), `ref${i}.jpg`));
+  form.set("width", side(Math.sqrt(r))); form.set("height", side(1 / Math.sqrt(r)));
+  const j = await call(f, `/${o.account}/ai/run/${CLOUDFLARE_REF_MODEL}`, token, { method: "POST", signal: o.signal, body: form }), data = j.result?.image ?? j.image;
+  if (!data) throw new BadGatewayException("Cloudflare did not return an image");
+  return { ...(await toCover(Buffer.from(String(data).replace(/^data:[^,]*,/, ""), "base64"), o.ratio)), model: CLOUDFLARE_REF_MODEL };
 }

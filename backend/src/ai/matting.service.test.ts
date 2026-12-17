@@ -31,6 +31,10 @@ describe("removing a picture's background", () => {
     const r = await svc.remove(url(await sharp(await draw(`<circle cx="120" cy="120" r="60" fill="#e02020"/>`)).blur(4).png().toBuffer()), false), { data } = await sharp(Buffer.from(r.image.split(",")[1], "base64")).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
     let edge = 0, blue = 0; for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 40 && data[i + 3] < 200) { edge++; if (data[i + 2] > data[i] * 0.45) blue++; } expect(edge).toBeGreaterThan(50); expect(blue / edge).toBeLessThan(0.1);
   });
+  it("a mask that is a little too wide leaves no line of the old background", async () => {
+    answers(await mask(`<circle cx="120" cy="120" r="61.5" fill="#fff"/>`)); const r = await svc.remove(url(await draw(`<circle cx="120" cy="120" r="60" fill="#e02020"/>`, "#d6d6d6")), false), { data } = await sharp(Buffer.from(r.image.split(",")[1], "base64")).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    let line = 0, kept = 0; for (let i = 0; i < data.length; i += 4) { if (data[i + 3] > 110 && data[i + 1] > 110) line++; if (data[i + 3] > 200) kept++; } expect(line).toBeLessThan(12); expect(kept).toBeGreaterThan(Math.PI * 57 * 57);
+  });
   it("says so when there is no object, or nothing but the object", async () => {
     const pic = url(await draw("")); answers(await mask("")); await expect(svc.remove(pic, true)).rejects.toThrow(/No clear object/); answers(await mask(`<rect width="${S}" height="${S}" fill="#fff"/>`)); await expect(svc.remove(pic, true)).rejects.toThrow(/No clear object/);
   });

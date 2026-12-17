@@ -9,7 +9,7 @@ import { MattingService } from "./matting.service";
 import { ImageGenService } from "./image-gen.service";
 import { UsageService } from "./usage.service";
 import { validTz } from "../framer/time";
-import { AgentStepDto, CoverPromptDto, ImageDto, CutoutDto, TestImagesDto, FixArticleDto, GenerateArticleDto, ReviewArticleDto, GenerateIdeasDto, IMAGE_PROVIDERS, MusicDto, SocialCaptionDto, SocialContentDto, ScenesDto, UpdateAiSettingsDto, VoiceScriptDto, VoiceoverDto } from "./dto/ai.dto";
+import { AgentStepDto, CoverPromptDto, ImageDto, CutoutDto, TestImagesDto, FixArticleDto, GenerateArticleDto, ReviewArticleDto, GenerateIdeasDto, IMAGE_PROVIDERS, MusicDto, SocialCaptionDto, SocialContentDto, ScenesDto, VisualStyleDto, UpdateAiSettingsDto, VoiceScriptDto, VoiceoverDto } from "./dto/ai.dto";
 
 const actor = (r: any) => ({ id: r.user.sub as string, name: r.user.name as string });
 
@@ -39,6 +39,8 @@ export class AiController {
   @Roles("admin", "editor") @Post("cover-prompt") @HttpCode(200) cover(@Req() r: any, @Body() d: CoverPromptDto) { return this.s.coverPrompt(d, actor(r)); }
   @Roles("admin", "editor") @Post("social-caption") caption(@Req() r: any, @Body() d: SocialCaptionDto) { return this.s.socialCaption(d, actor(r)); }
   @Roles("admin", "editor") @Post("social-content") @HttpCode(200) content(@Req() r: any, @Body() d: SocialContentDto) { return this.s.socialContent(d, actor(r)); }
+  /** The style of a brand's earlier visuals, from its pictures */
+  @Roles("admin", "editor") @Post("visual-style") @HttpCode(200) async visualStyle(@Req() r: any, @Body() d: VisualStyleDto) { return this.s.visualStyle(await this.img.sheet(d.ids), d.ids.length, d.about, actor(r)); }
   @Roles("admin", "editor") @Post("scenes") @HttpCode(200) scenes(@Req() r: any, @Body() d: ScenesDto) { return this.s.scenes(d, actor(r)); }
   /** Video editor: the voices on offer, a script written from the scenes, a voice-over and music made with AI */
   @Roles("admin", "editor") @Get("audio/options") async audioOptions() {

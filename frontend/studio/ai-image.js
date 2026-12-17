@@ -4,6 +4,7 @@
    first (tested in ai-image.test.js), then installAiImage(ctx). Pictures are made by POST /ai/images in the brand's look.
    ============================================================ */
 import { backgroundOf } from './brand-elements.js';
+import { brandPictures, pickRefs, visualKey } from './brand-visuals.js';
 import { hexColors, postPrompt } from '../lib/image-gen';
 
 export const PICTURE = /url\((['"]?)(data:image\/[^'")]+|(?:https?:|\/)[^'")\s]+)\1\)/;
@@ -65,7 +66,7 @@ const CAN_EDIT = ['gemini', 'openai'];
 export function modelsFor(ready, edit, want) { const list = ready.filter((p) => !edit || CAN_EDIT.includes(p)); return { list, cur: list.includes(want) ? want : list[0] || null }; }
 
 export function installAiImage(ctx) {
-  const { S, ACT, ED, ic, esc, api, user, brand, toast, canEdit, dim, curP, curL, Im, mutate, save, onSel, scope } = ctx;
+  const { S, ACT, ED, ic, esc, api, user, brand, toast, canEdit, dim, curP, curL, Im, mutate, save, onSel, scope, dimsOf, readOnly = () => false } = ctx;
   const { document, window, setTimeout } = scope, $ = (q, r = document) => r.querySelector(q);
 
   /* ---------- making a picture (the prompt and the Agent) ---------- */
@@ -76,11 +77,22 @@ export function installAiImage(ctx) {
     const i = new window.Image(); i.crossOrigin = 'anonymous'; i.src = src;
     try { await i.decode(); const k = Math.min(1, 1536 / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas'); c.width = Math.round(i.naturalWidth * k); c.height = Math.round(i.naturalHeight * k); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); return c.toDataURL('image/png').length < 8e6 ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.92); } catch (e) { throw new Error('This picture can’t be edited here. Upload it to the design first'); }
   }
+  const learning = new Map(), failed = new Map(); // by brand
+  /** The style of the brand's earlier visuals and which they are: learned once, again when its pictures change; null when it has none or the AI can't tell */
+  async function visualStyle() {
+    const b = brand(); if (!b) return null; const ids = brandPictures(b, S.designs || [], dimsOf), key = ids.length ? visualKey(ids) : '', was = b.visualStyle || null;
+    if (!key) return null; if (was && was.key === key) return was; if (readOnly() || Date.now() - (failed.get(b.id + key) || 0) < 600_000) return was;
+    if (!learning.has(b.id)) learning.set(b.id, api('/ai/visual-style', { method: 'POST', body: { ids, ...(b.industry ? { about: String(b.industry).slice(0, 200) } : {}) } })
+      .then((r) => { b.visualStyle = { key, element: r.element, scene: r.scene, pictures: r.pictures.map((p) => ({ id: ids[p.n - 1], kind: p.kind, what: p.what })) }; save(); return b.visualStyle; })
+      .catch(() => { failed.set(b.id + key, Date.now()); return was; }).finally(() => learning.delete(b.id)));
+    return learning.get(b.id);
+  }
   /** → { url, w, h, model }, stored with the studio's images. cutout: one object without a background, trimmed to it */
   async function make({ prompt, w, h, provider, styled = true, source, cutout }) {
-    if (cutout) { const r = await api('/ai/images', { method: 'POST', body: { provider, use: 'social', style: false, cutout: true, prompt } }); if (opts && r.left != null) opts.left = r.left; if (!r.cut) throw new Error('The server is an older version that can’t remove backgrounds: restart the backend'); const a = await api('/media/assets', { method: 'POST', body: { dataUrl: r.image } }); return { url: a.url, w: r.width, h: r.height, model: r.model, cut: true }; }
-    const b = brand(), words = /\b(text|word|letter|sign|logo|title|number)/i.test(prompt), look = styled ? brandLook(b) : '';
-    const r = await api('/ai/images', { method: 'POST', body: { provider, use: 'social', style: !!styled, ...(source ? { prompt, image: await dataOf(source) } : { prompt: words ? prompt : `${prompt.replace(/[.\s]+$/, '')}. No text or letters in the image.`, ratio: ratioFor(w, h), ...(styled ? { palette: brandColors(b), ...(look ? { look } : {}) } : {}) }) } });
+    const like = styled && !source ? pickRefs(await visualStyle(), prompt, !!cutout) : { ids: [], look: '' }, refs = like.ids.length ? { refs: like.ids } : {};
+    if (cutout) { const r = await api('/ai/images', { method: 'POST', body: { provider, use: 'social', style: false, cutout: true, prompt, ...refs, ...(like.look ? { look: like.look } : {}) } }); if (opts && r.left != null) opts.left = r.left; if (!r.cut) throw new Error('The server is an older version that can’t remove backgrounds: restart the backend'); const a = await api('/media/assets', { method: 'POST', body: { dataUrl: r.image } }); return { url: a.url, w: r.width, h: r.height, model: r.model, cut: true }; }
+    const b = brand(), words = /\b(text|word|letter|sign|logo|title|number)/i.test(prompt), look = styled ? like.look || brandLook(b) : '';
+    const r = await api('/ai/images', { method: 'POST', body: { provider, use: 'social', style: !!styled, ...(source ? { prompt, image: await dataOf(source) } : { prompt: words ? prompt : `${prompt.replace(/[.\s]+$/, '')}. No text or letters in the image.`, ratio: ratioFor(w, h), ...(styled ? { palette: brandColors(b), ...refs, ...(look ? { look } : {}) } : {}) }) } });
     if (opts && r.left != null) opts.left = r.left;
     const a = await api('/media/assets', { method: 'POST', body: { dataUrl: r.image } });
     return { url: a.url, w: r.width, h: r.height, model: r.model };
@@ -133,7 +145,7 @@ export function installAiImage(ctx) {
     $('textarea', b).placeholder = B.edit ? 'Describe your edit' : B.cut ? 'Describe one object' : page ? 'Describe the background image' : 'Describe your image';
     $('textarea', b).disabled = !!B.busy;
     $('.aib-r', b).innerHTML = `${B.t.picture ? `<button type="button" class="aib-m on" data-ai="mode" title="${B.edit ? 'Make a new image instead' : 'Change this picture instead'}">${ic('image', 16)}${B.edit ? 'Edit image' : 'Make image'}${ic('chevD', 13)}</button>` : `<span class="aib-m on">${ic('image', 16)}${B.cut ? 'Make element' : page ? 'Make background' : 'Make image'}</span>`}`
-      + (B.edit ? '' : `<button type="button" class="aib-m ${B.styled ? 'on' : ''}" data-ai="style" aria-pressed="${B.styled}" title="${B.styled ? `In ${esc(brand().name)}’s style and colors` : 'Without the brand style'}"><span class="aib-c">${c.slice(0, 3).map((x) => `<i style="background:${x}"></i>`).join('')}</span>Brand</button><button type="button" class="aib-m ${B.cut ? 'on' : ''}" data-ai="cut" aria-pressed="${B.cut}" title="${B.cut ? 'One object, without a background' : 'Make one object without a background'}">${ic('shapes', 15)}No background</button>`)
+      + (B.edit ? '' : `<button type="button" class="aib-m ${B.styled ? 'on' : ''}" data-ai="style" aria-pressed="${B.styled}" title="${B.styled ? `Like ${esc(brand().name)}’s earlier visuals, in its style and colors` : 'Without the brand style'}"><span class="aib-c">${c.slice(0, 3).map((x) => `<i style="background:${x}"></i>`).join('')}</span>Brand</button><button type="button" class="aib-m ${B.cut ? 'on' : ''}" data-ai="cut" aria-pressed="${B.cut}" title="${B.cut ? 'One object, without a background' : 'Make one object without a background'}">${ic('shapes', 15)}No background</button>`)
       + `<span class="grow"></span>${list.length ? `<select data-ai="model" aria-label="Model">${list.map((p) => `<option value="${p}" ${p === cur ? 'selected' : ''}>${MODELS[p][0]} · ${MODELS[p][1]}</option>`).join('')}</select><select data-ai="n" aria-label="How many">${[1, 2, 4].map((n) => `<option value="${n}" ${n === B.n ? 'selected' : ''}>x${n}</option>`).join('')}</select>` : ''}`
       + `<button type="button" class="aib-go" data-ai="go" aria-label="${B.edit ? 'Edit' : 'Make'} the image" ${B.busy || !cur || B.text.trim().length < 3 ? 'disabled' : ''}>${B.busy ? '<span class="spin"></span>' : ic('arrowUp', 17)}</button>`;
     const idea = !B.text.trim() && !B.edit && postPrompt(curP().layers.filter((l) => l.type === 'text' && !l.hidden).map((l) => ({ text: String(l.text || '').replace(/<[^>]+>/g, ' '), size: +l.size || 0 })));
@@ -218,5 +230,5 @@ export function installAiImage(ctx) {
     if (l.locked || l.aiBg) throw new Error('This is the page’s background: make an element with generate_image, cutout true, instead');
     const x = await cutBackground(d, l, halt); return `Background removed: layer ${x.id} is the object alone, at ${x.x}, ${x.y} (${x.w} × ${x.h}), without its frame or border. Resize it in proportion; a shadow now follows its shape. Look at it with view_slide.`;
   }
-  return { agent, agentCut, make, ready, left: () => (opts ? opts.left : null) }; // make, ready, left: the Thumbnails window (layouts-ui.js)
+  return { agent, agentCut, visualStyle, make, ready, left: () => (opts ? opts.left : null) }; // make, ready, left: the Thumbnails window (layouts-ui.js)
 }

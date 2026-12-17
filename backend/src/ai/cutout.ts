@@ -21,6 +21,8 @@ export function backdropFor(subject: string): Backdrop {
   return (COLOURS.find(([has]) => !has.test(subject)) ?? COLOURS[2])[1];
 }
 
+/** A brand's look in words, without what would stay around the object once it is cut out */
+export const objectLook = (look?: string) => (look ?? "").split(/[,;.]\s+|\.$/).filter(x => x.trim() && !/shadow|glow|backdrop|background|cut-?out|floor|surface|bokeh|spark|haze|smoke/i.test(x)).map(x => x.trim()).join(", ");
 export const cutoutPrompt = (subject: string, on: Backdrop = backdropFor(subject)) => `${subject.trim().replace(/[.\s]+$/, "")}. Shown whole, alone and centred, with a wide margin all around, floating in front of a plain, seamless, perfectly even ${on.name} studio backdrop. Soft even light on the object, crisp edges, no shadow on the backdrop, no floor, no glow. Nothing else in the picture: no scene, no text.`;
 
 /** Least squares on 1, x, y, x², y², xy: a backdrop's gentle gradient */
