@@ -24,6 +24,7 @@ import { pillarIndex } from './strategy-view.js';
 import { installRadar } from './radar-ui.js';
 import { installImages } from './image-gen-ui.js';
 import { installAiImage } from './ai-image.js';
+import { installLayouts } from './layouts-ui.js';
 import { brandFills, withFill } from './brand-fills.js';
 import { buildPages as buildTplPages, pageTemplates } from './content-fill.js';
 import * as PATH from './paths';
@@ -867,7 +868,7 @@ function designMenu(btn, d) {
   $$('.dmenu').forEach((m) => m.remove());
   const m = document.createElement('div'); m.className = 'dmenu dmenu-d'; m.setAttribute('role', 'menu');
   const it = (act, icon, label, cls = '') => `<button type="button" role="menuitem" class="${cls}" data-act="${act}" data-id="${d.id}"><span class="row" style="gap:10px">${ic(icon, 16)}${label}</span></button>`;
-  m.innerHTML = it('open', 'ext', 'Open in editor') + it('dRename', 'type', 'Rename') + it('dDup', 'copy', 'Duplicate')
+  m.innerHTML = it('open', 'ext', 'Open in editor') + it('dRename', 'type', 'Rename') + it('dDup', 'copy', 'Duplicate') + (d.motion || d.footage ? '' : it('asLayout', 'layout', 'Use as layout').replace('data-act', 'data-kind="design" data-act'))
     + `<div class="div"></div><div class="cap">Status</div>`
     + DSTATUS.map((st) => `<button type="button" role="menuitemradio" aria-checked="${d.status === st}" class="${d.status === st ? 'on' : ''}" data-act="dStatus" data-id="${d.id}" data-s="${st}"><span>${st}</span>${d.status === st ? ic('check', 14) : ''}</button>`).join('')
     + `<div class="div"></div>` + it('dDel', 'trash', 'Delete', 'neg');
@@ -1352,7 +1353,7 @@ const BKP = {
   tpl: () => {
     const b = brand(), cats = tplCats(b.templates), ro = persist.readOnly;
     const loose = cats.find((c) => !c.name), named = cats.filter((c) => c.name);
-    const card = (t) => `<div class="card tp"><button class="pv" data-act="${(t.versions || []).length ? 'tplVers' : 'fromBTpl'}" data-id="${t.id}" style="border:0">${btThumbV(t, 170, 200)}</button><div class="meta"><b>${esc(t.name)}</b><small>${t.ratio}${(t.versions || []).length ? ' · ' + (t.versions.length + 1) + ' versions' : ''}${tplDraft(t.id) ? ' · <b class="tpl-draft" title="Changes not saved to the template yet">Unsaved edits</b>' : ''}</small>${!t.category && !ro ? `<button class="tcat-add" data-act="rnBTpl" data-id="${t.id}" data-focus="cat">${ic('plus', 13)}Add a category</button>` : ''}<div class="row" style="margin-top:8px;gap:4px"><button class="btn secondary sm grow" data-act="${(t.versions || []).length ? 'tplVers' : 'fromBTpl'}" data-id="${t.id}">Use</button><button class="btn ghost icon sm" data-act="tplVers" data-id="${t.id}" title="Versions" aria-label="Versions of ${esc(t.name)}">${ic('layers', 16)}</button>${ro ? '' : `<button class="btn ghost icon sm" data-act="tplEdit" data-id="${t.id}" title="Edit the design${(t.versions || []).length ? ' and its versions' : ''}" aria-label="Edit the design of ${esc(t.name)}">${ic('pencil', 16)}</button><button class="btn ghost icon sm" data-act="rnBTpl" data-id="${t.id}" title="Rename or change its category" aria-label="Edit ${esc(t.name)}">${ic('type', 16)}</button><button class="btn ghost icon sm" data-act="delBTpl" data-id="${t.id}" title="Delete" aria-label="Delete ${esc(t.name)}">${ic('trash', 16)}</button>`}</div></div></div>`;
+    const card = (t) => `<div class="card tp"><button class="pv" data-act="${(t.versions || []).length ? 'tplVers' : 'fromBTpl'}" data-id="${t.id}" style="border:0">${btThumbV(t, 170, 200)}</button><div class="meta"><b>${esc(t.name)}</b><small>${t.ratio}${(t.versions || []).length ? ' · ' + (t.versions.length + 1) + ' versions' : ''}${tplDraft(t.id) ? ' · <b class="tpl-draft" title="Changes not saved to the template yet">Unsaved edits</b>' : ''}</small>${!t.category && !ro ? `<button class="tcat-add" data-act="rnBTpl" data-id="${t.id}" data-focus="cat">${ic('plus', 13)}Add a category</button>` : ''}<div class="row" style="margin-top:8px;gap:4px"><button class="btn secondary sm grow" data-act="${(t.versions || []).length ? 'tplVers' : 'fromBTpl'}" data-id="${t.id}">Use</button><button class="btn ghost icon sm" data-act="tplVers" data-id="${t.id}" title="Versions" aria-label="Versions of ${esc(t.name)}">${ic('layers', 16)}</button>${ro ? '' : `${t.live ? '' : `<button class="btn ghost icon sm" data-act="asLayout" data-kind="template" data-id="${t.id}" title="Use as layout: fill it from a table" aria-label="Use ${esc(t.name)} as a layout">${ic('layout', 16)}</button>`}<button class="btn ghost icon sm" data-act="tplEdit" data-id="${t.id}" title="Edit the design${(t.versions || []).length ? ' and its versions' : ''}" aria-label="Edit the design of ${esc(t.name)}">${ic('pencil', 16)}</button><button class="btn ghost icon sm" data-act="rnBTpl" data-id="${t.id}" title="Rename or change its category" aria-label="Edit ${esc(t.name)}">${ic('type', 16)}</button><button class="btn ghost icon sm" data-act="delBTpl" data-id="${t.id}" title="Delete" aria-label="Delete ${esc(t.name)}">${ic('trash', 16)}</button>`}</div></div></div>`;
     const section = (c) => `<section class="tlib-sec" id="tcat-${c.name ? cats.indexOf(c) : 'none'}" data-sec="${esc(c.name ? String(cats.indexOf(c)) : 'none')}"><h3 class="tcat-h">${esc(c.name || 'No category')}<span>${c.items.length} template${c.items.length > 1 ? 's' : ''}</span></h3>${!c.name && !ro ? `<p class="tcat-hint">${ic('alert', 14)}<span>The agent finds templates by category: give each of these one (“Add a category” on the card).</span></p>` : ''}<div class="cards">${c.items.map(card).join('')}</div></section>`;
     const shown = [...named, ...(loose ? [loose] : [])];
     const navItem = (val, label, n, extra = '') => `<button class="tlib-ni${val === 'top' ? ' on' : ''}${extra}" data-act="tplCat" data-c="${esc(val)}"><span>${esc(label)}</span><i>${n}</i></button>`;
@@ -2244,7 +2245,7 @@ Object.assign(ACT, {
     S.brands.push(nb); S.data[nb.id] = { designs, posts, platforms: { ...od.platforms }, ideas: [], contents: JSON.parse(JSON.stringify(od.contents || [])).map((c) => (c.designId && map[c.designId] ? { ...c, designId: map[c.designId] } : c)), articles: JSON.parse(JSON.stringify(od.articles)) };
     S.active = nb.id; save(); renderSide(); route(); toast('Brand duplicated. You are now in “' + nb.name + '”.');
     // templates have their own API: copy them once the new brand exists on the server (oldest first keeps the order)
-    if (!persist.readOnly && nb.templates.length) persist.flush().then(async () => { for (const t of [...nb.templates].reverse()) await tplApi(nb, '', { method: 'POST', body: { id: t.id, name: t.name, ratio: t.ratio, bg: t.bg, layers: t.layers, ...(t.live ? { live: t.live } : {}), ...((t.versions || []).length ? { versions: t.versions } : {}) } }); })
+    if (!persist.readOnly && nb.templates.length) persist.flush().then(async () => { for (const t of [...nb.templates].reverse()) await tplApi(nb, '', { method: 'POST', body: { id: t.id, name: t.name, ...(t.category ? { category: t.category } : {}), ratio: t.ratio, bg: t.bg, layers: t.layers, ...(t.live ? { live: t.live } : {}), ...((t.versions || []).length ? { versions: t.versions } : {}) } }); })
       .catch((e) => toast('Some templates were not copied: ' + e.message));
   },
   delBrand: (a) => {
@@ -4429,7 +4430,7 @@ openEditor = function (id) { ED.agRun = (ED.agRun || 0) + 1; ED.agBusy = false; 
     return new Blob(chunks, { type: 'application/pdf' });
   }
   const fileBase = (d) => (d.name || 'design').trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'design';
-  RT.fileBase = (d) => fileBase(d); RT.download = (b, n) => download(b, n);
+  RT.fileBase = (d) => fileBase(d); RT.download = (b, n) => download(b, n); RT.zipStore = zipStore;
   function download(blob, name) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -6174,7 +6175,7 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
         ['Zoom in', 'plus', clickSel('[data-act=edZoom][data-n="0.1"]')], ['Zoom out', 'minus', clickSel('[data-act=edZoom][data-n="-0.1"]')], ['Fit to screen', 'frame', () => ACT.edFit()], '-',
         ...[['Version history', 'history', '#edHist'], ['Comments', 'cm36', '#edCm36']].filter((x) => $1(x[2])).map(([l, i, q]) => [l, i, clickSel(q)]),
         ['Safe zones', 'frame', clickSel('#edSafe')], ['Grid overlay', 'grid', clickSel('#edGrid')], ...($1('#edRulers') ? [['Rulers', 'frame', clickSel('#edRulers')]] : []), ...($1('#edAll34') ? [['All pages side by side', 'slides', clickSel('#edAll34')]] : []), ...($1('#edVers35') ? [['All versions side by side', 'copy', clickSel('#edVers35')]] : []), '-',
-        ['Search actions', 'search', clickSel('.ed-top [data-act=cmdk]')], ['Preview on networks', 'eye', clickSel('.ed-top [data-act=edPreview]')], ['Schedule', 'clock', clickSel('.ed-top [data-act=edSchedule]')]
+        ...(ED.d && !ED.d.motion && !ED.d.footage ? [['Use as layout', 'layout', () => ACT.asLayout({ dataset: { kind: 'page' } })]] : []), ['Search actions', 'search', clickSel('.ed-top [data-act=cmdk]')], ['Preview on networks', 'eye', clickSel('.ed-top [data-act=edPreview]')], ['Schedule', 'clock', clickSel('.ed-top [data-act=edSchedule]')]
       ];
       const c = document.createElement('div'); c.className = 'ctx'; c.id = 'ctx'; c.dataset.owner = 'more'; c.setAttribute('role', 'menu');
       c.innerHTML = rows.map((x, k) => (x === '-' ? '<hr>' : `<button role="menuitem" data-k="${k}"><span class="ci">${ic(x[1], 16)}${x[0]}</span></button>`)).join('');
@@ -11875,7 +11876,7 @@ function clipCss(l, frames) {
   const P = () => curP(), T0 = () => treeOf(P()), clone = (o) => JSON.parse(JSON.stringify(o));
   const lib = () => { const b = brand(); return b.components || (b.components = []); }, defOf = (id) => (brand().components || []).find((c) => c.id === id);
   // bookkeeping and placement are each layer's own; everything else follows the main unless overridden
-  const OWN = new Set(['id', 'pid', 'sid', 'comp', 'main', 'cv', 'ovr', '_x', '_y', '_w', '_h', 'x', 'y', 'locked', 'gid', 'fsv', 'tsv']);
+  const OWN = new Set(['id', 'pid', 'sid', 'comp', 'main', 'cv', 'ovr', '_x', '_y', '_w', '_h', 'x', 'y', 'locked', 'gid', 'fsv', 'tsv', 'fld', 'fk', 'fbox', 'fvn']);
   const isMain = (l) => !!(l && l.comp && l.main), isInst = (l) => !!(l && l.comp && !l.main);
   const instRoot = (T, l) => (isInst(l) ? l : ancestorsT(T, l).find(isInst));
   const mainRoot = (T, l) => (isMain(l) ? l : ancestorsT(T, l).find(isMain));
@@ -12636,8 +12637,6 @@ function clipCss(l, frames) {
   };
   /** A size: a blank still at that size (it becomes a carousel with pages, a video with Animate) */
   ACT.crSize = (a) => { if (!canEdit() || !a) return; ACT.newDesign({ dataset: { ratio: ensureRatio(a.dataset.r), slides: a.dataset.n || '1' } }); };
-  /** Template: the Templates tab of the library, scrolled into view */
-  ACT.crTemplates = () => { ST.tab = 1; ST.page = 0; route(); const b = $('.lib-bar'); if (b) b.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
   /** Upload a video: an empty video, then the file picker (the empty video also says "Add your video") */
   ACT.crUpload = () => { if (!canEdit() || !ACT.ftBlank) return; ACT.ftBlank(); setTimeout(() => { if (ACT.ftPick) ACT.ftPick(); }, 400); };
   /** A video tile opens the editor right away on an empty video: one blank scene in the brand's background color */
@@ -13858,6 +13857,8 @@ installStrategyView({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, s
 installImages({ S, SP, SETS, ACT, AIS, ic, esc, api, user, toast, modal, busy, rerender, ui: { phead, fld, fgrid, acts, sbadge }, scope: runtime.scope }); // Settings → AI images
 /* AI images on the canvas: the prompt beside the selection, and the Agent's generate_image */
 RT.aiImage = installAiImage({ S, ACT, ED, ic, esc, api, user, brand, toast, canEdit, dim, curP, curL, Im, mutate, save: () => save(), redraw: () => edAll(), onSel: (fn) => { const _d = drawSel; drawSel = function () { const r = _d.apply(this, arguments); fn(); return r; }; }, scope: runtime.scope });
+/* layouts: a design filled again and again (Start from → Layouts, "Use as layout") */
+installLayouts({ S, ACT, RT, ED, ic, esc, api, brand, toast, modal, busy, canEdit, rerender, createDesign, reIdPage, ensureRatio, RATIOS, thumb, textHeight, syncTree, readImage, tplApi, tplDraft, persist, uid, save: () => save(), curP, scope: runtime.scope });
 installRadar({ S, ACT, ic, esc, toast, modal, user, brand, saveContent, save: () => save(), persist, api, STV, scope: runtime.scope });
 /* a design sent from Content opens with its fill notice: text that found no layer (Copy) and text longer than its box
    (Select). It is a panel over the canvas, not a modal, so Select can show the layer while every row stays; only OK or

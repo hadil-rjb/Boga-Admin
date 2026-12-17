@@ -1,0 +1,413 @@
+{
+ "layout": {
+  "bg": "#000000",
+  "layers": [
+   {
+    "id": "bg",
+    "type": "image",
+    "name": "image 709",
+    "x": 0,
+    "y": 0,
+    "w": 1280,
+    "h": 720,
+    "fill": "linear-gradient(90deg, rgba(0,0,0,.5), transparent), url(/old.jpg) center/cover no-repeat",
+    "role": "thumb-bg"
+   },
+   {
+    "id": "line",
+    "type": "path",
+    "x": 600,
+    "y": 0,
+    "w": 600,
+    "h": 720,
+    "fill": "#1473ff"
+   },
+   {
+    "id": "box",
+    "type": "rect",
+    "x": 60,
+    "y": 120,
+    "w": 600,
+    "h": 300,
+    "fill": "rgba(255,255,255,.1)",
+    "bbl": 12,
+    "role": "thumb-box"
+   },
+   {
+    "id": "pill",
+    "type": "rect",
+    "x": 120,
+    "y": 150,
+    "w": 300,
+    "h": 50,
+    "fill": "#ffffff"
+   },
+   {
+    "id": "tag",
+    "type": "text",
+    "x": 130,
+    "y": 155,
+    "w": 280,
+    "h": 40,
+    "text": "Hani Abuagla",
+    "size": 28
+   },
+   {
+    "id": "t",
+    "type": "text",
+    "x": 90,
+    "y": 220,
+    "w": 540,
+    "h": 120,
+    "text": "أزمة التشفير أم قرار الفدرالي من يحرك الأسواق؟",
+    "size": 40,
+    "lh": 1.5,
+    "role": "title"
+   },
+   {
+    "id": "man",
+    "type": "image",
+    "name": "A71V1220",
+    "x": 700,
+    "y": 80,
+    "w": 560,
+    "h": 640,
+    "fill": "url(/hani.png) center/contain no-repeat"
+   }
+  ]
+ },
+ "cases": [
+  {
+   "title": "هل عادت الفضة؟",
+   "url": "/new.png",
+   "page": {
+    "bg": "#000000",
+    "layers": [
+     {
+      "id": "bg",
+      "type": "image",
+      "name": "image 709",
+      "x": 0,
+      "y": 0,
+      "w": 1280,
+      "h": 720,
+      "fill": "linear-gradient(90deg, rgba(0,0,0,.5), transparent), url(/new.png) center/cover no-repeat",
+      "role": "thumb-bg"
+     },
+     {
+      "id": "line",
+      "type": "path",
+      "x": 600,
+      "y": 0,
+      "w": 600,
+      "h": 720,
+      "fill": "#1473ff"
+     },
+     {
+      "id": "box",
+      "type": "rect",
+      "x": 60,
+      "y": 120,
+      "w": 600,
+      "h": 240,
+      "fill": "rgba(255,255,255,.1)",
+      "bbl": 12,
+      "role": "thumb-box"
+     },
+     {
+      "id": "pill",
+      "type": "rect",
+      "x": 120,
+      "y": 150,
+      "w": 300,
+      "h": 50,
+      "fill": "#ffffff"
+     },
+     {
+      "id": "tag",
+      "type": "text",
+      "x": 130,
+      "y": 155,
+      "w": 280,
+      "h": 40,
+      "text": "Hani Abuagla",
+      "size": 28
+     },
+     {
+      "id": "t",
+      "type": "text",
+      "x": 90,
+      "y": 220,
+      "w": 540,
+      "h": 60,
+      "text": "هل عادت الفضة؟",
+      "size": 40,
+      "lh": 1.5,
+      "role": "title",
+      "dir": "rtl"
+     },
+     {
+      "id": "man",
+      "type": "image",
+      "name": "A71V1220",
+      "x": 700,
+      "y": 80,
+      "w": 560,
+      "h": 640,
+      "fill": "url(/hani.png) center/contain no-repeat"
+     }
+    ]
+   },
+   "ok": true
+  },
+  {
+   "title": "قبل نهاية 2026.. أسبوع حاسم للأسواق: الفائدة والتضخم",
+   "url": "/new.png",
+   "page": {
+    "bg": "#000000",
+    "layers": [
+     {
+      "id": "bg",
+      "type": "image",
+      "name": "image 709",
+      "x": 0,
+      "y": 0,
+      "w": 1280,
+      "h": 720,
+      "fill": "linear-gradient(90deg, rgba(0,0,0,.5), transparent), url(/new.png) center/cover no-repeat",
+      "role": "thumb-bg"
+     },
+     {
+      "id": "line",
+      "type": "path",
+      "x": 600,
+      "y": 0,
+      "w": 600,
+      "h": 720,
+      "fill": "#1473ff"
+     },
+     {
+      "id": "box",
+      "type": "rect",
+      "x": 60,
+      "y": 120,
+      "w": 600,
+      "h": 300,
+      "fill": "rgba(255,255,255,.1)",
+      "bbl": 12,
+      "role": "thumb-box"
+     },
+     {
+      "id": "pill",
+      "type": "rect",
+      "x": 120,
+      "y": 150,
+      "w": 300,
+      "h": 50,
+      "fill": "#ffffff"
+     },
+     {
+      "id": "tag",
+      "type": "text",
+      "x": 130,
+      "y": 155,
+      "w": 280,
+      "h": 40,
+      "text": "Hani Abuagla",
+      "size": 28
+     },
+     {
+      "id": "t",
+      "type": "text",
+      "x": 90,
+      "y": 220,
+      "w": 540,
+      "h": 120,
+      "text": "قبل نهاية 2026.. أسبوع حاسم للأسواق: الفائدة والتضخم",
+      "size": 40,
+      "lh": 1.5,
+      "role": "title",
+      "dir": "rtl"
+     },
+     {
+      "id": "man",
+      "type": "image",
+      "name": "A71V1220",
+      "x": 700,
+      "y": 80,
+      "w": 560,
+      "h": 640,
+      "fill": "url(/hani.png) center/contain no-repeat"
+     }
+    ]
+   },
+   "ok": true
+  },
+  {
+   "title": "قبل نهاية 2026.. أسبوع حاسم للأسواق: الفائدة والتضخم والتكنولوجيا والنفط والذهب اليوم",
+   "url": "/new.png",
+   "page": {
+    "bg": "#000000",
+    "layers": [
+     {
+      "id": "bg",
+      "type": "image",
+      "name": "image 709",
+      "x": 0,
+      "y": 0,
+      "w": 1280,
+      "h": 720,
+      "fill": "linear-gradient(90deg, rgba(0,0,0,.5), transparent), url(/new.png) center/cover no-repeat",
+      "role": "thumb-bg"
+     },
+     {
+      "id": "line",
+      "type": "path",
+      "x": 600,
+      "y": 0,
+      "w": 600,
+      "h": 720,
+      "fill": "#1473ff"
+     },
+     {
+      "id": "box",
+      "type": "rect",
+      "x": 60,
+      "y": 120,
+      "w": 600,
+      "h": 360,
+      "fill": "rgba(255,255,255,.1)",
+      "bbl": 12,
+      "role": "thumb-box"
+     },
+     {
+      "id": "pill",
+      "type": "rect",
+      "x": 120,
+      "y": 150,
+      "w": 300,
+      "h": 50,
+      "fill": "#ffffff"
+     },
+     {
+      "id": "tag",
+      "type": "text",
+      "x": 130,
+      "y": 155,
+      "w": 280,
+      "h": 40,
+      "text": "Hani Abuagla",
+      "size": 28
+     },
+     {
+      "id": "t",
+      "type": "text",
+      "x": 90,
+      "y": 220,
+      "w": 540,
+      "h": 180,
+      "text": "قبل نهاية 2026.. أسبوع حاسم للأسواق: الفائدة والتضخم والتكنولوجيا والنفط والذهب اليوم",
+      "size": 40,
+      "lh": 1.5,
+      "role": "title",
+      "dir": "rtl"
+     },
+     {
+      "id": "man",
+      "type": "image",
+      "name": "A71V1220",
+      "x": 700,
+      "y": 80,
+      "w": 560,
+      "h": 640,
+      "fill": "url(/hani.png) center/contain no-repeat"
+     }
+    ]
+   },
+   "ok": true
+  },
+  {
+   "title": "كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة",
+   "url": "/new.png",
+   "page": {
+    "bg": "#000000",
+    "layers": [
+     {
+      "id": "bg",
+      "type": "image",
+      "name": "image 709",
+      "x": 0,
+      "y": 0,
+      "w": 1280,
+      "h": 720,
+      "fill": "linear-gradient(90deg, rgba(0,0,0,.5), transparent), url(/new.png) center/cover no-repeat",
+      "role": "thumb-bg"
+     },
+     {
+      "id": "line",
+      "type": "path",
+      "x": 600,
+      "y": 0,
+      "w": 600,
+      "h": 720,
+      "fill": "#1473ff"
+     },
+     {
+      "id": "box",
+      "type": "rect",
+      "x": 60,
+      "y": 120,
+      "w": 600,
+      "h": 390,
+      "fill": "rgba(255,255,255,.1)",
+      "bbl": 12,
+      "role": "thumb-box"
+     },
+     {
+      "id": "pill",
+      "type": "rect",
+      "x": 120,
+      "y": 150,
+      "w": 300,
+      "h": 50,
+      "fill": "#ffffff"
+     },
+     {
+      "id": "tag",
+      "type": "text",
+      "x": 130,
+      "y": 155,
+      "w": 280,
+      "h": 40,
+      "text": "Hani Abuagla",
+      "size": 28
+     },
+     {
+      "id": "t",
+      "type": "text",
+      "x": 90,
+      "y": 220,
+      "w": 540,
+      "h": 210,
+      "text": "كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة كلمة",
+      "size": 28,
+      "lh": 1.5,
+      "role": "title",
+      "dir": "rtl"
+     },
+     {
+      "id": "man",
+      "type": "image",
+      "name": "A71V1220",
+      "x": 700,
+      "y": 80,
+      "w": 560,
+      "h": 640,
+      "fill": "url(/hani.png) center/contain no-repeat"
+     }
+    ]
+   },
+   "ok": false
+  }
+ ]
+}

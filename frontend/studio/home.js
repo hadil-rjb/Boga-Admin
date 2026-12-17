@@ -1,7 +1,8 @@
 /* ============================================================
    Studio home, Create block (Unified Studio plan, Task 7): the user picks a size, or a starting point, never an editor.
    - Size: a blank design at that size. It is a post; pages make it a carousel; Animate makes it a video, any time.
-   - Start from: a template, a video file (captions), a reference video (copy its look), frames from Figma.
+   - Start from: layouts (designs filled again and again), a video file (captions), a reference video (copy its look).
+     Templates have their tab below, Figma its place in the Import menu.
    Pure: the data and the markup, given the page's helpers ({ ic, esc, shapeOf }). engine.js draws it on the Studio page.
    ============================================================ */
 
@@ -19,10 +20,9 @@ export const SIZES = [
 
 /** [action, label, one line, icon, title] */
 export const STARTS = [
-  ['crTemplates', 'Template', 'Your brand templates', 'layout', 'Show your templates below'],
+  ['layouts', 'Layouts', 'Select designs, fill them again and again', 'slides', 'Select designs: their layouts are found, then filled from a table'],
   ['crUpload', 'Upload a video', 'Add captions to your clip', 'upload', 'Opens an empty video and asks for your file'],
   ['ftNew', 'Match a reference', 'Copy a video’s look and captions', 'play37', 'Upload a clip and a reference video: copies the reference’s look and subtitles'],
-  ['figma', 'Import from Figma', 'Frames become editable layers', 'figma', 'Choose frames in a Figma file'],
 ];
 
 export function createBlockHTML({ ic, esc, shapeOf }) {

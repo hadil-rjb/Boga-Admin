@@ -13,9 +13,9 @@ describe('Create block', () => {
       expect(n).toBeGreaterThan(0);
     }
   });
-  it('every old tile is reachable: sizes for posts and videos, starts for footage, templates and Figma', () => {
+  it('starts are layouts, footage and a reference: templates have their tab, Figma is in the Import menu', () => {
     const acts = STARTS.map((s) => s[0]);
-    expect(acts).toEqual(['crTemplates', 'crUpload', 'ftNew', 'figma']);
+    expect(acts).toEqual(['layouts', 'crUpload', 'ftNew']);
     const ratios = new Set(SIZES.map((s) => s[0]));
     for (const r of ['1:1', '4:5', '9:16', '1920x1080', '1280x720']) expect(ratios.has(r)).toBe(true); // every old video format's ratio
   });
