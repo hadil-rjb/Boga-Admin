@@ -62,3 +62,11 @@ Import from Figma cards (the Templates tab and the Import menu have them).
 - One design alone also makes a layout, with the usual suggestion. Layouts found this way can be removed.
 - Filling follows real designs better: boxes made of several layers resize as one, a highlight follows the last line, and a
   subtitle and button come closer under a shorter title. Pictures and footers stay.
+
+## Detection improved on 2026-12-17, from the brand's own designs
+- What stands in front decides (texts first, then pictures and shapes). Background pictures don't: each colour has its own.
+- Versions of one design, or designs of one name ("Q&A 1 · White"), stay together unless they clearly differ.
+- A layout takes the name most of its designs share, a version the rest of it ("White"), else its colour or language.
+- Slightly different colour codes are the same colour. Main titles are paired wherever they stand.
+- A background or photo is a field only when it changes with the words in one colour. Icons, textures and small print never are.
+- Fields are named by their place: Intro, Subtitle, Body, Label, Button.

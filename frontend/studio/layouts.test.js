@@ -29,10 +29,18 @@ describe('fields', () => {
   });
   it('suggests a long second text, named after its layer unless that is its own words', () => {
     const c = (name) => candidates(CARD.map((l) => (l.id === 's' ? { ...l, name, text: 'A long summary of the news of the week' } : l)), SIZE).find((x) => x.layer === 's');
-    expect(c('Summary')).toMatchObject({ on: true, name: 'Summary' }); expect(c('A long summary of the')).toMatchObject({ name: 'Text 2' }); expect(c('Text')).toMatchObject({ name: 'Text 2' });
+    expect(c('Summary')).toMatchObject({ on: true, name: 'Summary' }); expect(c('A long summary of the')).toMatchObject({ name: 'Subtitle' }); expect(c('Text')).toMatchObject({ name: 'Subtitle' });
   });
   it('leaves a disclaimer alone, and a layer named after old words takes a plain name', () => {
-    const c = (name) => candidates(CARD.map((l) => (l.id === 's' ? { ...l, name, text: 'Trading involves risk and may not suit every investor' } : l)), SIZE).find((x) => x.layer === 's'); expect(c('Risk disclaimer').on).toBe(false); expect(c('Muhammad Kaleem')).toMatchObject({ on: true, name: 'Text 2' }); expect(c('Subline').name).toBe('Subline');
+    const c = (name) => candidates(CARD.map((l) => (l.id === 's' ? { ...l, name, text: 'Trading involves risk and may not suit every investor' } : l)), SIZE).find((x) => x.layer === 's'); expect(c('Risk disclaimer').on).toBe(false); expect(c('Muhammad Kaleem')).toMatchObject({ on: true, name: 'Subtitle' }); expect(c('Subline').name).toBe('Subline');
+  });
+  it('names a text by its place: above the title, under it, in a button, or long', () => {
+    const t = (id, y, text, o) => ({ id, type: 'text', name: 'Text', x: 90, y, w: 400, h: 24, text, size: 20, ...o }), L = [CARD[0], { ...CARD[2], y: 200 }, t('up', 150, 'How do you decide today?'), t('sub', 340, 'A short line under it'), { id: 'b', type: 'rect', x: 80, y: 400, w: 200, h: 50, fill: '#d00' }, t('go', 412, 'Read more', { x: 90, w: 180 }), t('long', 480, 'x '.repeat(80))], n = Object.fromEntries(candidates(L, SIZE).map((c) => [c.layer, c.name]));
+    expect(n).toMatchObject({ t: 'Title', up: 'Intro', sub: 'Subtitle', go: 'Button', long: 'Body' });
+  });
+  it('a textured or rendered background is not suggested, nor very small print', () => {
+    const on = (o) => candidates(CARD.map((l) => (l.id === 'bg' ? { ...l, ...o } : l)), SIZE).find((c) => c.layer === 'bg').on; expect(on({})).toBe(true); expect(on({ name: 'BG 6' })).toBe(false); expect(on({ fill: 'url(/x.webp) center/100% 100% no-repeat' })).toBe(false);
+    expect(candidates([...CARD, { id: 'tiny', type: 'text', name: 'Text', x: 90, y: 690, w: 400, h: 12, text: 'Trading carries a high level of danger for everyone', size: 10 }], SIZE).find((c) => c.layer === 'tiny').on).toBe(false);
   });
   it('a saved layout shows its own choices again', () => expect(candidates(V.layers, SIZE).filter((x) => x.on).map((x) => x.name)).toEqual(['Title', 'Summary', 'Background', 'Photo']));
   it('says what stops a layout', () => {

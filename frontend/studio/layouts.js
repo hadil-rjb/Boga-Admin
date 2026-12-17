@@ -49,17 +49,24 @@ export function withFields(layers, fields) {
 }
 /** Layer names that say what a layer is for; any other is often its first words, or Figma's */
 const PART = /^(sub ?)?(head(line|er|ing)?|title|line|body|summary|caption|quote|author|date|time|cta|button|kicker|tag ?line|eyebrow|price|name|role|counter|description|intro|text body|supporting (line|text)|stat|number|label|location|city|event)( \d)?$/i, PIC = /^(photo|picture|portrait|avatar|product|logo|cover|flag|illustration)( \d)?$/i, LEGAL = /disclaimer|risk|legal|copyright/i;
+/** A background that is decoration (a texture, a glow, a layer rendered by Figma), not a photo someone would replace */
+const DECOR = /^bg ?\d*\b|texture|pattern|gradient|noise|grain|glow|light|flare|blur|wave|backdrop/i, stretched = (l) => /center\/100% 100%/.test(String(l.fill));
+/** What a text is for, from its place around the main one */
+function roleOf(l, main, layers, [W, H]) {
+  const b = layers.find((x) => x.id === boxOf(layers, l, [W, H])), above = l.y + l.h / 2 < main.y, pill = b && b.h < H * 0.12 && !(b.y <= main.y && b.y + b.h >= main.y + main.h);
+  if (pill) return above ? 'Label' : 'Button'; if (above) return 'Intro'; return l.y + l.h / 2 < main.y + main.h ? '' : plain(l).length > 110 ? 'Body' : 'Subtitle';
+}
 /** Everything that could change, with a name; `on`: the layout's own choices, or a first suggestion */
 export function candidates(layers, size) {
   const saved = fieldsOf(layers), texts = layers.filter(isText), pics = layers.filter((l) => !l.hidden && !l.mask && pictureOf(l)), bg = pics.find((l) => fillsPage(l, size));
-  const own = (l) => { const n = String(l.name || '').trim(); return l.type === 'text' ? (n.length <= 24 && PART.test(n) ? n : '') : PIC.test(n) && n.length <= 24 ? n : ''; };
-  const list = inOrder([...texts.map((l) => ({ kind: 'text', layer: l.id, box: boxOf(layers, l, size) })), ...pics.map((l) => ({ kind: l === bg ? 'ai' : 'own', layer: l.id, box: null }))], layers), used = new Set(saved.map((f) => f.name.toLowerCase())); let nt = 0, np = 0;
+  const own = (l) => { const n = String(l.name || '').trim(); return l.type === 'text' ? (n.length <= 24 && PART.test(n) ? n : '') : PIC.test(n) && n.length <= 24 ? n[0].toUpperCase() + n.slice(1) : ''; };
+  const list = inOrder([...texts.map((l) => ({ kind: 'text', layer: l.id, box: boxOf(layers, l, size) })), ...pics.map((l) => ({ kind: l === bg ? 'ai' : 'own', layer: l.id, box: null }))], layers), used = new Set(saved.map((f) => f.name.toLowerCase())); let nt = 0, np = 0; const head = layers.find((l) => list[0] && l.id === list[0].layer);
   return list.map((c, i) => {
     const f = saved.find((x) => x.layer === c.layer), l = layers.find((x) => x.id === c.layer); if (c.kind === 'text') nt++; else if (l !== bg) np++;
     if (f) return { ...f, on: true };
-    let name = c.kind === 'text' ? (i ? own(l) || `Text ${nt}` : 'Title') : l === bg ? 'Background' : own(l) || (np > 1 ? `Photo ${np}` : 'Photo'); const base = name; for (let k = 2; used.has(name.toLowerCase()); k++) name = `${base} ${k}`; used.add(name.toLowerCase());
-    const words = plain(l), fixed = words.length <= 24 || /@|www\.|https?:|\.(com|net|org|ae|io)\b/i.test(words) || l.role === 'risk' || LEGAL.test(l.name || '');
-    return { ...c, name, on: saved.length ? false : c.kind === 'text' ? !i || (!fixed && nt <= LIMIT.text) : l === bg };
+    let name = c.kind === 'text' ? (i ? own(l) || roleOf(l, head, layers, size) || `Text ${nt}` : 'Title') : l === bg ? 'Background' : own(l) || (np > 1 ? `Photo ${np}` : 'Photo'); const base = name; for (let k = 2; used.has(name.toLowerCase()); k++) name = `${base} ${k}`; used.add(name.toLowerCase());
+    const words = plain(l), fixed = words.split(' ').length < 3 || (l.size || 40) < Math.min(...size) * 0.017 || /@|www\.|https?:|\.(com|net|org|ae|io)\b/i.test(words) || l.role === 'risk' || LEGAL.test(l.name || '');
+    return { ...c, name, on: saved.length ? false : c.kind === 'text' ? !i || (!fixed && nt <= LIMIT.text) : l === bg && !DECOR.test(l.name || '') && !stretched(l) && pics.filter((x) => fillsPage(x, size)).length === 1 };
   });
 }
 export function problems(fields) {

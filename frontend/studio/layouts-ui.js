@@ -165,9 +165,11 @@ export function installLayouts(ctx) {
   /** Pages of the designs and plain templates, the newest first; not those made from a layout, nor those a layout was found in */
   function sources(b) {
     const D = (S.data[b.id] || {}).designs || [], used = new Set(layoutsIn(b).flatMap((l) => l.versions.map((v) => v.tid))), gone = placed.get(b.id) || new Set();
-    return [...D.filter((d) => !d.editTpl && !d.footage && !d.motion && !used.has(d.fromTpl)).flatMap((d) => d.pages.map((p, i) => ({ k: `d:${d.id}:${p.id || i}`, name: d.name + (d.pages.length > 1 ? ` · ${i + 1}` : ''), ratio: ensureRatio(d.ratio), page: p })).filter((x) => !x.page.live)),
-      ...(b.templates || []).filter((t) => !t.live && !used.has(t.id)).map((t) => ({ k: `t:${t.id}`, name: t.name, ratio: ensureRatio(t.ratio), page: { bg: t.bg || '#0b1220', layers: t.layers || [] }, tid: t.id }))].filter((x) => x.page.layers.length && !gone.has(x.k)).slice(0, 80);
+    return [...D.filter((d) => !d.editTpl && !d.footage && !d.motion && !used.has(d.fromTpl)).flatMap((d) => d.pages.map((p, i) => ({ k: `d:${d.id}:${p.id || i}`, name: d.name + (d.pages.length > 1 ? ` · ${i + 1}` : ''), ratio: ensureRatio(d.ratio), page: p, family: d.pages.length > 1 ? '' : d.vOf || d.id })).filter((x) => !x.page.live)),
+      ...(b.templates || []).filter((t) => !t.live && !used.has(t.id)).map((t) => ({ k: `t:${t.id}`, name: t.name, ratio: ensureRatio(t.ratio), page: { bg: t.bg || '#0b1220', layers: t.layers || [] }, tid: t.id, also: alsoOf(t) }))].filter((x) => x.page.layers.length && !gone.has(x.k)).slice(0, 80);
   }
+  /** A template's other versions, to see what a colour changes and what the words do */
+  const alsoOf = (t) => (t.versions || []).filter((v) => !v.live).map((v) => ({ name: v.name, ratio: ensureRatio(v.ratio || t.ratio), page: { bg: v.bg, layers: v.layers || [] } }));
   /** Finds the layouts of these designs, saves them, then opens the only one, or shows them all */
   async function detect(list, btn) {
     const b = B(), bid = b.id, had = layoutsIn(b), found = detectLayouts(list, { size: sizeOf, layouts: had, taken: (b.templates || []).map((t) => t.name) }), ids = []; if (!found.length) return toast(foundText(found));
@@ -346,7 +348,7 @@ export function installLayouts(ctx) {
   /** "Use as layout": a design (its first page), the page open in the editor, or a brand template. Its layout is found, then its table opens */
   ACT.asLayout = (a) => {
     const { kind, id } = a.dataset, b = brand(); if (!canEdit()) return; let p;
-    if (kind === 'template') { const l = layoutsIn(b).find((x) => x.versions.some((v) => v.tid === id)), t = b.templates.find((x) => x.id === id); if (l) { W.bid = b.id; return show(runs.has(key(l.id)) ? 'results' : 'fill', { lid: l.id }); } if (t && t.live) return toast('A live data template can’t be a layout'); p = t && { k: `t:${id}`, name: t.name, ratio: ensureRatio(t.ratio), page: { bg: t.bg || '#0b1220', layers: t.layers || [] }, tid: id }; }
+    if (kind === 'template') { const l = layoutsIn(b).find((x) => x.versions.some((v) => v.tid === id)), t = b.templates.find((x) => x.id === id); if (l) { W.bid = b.id; return show(runs.has(key(l.id)) ? 'results' : 'fill', { lid: l.id }); } if (t && t.live) return toast('A live data template can’t be a layout'); p = t && { k: `t:${id}`, name: t.name, ratio: ensureRatio(t.ratio), page: { bg: t.bg || '#0b1220', layers: t.layers || [] }, tid: id, also: alsoOf(t) }; }
     else { const d = kind === 'page' ? ED.d : S.designs.find((x) => x.id === id), pg = d && (kind === 'page' ? curP() : d.pages[0]); if (d && (d.motion || d.footage)) return toast('A video can’t be a layout yet'); if (pg && pg.live) return toast('A live data page can’t be a layout'); p = pg && { k: `d:${d.id}:${pg.id || 0}`, name: d.name, ratio: ensureRatio(d.ratio), page: pg }; }
     if (p) { show('pick'); detect([p]); }
   };
