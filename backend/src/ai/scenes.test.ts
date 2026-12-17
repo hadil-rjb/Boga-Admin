@@ -33,6 +33,7 @@ describe("background scenes", () => {
   it("with earlier backgrounds, asks for the same series and its style in a line; without, doesn't mention them", () => {
     const a = buildScenesPrompt(["x y z"], { refs: 2 }).system; expect(a).toMatch(/2 pictures above/); expect(a).toContain("[STYLE]"); expect(a).toMatch(/same series/); expect(buildScenesPrompt(["x y z"]).system).not.toMatch(/pictures above/);
   });
+  it("pictures chosen as inspiration give subject and mood, for a new picture", () => { const { system } = buildScenesPrompt(["Christmas"], { refs: 1, inspo: true }); expect(system).toMatch(/picture above is inspiration/); expect(system).toMatch(/not a copy/); expect(system).not.toMatch(/made before/); expect(system).toContain("[STYLE]"); });
   it("reads the style, when there is one", () => { expect(parseStyle("[STYLE]Golden light,\n deep contrast.[/STYLE]" + one(1))).toBe("Golden light, deep contrast."); expect(parseStyle(one(1))).toBe(""); expect(parseStyle(`[STYLE]${"a ".repeat(400)}[/STYLE]`).length).toBeLessThanOrEqual(260); });
   it("leaves room for every title", () => expect(buildScenesPrompt(Array(10).fill("Gold")).maxTokens).toBeGreaterThanOrEqual(3000));
 });

@@ -15,10 +15,12 @@ import { layerRole, textLayers, fillDesign, overflows, pageTemplates } from './c
 import { OCCASION_GROUPS, occasionsIn, brandGroups, suggestGroups, isFintech, hasOccasion, seasonalContent } from './occasions.js';
 import { PILLAR_COLORS, normalizeStrategy, isSetUp, calendarSlots, weekProgress, pillarDeficits } from './strategy-model.js';
 import { reconcile, pillarIndex, withPillarIds } from './strategy-view.js';
+import { visualHTML, visualTopic, shapeFor } from './content-visual.js';
+import { modelsFor, brandLook, brandColors } from './ai-image.js';
 import { STATUSES, SLIDE_TYPES, OBJECTIVES, canMove, newContent, designGone, readyToSend, carouselSlides, newSlide, starterSlides, editSlides, moveSlide, captionRoom, slideHint, slideWords, SLIDE_LABELS, migrateSlides, CONTENT_TYPES, FORMATS, formatOf, formatLabel, verticalFormat, formulaPlan, applyPlan, sourceOk, Q_TYPES, coverRotation, captionWithQ, statusMoves, withBrandDefaults, CONTENT_COLORS, onDay, unplanned, inMonth, matches, planDate, validDate } from './content-model.js';
 
 export function installContent(ctx) {
-  const { getDesign, agentDesign, makeLangVersion, S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, save: saveAll, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV = {} } = ctx;
+  const { getDesign, agentDesign, makeLangVersion, S, ACT, PAGES, ic, esc, toast, modal, user, brand, saveContent: saveRaw, save: saveAll, persist, PLATFORMS, api, createDesign, TPL, RATIOS, thumb, brandTplMap, saveTplRoles, designPages, STV = {}, aiImage = () => null, Im } = ctx;
   // the tracked page globals (runtime.js): destroy() removes these listeners and timers when the studio unmounts
   const { document, addEventListener, setTimeout, clearTimeout } = ctx.scope;
   /** Saves one content; with the content modal open, the calendar behind it shows the change too */
@@ -845,15 +847,17 @@ export function installContent(ctx) {
   }
   /**
    * Send to Studio: the Studio Agent designs the post from scratch, from the content and the brand style (no template).
-   * A size and an optional style note; "Use a template instead" opens the template flow (templateModal).
+   * A size, the visual (content-visual.js) and an optional style note; "Use a template instead" opens the template flow (templateModal).
    */
   function sendModal(c) {
     const b = brand(), carousel = (c.brief || {}).format === 'carousel', n = slideCount(c);
     const sizes = Object.keys(RATIOS).filter((k) => !/x/.test(k));
     const st = { ratio: verticalFormat(formatOf(c.brief)) && sizes.includes('9:16') ? '9:16' : sizes.includes(b.defaultRatio) ? b.defaultRatio : sizes.includes('4:5') ? '4:5' : sizes[0], ai: null };
+    const refs = ((c.brief || {}).refs || []).map((x) => x.url).filter((u) => /^data:image\/(png|jpeg|webp);base64,/.test(u || '')).slice(0, 4), V = { visual: 'picture', models: null, model: null, pics: [], pick: -1, busy: 0, err: '', inspo: refs.length, used: [], style: '' };
     const ad = agentDesign && agentDesign();
     const body = () => `<div class="ct-ai-hero">${ic('wand', 20)}<p class="sm-t">The Studio Agent designs this ${carousel && n > 1 ? `${n}-slide carousel` : 'post'} from your content and ${esc(b.name || 'your brand')}’s style. You can change anything after.</p></div>
       <div class="lab"><span>Size</span><div class="seg" role="group" aria-label="Size">${sizes.map((r) => `<button type="button" class="${r === st.ratio ? 'on' : ''}" data-ct-ratio="${esc(r)}" aria-pressed="${r === st.ratio}">${esc(r)}</button>`).join('')}</div></div>
+      <div class="lab"><span>Visual</span><div class="ctcv" id="ctVis">${visualHTML(V, { ic, esc })}</div></div>
       <div class="lab"><span>Style note <small class="muted">(optional)</small></span><textarea class="inp" id="ctAiNote" rows="2" maxlength="300" placeholder="e.g. dark background, one bold headline, show a phone screen"></textarea></div>
       ${st.ai === false ? `<p class="xs-t ct-ai-warn">${ic('alert', 14)}<span>Add an AI key in Settings → AI assistant to design with the agent, or use a template.</span></p>` : ''}`;
     modal(`<div class="mh"><h2>Send to Studio</h2><button class="btn ghost icon sm" data-close aria-label="Close">${ic('x')}</button></div>
@@ -862,23 +866,39 @@ export function installContent(ctx) {
       onMount: (bg, close) => {
         const go = bg.querySelector('#ctAiGo'), redraw = () => { const note = (bg.querySelector('#ctAiNote') || {}).value || ''; bg.querySelector('#ctAiBody').innerHTML = body(); bg.querySelector('#ctAiNote').value = note; go.disabled = st.ai === false; };
         if (ad) ad.ready().then((ok) => { st.ai = ok; redraw(); }).catch(() => { st.ai = false; redraw(); }); else { st.ai = false; redraw(); }
+        const vis = () => { const e = bg.querySelector('#ctVis'); if (!e) return; const a = document.activeElement, at = a && e.contains(a) ? (a.dataset.cvKind ? `[data-cv-kind="${V.visual}"]` : 'cvPic' in a.dataset ? `[data-cv-pic][value="${V.pick}"]` : a.dataset.cv ? `[data-cv="${a.dataset.cv}"]` : '') : ''; e.innerHTML = visualHTML(V, { ic, esc }); const f = at && e.querySelector(at); if (f) f.focus(); };
+        const img = aiImage(); (img ? img.ready(true) : Promise.resolve([])).catch(() => []).then((m) => { V.models = m; V.model = modelsFor(m, false, null).cur; if (!m.length) V.visual = 'graphic'; if (bg.isConnected) vis(); });
+        /** Two pictures from the content: scenes first (they follow the inspiration and the brand), then one request each */
+        const makePics = async () => {
+          const x = findReal(c.id) || c, topic = visualTopic(real(x)) || visualTopic(c); if (!topic) { V.err = 'Give the content a title or a headline first'; return vis(); } const [w, h] = RATIOS[st.ratio], look = brandLook(b), palette = brandColors(b), about = [b.industry, b.tagline || b.about].filter(Boolean).join(': ').replace(/\s+/g, ' ').slice(0, 200);
+          V.busy = 2; V.err = ''; vis();
+          try {
+            const r = await api('/ai/scenes', { method: 'POST', body: { texts: [topic], shape: shapeFor([w, h]), calm: w > h * 1.2 ? 'left' : 'bottom', ...(about ? { about } : {}), ...(look ? { look } : {}), ...(palette.length ? { palette } : {}), ...(V.used.length ? { avoid: V.used.slice(-8) } : {}), ...(refs.length ? { refs: refs.slice(0, 3), inspo: true } : {}) } }), style = String(r.style || '').replace(/[.\s]+$/, '');
+            V.used.push(...r.scenes[0]); const note = ((bg.querySelector('#ctAiNote') || {}).value || '').trim().slice(0, 200);
+            await Promise.all(r.scenes[0].map(async (scene) => { try { const p = await img.make({ prompt: `${scene} ${style ? style + '. ' : ''}${note ? note.replace(/[.\s]+$/, '') + '. ' : ''}Highly detailed, sharp focus on the main subject. No people, no text, letters or numbers in the image.`, w, h, provider: V.model, styled: false }); V.pics.push({ url: p.url }); if (V.pick < 0) V.pick = V.pics.length - 1; } catch (e) { V.err = e.message; } V.busy--; if (bg.isConnected) vis(); }));
+          } catch (e) { V.err = e.message; }
+          V.busy = 0; if (bg.isConnected) vis();
+        };
         bg.addEventListener('click', (e) => {
           const r = e.target.closest('[data-ct-ratio]'); if (r && r.dataset.ctRatio !== st.ratio) { st.ratio = r.dataset.ctRatio; redraw(); }
+          const m = e.target.closest('[data-cv="make"]'); if (m && !m.disabled) makePics();
         });
+        bg.addEventListener('change', (e) => { const t = e.target, d = t.dataset; if (d.cvKind) { V.visual = d.cvKind; vis(); } else if ('cvPic' in d) { V.pick = +t.value; vis(); } else if ('cvModel' in d) V.model = t.value; });
         bg.querySelector('#ctUseTpl').addEventListener('click', () => { const x = findReal(c.id); close(); if (x) templateModal(x); });
         go.addEventListener('click', () => {
           if (go.disabled || !ad) return;
           const x = findReal(c.id); if (!x) { close(); return toast('This content was deleted'); }
           const r = readyToSend(x, approveOn()); if (!r.ok) { close(); return toast(r.missing); }
           const note = (bg.querySelector('#ctAiNote') || {}).value || '';
-          const d = createDesign({ name: String(x.title || 'Untitled content').slice(0, 80), tpl: 'blank', ratio: st.ratio, slides: slideCount(x), source: 'Content', mutate: (d) => { d.contentId = x.id; } });
+          const pic = V.visual === 'picture' && V.pics[V.pick]; let layer = '';
+          const d = createDesign({ name: String(x.title || 'Untitled content').slice(0, 80), tpl: 'blank', ratio: st.ratio, slides: slideCount(x), source: 'Content', mutate: (d) => { d.contentId = x.id; if (pic) { const [w, h] = RATIOS[st.ratio], l = Im(0, 0, w, h, `url(${pic.url}) center/cover no-repeat`, { name: 'Visual', r: 0 }); layer = l.id; d.pages[0].layers.push(l); } } });
           x.designId = d.id; x.status = 'In design'; saveContent(x);
           const both = langFilled(findReal(x.id) || x, otherOfC(c));
           close(); toast(both ? `Opening Studio: the agent designs the ${LANG_NAME[mainOf(c)]} post, then the ${LANG_NAME[otherOfC(c)]} version is made from it` : 'Opening Studio: the agent is designing your post');
           location.hash = '#/editor/' + d.id;
-          const looks = recentLooks(), direction = pickDirection(looks.map((l) => l.dir));
-          const prompt = agentDesignPrompt(real(x), brand(), { ratio: st.ratio, note, direction, avoid: [...new Set(looks.map((l) => l.bg).filter(Boolean))] });
-          ad.start(d.id, prompt, () => { rememberLook(d.id, direction.id); if (both) langVersion(d.id, otherOfC(x)); });
+          const looks = recentLooks(), direction = pickDirection(looks.map((l) => l.dir), Math.random, { visual: V.visual, content: real(x), full: !!pic });
+          const prompt = agentDesignPrompt(real(x), brand(), { ratio: st.ratio, note, direction, visual: V.visual, layer, inspo: refs.length, avoid: [...new Set(looks.map((l) => l.bg).filter(Boolean))] });
+          ad.start(d.id, prompt, () => { rememberLook(d.id, direction.id); if (both) langVersion(d.id, otherOfC(x)); }, refs);
         });
         setTimeout(() => { const t = bg.querySelector('#ctAiNote'); if (t) t.focus(); }, 30);
       },

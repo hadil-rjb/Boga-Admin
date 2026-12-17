@@ -138,6 +138,8 @@ export class ScenesDto {
   @IsOptional() @IsArray() @ArrayMaxSize(6) @Matches(/^#[0-9a-f]{6}$/i, { each: true }) palette?: string[];
   /** The brand's earlier backgrounds, small: the new ones follow their style */
   @IsOptional() @IsArray() @ArrayMaxSize(3) @IsString({ each: true }) @MaxLength(600_000, { each: true }) @Matches(/^data:image\/(png|jpeg|webp);base64,/, { each: true }) refs?: string[];
+  /** refs are pictures chosen as inspiration, not the brand's earlier ones */
+  @IsOptional() @IsBoolean() inspo?: boolean;
 }
 /** One generated image. ratio: between 1:3 and 3:1, decimals allowed (a design's own shape) */
 export class ImageDto {
