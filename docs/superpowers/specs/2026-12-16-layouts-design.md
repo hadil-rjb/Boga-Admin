@@ -70,3 +70,11 @@ Import from Figma cards (the Templates tab and the Import menu have them).
 - Slightly different colour codes are the same colour. Main titles are paired wherever they stand.
 - A background or photo is a field only when it changes with the words in one colour. Icons, textures and small print never are.
 - Fields are named by their place: Intro, Subtitle, Body, Label, Button.
+
+## Presenters, and what doesn't count (2026-12-17)
+- Designs are compared as the eye sees them: a glass box of seven layers is one block, a logo of twelve shapes too. One more
+  person in the picture doesn't make another layout.
+- Logos, web addresses, small print and backgrounds don't count: a brand puts them on everything. Positions must be close, and a
+  shared name alone isn't enough.
+- A short name tag that goes with a person's photo names the version, even when each import gave the same photo a new address.
+- A wide layout is called Thumbnail or Landscape; a sentence is never used as a layout's name.
