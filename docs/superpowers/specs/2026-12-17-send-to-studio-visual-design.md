@@ -29,3 +29,15 @@ Asked for: the visual as separate elements, not a whole picture, on the brand's 
 - If the model drew a scene anyway, a free one is asked once more; a paid one isn't. It counts as one image.
 - The same option is in the editor ("No background" in the AI image prompt) and in the Agent's image tool (`cutout`).
 - Not possible this way: smoke, glow, liquids and see-through objects. The scene writer is told to avoid them.
+
+## No window any more: Design in Studio (same day)
+Asked for: remove the Send to Studio step; go straight to Studio, the post designed automatically, on brand. This replaces the
+window described above (its visual picker, pictures made beforehand, background strip and style note are gone).
+- The button is now **Design in Studio**. One click opens a new design and the Agent designs it.
+- Chosen by itself (`autoDesign`): the size (9:16 for a story or a reel, else the brand's usual one, else 4:5); the visual (an
+  element without a background when an image model is set up, else drawn shapes); one page per slide that has words.
+- The brand: the Agent starts with one of the brand's own backgrounds that fits the message, other than the last ones used.
+- The Agent's chat shows one line; the whole brief goes to the model only.
+- "Design it again?" is still asked when the content has a design, since a new one is made.
+- Without an AI key nothing can design the post: the template window opens instead and says so.
+- `POST /ai/scenes` keeps `element` and `inspo`, which Studio no longer calls.
