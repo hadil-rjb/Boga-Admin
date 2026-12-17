@@ -34,6 +34,9 @@ describe("background scenes", () => {
     const a = buildScenesPrompt(["x y z"], { refs: 2 }).system; expect(a).toMatch(/2 pictures above/); expect(a).toContain("[STYLE]"); expect(a).toMatch(/same series/); expect(buildScenesPrompt(["x y z"]).system).not.toMatch(/pictures above/);
   });
   it("pictures chosen as inspiration give subject and mood, for a new picture", () => { const { system } = buildScenesPrompt(["Christmas"], { refs: 1, inspo: true }); expect(system).toMatch(/picture above is inspiration/); expect(system).toMatch(/not a copy/); expect(system).not.toMatch(/made before/); expect(system).toContain("[STYLE]"); });
+  it("elements: one whole object each, ready to be cut out, for the brand's own background", () => {
+    const { system } = buildScenesPrompt(["Christmas"], { element: true, spots: ["left"], calm: "bottom", palette: ["#1b55ec"] }); for (const x of [/cut out/, /brand's own background/, /no setting/i, /whole/i, /No smoke, sparks, glow/, /#1b55ec/]) expect(system).toMatch(x); expect(system).not.toMatch(/near, middle, far|only the left/); expect(system).toContain("[TN_A]");
+  });
   it("reads the style, when there is one", () => { expect(parseStyle("[STYLE]Golden light,\n deep contrast.[/STYLE]" + one(1))).toBe("Golden light, deep contrast."); expect(parseStyle(one(1))).toBe(""); expect(parseStyle(`[STYLE]${"a ".repeat(400)}[/STYLE]`).length).toBeLessThanOrEqual(260); });
   it("leaves room for every title", () => expect(buildScenesPrompt(Array(10).fill("Gold")).maxTokens).toBeGreaterThanOrEqual(3000));
 });

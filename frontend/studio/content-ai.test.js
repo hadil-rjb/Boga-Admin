@@ -104,6 +104,11 @@ describe('agentDesignPrompt', () => {
     const has = agentDesignPrompt(single, { name: 'B' }, { visual: 'picture', layer: 'l9' }); expect(has).toContain('layer l9'); expect(has).toMatch(/Don't make another picture/); expect(has).not.toMatch(/with generate_image \(/);
   });
   it('drawn shapes, or words alone: no picture is made', () => { expect(agentDesignPrompt(single, { name: 'B' }, { visual: 'graphic' })).toMatch(/Don't use generate_image/); expect(agentDesignPrompt(single, { name: 'B' }, { visual: 'text' })).toMatch(/Words only/); });
+  it('elements to make, or ready: cut out, on the brand’s own background', () => {
+    const make = agentDesignPrompt(single, { name: 'B' }, { visual: 'element', avoid: ['bg1'] }); expect(make).toMatch(/cutout true/); expect(make).toMatch(/apply_brand_background/); expect(make).toContain('bg1');
+    const has = agentDesignPrompt(single, { name: 'B' }, { visual: 'element', layers: ['l1', 'l2'], back: 'Blue glow', avoid: ['bg1'] }); expect(has).toContain('layers l1, l2'); expect(has).toMatch(/“Blue glow” is on the canvas already/); expect(has).not.toContain('bg1'); expect(has).not.toMatch(/cutout true/);
+    expect(new Set(Array.from({ length: 30 }, (_, i) => pickDirection([], () => i / 30, { visual: 'element', content: single }).id)).has('type')).toBe(false);
+  });
   it('with a picture, the brand’s recent backgrounds don’t matter', () => expect(agentDesignPrompt(single, { name: 'B' }, { visual: 'picture', avoid: ['bg1'] })).not.toContain('bg1'));
   it('picks a direction that suits the visual and the content', () => {
     const all = (visual, c) => new Set(Array.from({ length: 40 }, (_, i) => pickDirection([], () => i / 40, { visual, content: c || single }).id)); expect([...all('picture')]).not.toContain('type'); expect([...all('picture')]).not.toContain('chart'); expect([...all('text')].every((x) => ['giant', 'type', 'card', 'frame'].includes(x))).toBe(true);

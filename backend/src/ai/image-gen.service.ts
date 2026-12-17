@@ -1,4 +1,4 @@
-import { BadRequestException, HttpException, Injectable } from "@nestjs/common";
+import { BadGatewayException, BadRequestException, HttpException, Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { InjectModel } from "@nestjs/mongoose";
 import { InferenceClient } from "@huggingface/inference";
@@ -10,6 +10,7 @@ import { Actor } from "../share/activity.service";
 import { AiSettings, AiSettingsDocument } from "./ai-settings.schema";
 import { coverRefs } from "./cover-refs";
 import { paletteMatch } from "./cover-profile";
+import { backdropFor, cutOut, cutoutPrompt, NotPlain } from "./cutout";
 import { ImageDto } from "./dto/ai.dto";
 import { CLOUDFLARE_MODEL, generateCloudflare } from "./cloudflare-image";
 import { GEMINI_IMAGE_DEFAULT, generateGemini } from "./gemini-image";
@@ -83,6 +84,19 @@ export class ImageGenService {
         sent = true;
         const out = p === "gemini" ? await generateGemini(key, { ...o, model: s.geminiImageModel || GEMINI_IMAGE_DEFAULT }, this.fetch) : await generateOpenAi(key, { ...o, model: s.openaiImageModel || OPENAI_IMAGE_DEFAULT }, this.fetch);
         return await this.answer(out, ratio, [], false, uid);
+      }
+      if (dto.cutout) { // an object alone, its background taken away. A look or a palette would colour the backdrop: the prompt carries the style
+        const on = backdropFor(parts.subject), prompt = cutoutPrompt(parts.subject.slice(0, 900), on), ratio = dto.ratio ?? "1:1", free = p === "cloudflare" || p === "flux";
+        const draw = () => p === "cloudflare" ? generateCloudflare(key, { account: s.cloudflareAccountId, prompt, ratio, signal: AbortSignal.timeout(120_000) }, this.fetch)
+          : p === "gemini" ? generateGemini(key, { prompt, ratio, model: s.geminiImageModel || GEMINI_IMAGE_DEFAULT, signal: AbortSignal.timeout(240_000) }, this.fetch)
+          : p === "openai" ? generateOpenAi(key, { prompt, ratio, model: s.openaiImageModel || OPENAI_IMAGE_DEFAULT, signal: AbortSignal.timeout(240_000) }, this.fetch)
+          : generateCover(this.makeClient(key), { model: s.hfModel, prompt, ratio, sleep: this.sleep, signal: AbortSignal.timeout(150_000) });
+        sent = true;
+        for (let again = free; ; again = false) { // free models draw a scene now and then: once more, at no cost to the person
+          const raw = await draw();
+          try { return await this.answer({ ...raw, ...(await cutOut(raw.buf, on)) }, ratio, [], false, uid); }
+          catch (e) { if (!(e instanceof NotPlain)) throw e; if (!again) throw new BadGatewayException(e.message); }
+        }
       }
       const profile = blog ? s.coverProfile : null, ratio = dto.ratio ?? parts.ratio ?? profile?.ratio ?? "16:9";
       const palette = !styled ? [] : blog ? profile?.palette ?? [] : dto.palette ?? [];

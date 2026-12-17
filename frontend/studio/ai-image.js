@@ -28,6 +28,9 @@ export const ratioFor = (w, h) => { const r = Math.min(3, Math.max(0.334, w / h 
 /** The picture in a shape: the shape keeps its size, corners and place. A rectangle becomes an image layer (crop, fit, adjust) */
 export function fillWith(l, url) { l.fill = `url(${url}) center/cover no-repeat`; if (l.type === 'rect') { l.type = 'image'; if (/^(Shape|Rectangle|Rounded)$/.test(l.name || '')) l.name = 'AI image'; } return l; }
 
+/** A cut-out as a layer, in its own shape, as large as the room allows */
+export function cutLayer(pic, room, Im, name = 'Element') { const k = Math.min(room.w / (pic.w || 1), room.h / (pic.h || 1)), w = Math.round(pic.w * k), h = Math.round(pic.h * k); return Im(Math.round(room.x + (room.w - w) / 2), Math.round(room.y + (room.h - h) / 2), w, h, `url(${pic.url}) center/contain no-repeat`, { name, r: 0 }); }
+
 const NOT_A_PICTURE = /headline|\bfonts?\b|logo|footer|\btexts?\b|\bletter|disclaimer|\burl\b|wordmark|caption|screenshot|\bicons?\b|canvas|cropped|\bonly for\b|\.com|\.ae|^no\b/i;
 /** The brand's style as an image model can use it: its picture notes and mood, without what must not be drawn (fonts, logos, footers, lists of objects) */
 export function brandLook(b) {
@@ -60,8 +63,9 @@ export function installAiImage(ctx) {
     const i = new window.Image(); i.crossOrigin = 'anonymous'; i.src = src;
     try { await i.decode(); const k = Math.min(1, 1536 / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas'); c.width = Math.round(i.naturalWidth * k); c.height = Math.round(i.naturalHeight * k); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); return c.toDataURL('image/png').length < 8e6 ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.92); } catch (e) { throw new Error('This picture can’t be edited here. Upload it to the design first'); }
   }
-  /** → { url, w, h, model }, stored with the studio's images */
-  async function make({ prompt, w, h, provider, styled = true, source }) {
+  /** → { url, w, h, model }, stored with the studio's images. cutout: one object without a background, trimmed to it */
+  async function make({ prompt, w, h, provider, styled = true, source, cutout }) {
+    if (cutout) { const r = await api('/ai/images', { method: 'POST', body: { provider, use: 'social', style: false, cutout: true, prompt } }); if (opts && r.left != null) opts.left = r.left; const a = await api('/media/assets', { method: 'POST', body: { dataUrl: r.image } }); return { url: a.url, w: r.width, h: r.height, model: r.model, cut: true }; }
     const b = brand(), words = /\b(text|word|letter|sign|logo|title|number)/i.test(prompt), look = styled ? brandLook(b) : '';
     const r = await api('/ai/images', { method: 'POST', body: { provider, use: 'social', style: !!styled, ...(source ? { prompt, image: await dataOf(source) } : { prompt: words ? prompt : `${prompt.replace(/[.\s]+$/, '')}. No text or letters in the image.`, ratio: ratioFor(w, h), ...(styled ? { palette: brandColors(b), ...(look ? { look } : {}) } : {}) }) } });
     if (opts && r.left != null) opts.left = r.left;
@@ -73,6 +77,12 @@ export function installAiImage(ctx) {
   function put(d, t, pic) {
     if (ED.d !== d) throw new Error('This design was closed before the image was ready');
     const pg = d.pages[t.page]; let id = t.id;
+    if (pic.cut) { // an element: a new layer in its own shape, or in place of the last one
+      const was = t.cut && layerAnywhere(id), room = was ? { x: was.x + was.w / 2 - Math.max(was.w, was.h) / 2, y: was.y + was.h / 2 - Math.max(was.w, was.h) / 2, w: Math.max(was.w, was.h), h: Math.max(was.w, was.h) } : t.kind === 'page' ? { x: t.w * 0.2, y: t.h * 0.2, w: t.w * 0.6, h: t.h * 0.6 } : null;
+      if (was) { const n = cutLayer(pic, room, Im); mutate(() => Object.assign(was, { x: n.x, y: n.y, w: n.w, h: n.h, fill: n.fill })); return id; }
+      if (room) { if (!pg) throw new Error('This page was deleted before the image was ready'); const n = cutLayer(pic, room, Im); ED.sel = n.id; mutate(() => pg.layers.push(n)); return n.id; }
+      const l = layerAnywhere(id); if (!l) throw new Error('This layer was deleted before the image was ready'); mutate(() => { fillWith(l, pic.url); l.fill = `url(${pic.url}) center/contain no-repeat`; }); return id;
+    }
     if (t.kind === 'page' && !t.picture) { if (!pg) throw new Error('This page was deleted before the image was ready'); mutate(() => { pg.layers = placeBackground(pg.layers, Im(0, 0, t.w, t.h, `url(${pic.url}) center/cover no-repeat`), [t.w, t.h]); id = pg.layers.find((l) => l.aiBg).id; }); return id; }
     const l = layerAnywhere(id); if (!l) throw new Error('This layer was deleted before the image was ready');
     mutate(() => fillWith(l, pic.url)); return id;
@@ -80,17 +90,17 @@ export function installAiImage(ctx) {
 
   /* ---------- the prompt on the canvas ---------- */
   const KEY = 'uxb.imgModel', saved = () => { try { return window.localStorage.getItem(KEY); } catch (e) { return null; } };
-  const B = { open: false, t: null, edit: false, styled: true, n: 1, model: saved(), busy: 0, pics: [], on: '', err: '', models: null, d: null, text: '' };
+  const B = { open: false, t: null, edit: false, styled: true, cut: false, n: 1, model: saved(), busy: 0, pics: [], on: '', err: '', models: null, d: null, text: '' };
   const box = () => { let b = $('#aib'); const ed = $('.ed'); if (!b && ed) { ed.insertAdjacentHTML('beforeend', `<div class="aib" id="aib" role="dialog" aria-label="Make an image with AI" hidden><button type="button" class="aib-q" data-ai="close" aria-label="Close">${ic('x', 15)}</button><textarea rows="2" maxlength="2000" dir="auto"></textarea><div class="aib-r"></div><div class="aib-x"></div></div>`); b = $('#aib'); wire(b); } return b; };
   const retarget = () => { const [W, H] = dim(), t = targetOf(curL(), curP().layers, [W, H]); return t && { ...t, page: ED.pi }; };
 
   function draw() {
     const b = box(); if (!b) return; b.hidden = !B.open; if (!B.open) return wait();
     const { list, cur } = modelsFor(B.models || [], B.edit, B.model), page = B.t.kind === 'page', c = brandColors(brand());
-    $('textarea', b).placeholder = B.edit ? 'Describe your edit' : page ? 'Describe the background image' : 'Describe your image';
+    $('textarea', b).placeholder = B.edit ? 'Describe your edit' : B.cut ? 'Describe one object' : page ? 'Describe the background image' : 'Describe your image';
     $('textarea', b).disabled = !!B.busy;
-    $('.aib-r', b).innerHTML = `${B.t.picture ? `<button type="button" class="aib-m on" data-ai="mode" title="${B.edit ? 'Make a new image instead' : 'Change this picture instead'}">${ic('image', 16)}${B.edit ? 'Edit image' : 'Make image'}${ic('chevD', 13)}</button>` : `<span class="aib-m on">${ic('image', 16)}${page ? 'Make background' : 'Make image'}</span>`}`
-      + (B.edit ? '' : `<button type="button" class="aib-m ${B.styled ? 'on' : ''}" data-ai="style" aria-pressed="${B.styled}" title="${B.styled ? `In ${esc(brand().name)}’s style and colors` : 'Without the brand style'}"><span class="aib-c">${c.slice(0, 3).map((x) => `<i style="background:${x}"></i>`).join('')}</span>Brand</button>`)
+    $('.aib-r', b).innerHTML = `${B.t.picture ? `<button type="button" class="aib-m on" data-ai="mode" title="${B.edit ? 'Make a new image instead' : 'Change this picture instead'}">${ic('image', 16)}${B.edit ? 'Edit image' : 'Make image'}${ic('chevD', 13)}</button>` : `<span class="aib-m on">${ic('image', 16)}${B.cut ? 'Make element' : page ? 'Make background' : 'Make image'}</span>`}`
+      + (B.edit ? '' : `<button type="button" class="aib-m ${B.styled ? 'on' : ''}" data-ai="style" aria-pressed="${B.styled}" title="${B.styled ? `In ${esc(brand().name)}’s style and colors` : 'Without the brand style'}"><span class="aib-c">${c.slice(0, 3).map((x) => `<i style="background:${x}"></i>`).join('')}</span>Brand</button><button type="button" class="aib-m ${B.cut ? 'on' : ''}" data-ai="cut" aria-pressed="${B.cut}" title="${B.cut ? 'One object, without a background' : 'Make one object without a background'}">${ic('shapes', 15)}No background</button>`)
       + `<span class="grow"></span>${list.length ? `<select data-ai="model" aria-label="Model">${list.map((p) => `<option value="${p}" ${p === cur ? 'selected' : ''}>${MODELS[p][0]} · ${MODELS[p][1]}</option>`).join('')}</select><select data-ai="n" aria-label="How many">${[1, 2, 4].map((n) => `<option value="${n}" ${n === B.n ? 'selected' : ''}>x${n}</option>`).join('')}</select>` : ''}`
       + `<button type="button" class="aib-go" data-ai="go" aria-label="${B.edit ? 'Edit' : 'Make'} the image" ${B.busy || !cur || B.text.trim().length < 3 ? 'disabled' : ''}>${B.busy ? '<span class="spin"></span>' : ic('arrowUp', 17)}</button>`;
     const idea = !B.text.trim() && !B.edit && postPrompt(curP().layers.filter((l) => l.type === 'text' && !l.hidden).map((l) => ({ text: String(l.text || '').replace(/<[^>]+>/g, ' '), size: +l.size || 0 })));
@@ -126,14 +136,14 @@ export function installAiImage(ctx) {
     const { cur } = modelsFor(B.models || [], B.edit, B.model), text = B.text.trim(); if (B.busy || !cur || text.length < 3) return;
     const d = ED.d, t = { ...B.t }, source = B.edit ? t.picture : null, n = B.n; Object.assign(B, { busy: n, pics: [], on: '', err: '' }); draw();
     await Promise.all(Array.from({ length: n }, async () => {
-      try { const p = await make({ prompt: text, w: t.w, h: t.h, provider: cur, styled: B.styled, source }); B.pics.push(p); if (!B.on) { B.on = p.url; t.id = put(d, t, p); t.picture = p.url; } } catch (e) { B.err = e.message; }
+      try { const p = await make({ prompt: text, w: t.w, h: t.h, provider: cur, styled: B.styled, source, cutout: B.cut && !B.edit }); B.pics.push(p); if (!B.on) { B.on = p.url; t.id = put(d, t, p); t.picture = p.url; if (p.cut) { if (t.kind === 'page') t.cut = true; t.kind = 'layer'; } } } catch (e) { B.err = e.message; }
       B.busy--; if (ED.d === d) draw();
     }));
     if (ED.d !== d) { shut(); return; }
-    Object.assign(B.t, { id: t.id, picture: t.picture }); save(); draw(); // the next words make another one, or change this one
+    Object.assign(B.t, { id: t.id, picture: t.picture, ...(t.cut ? { cut: true, kind: 'layer' } : {}) }); save(); draw(); // the next words make another one, or change this one
   }
   const act = {
-    close: () => shut(), mode: () => { B.edit = !B.edit; draw(); }, style: () => { B.styled = !B.styled; draw(); }, go, set: () => { shut(); S.set.sec = 'images'; window.location.hash = '#/settings'; },
+    close: () => shut(), mode: () => { B.edit = !B.edit; draw(); }, style: () => { B.styled = !B.styled; draw(); }, cut: () => { B.cut = !B.cut; draw(); }, go, set: () => { shut(); S.set.sec = 'images'; window.location.hash = '#/settings'; },
     idea: () => { const b = box(); B.text = postPrompt(curP().layers.filter((l) => l.type === 'text' && !l.hidden).map((l) => ({ text: String(l.text || '').replace(/<[^>]+>/g, ' '), size: +l.size || 0 }))); $('textarea', b).value = B.text; draw(); $('textarea', b).focus(); },
     pic: (el) => { const p = B.pics[+el.dataset.i]; if (!p || p.url === B.on) return; try { put(B.d, B.t, p); B.on = p.url; B.t.picture = p.url; save(); } catch (e) { B.err = e.message; } draw(); },
   };
@@ -164,7 +174,8 @@ export function installAiImage(ctx) {
     if (place === 'layer') { const l = pg.layers.find((x) => x.id === a.id); t = l && targetOf(l, pg.layers, [W, H]); if (!t) throw new Error('This layer can’t hold a picture: use a shape or an image layer, or place "new"'); if (edit && !t.picture) throw new Error('This layer has no picture to edit'); }
     else if (place === 'background') t = targetOf(null, pg.layers, [W, H]);
     else t = { kind: 'new', w: Math.max(40, num(a.w, W * 0.7)), h: Math.max(40, num(a.h, W * 0.7)) };
-    const pic = await make({ prompt: String(a.prompt || '').slice(0, 2000), w: t.w, h: t.h, provider, source: edit ? t.picture : null }); halt();
+    const cut = a.cutout === true && !edit, pic = await make({ prompt: String(a.prompt || '').slice(0, 2000), w: t.w, h: t.h, provider, source: edit ? t.picture : null, cutout: cut }); halt();
+    if (cut) { const l = cutLayer(pic, t.kind === 'new' ? { x: num(a.x, Math.round((W - t.w) / 2)), y: num(a.y, Math.round((H - t.h) / 2)), w: t.w, h: t.h } : { x: W * 0.15, y: H * 0.15, w: W * 0.7, h: H * 0.6 }, Im); mutate(() => pg.layers.push(l)); return `Element without a background added as layer ${l.id} (${l.w} × ${l.h}), on top. Move and scale it in proportion, put it under or over the text with arrange_layers, add a soft shadow. Look at it with view_slide.`; }
     if (t.kind === 'new') { const l = Im(num(a.x, Math.round((W - t.w) / 2)), num(a.y, Math.round((H - t.h) / 2)), t.w, t.h, `url(${pic.url}) center/cover no-repeat`, { name: 'AI image' }); mutate(() => pg.layers.push(l)); return `Picture added as layer ${l.id}, on top: move it under the text with arrange_layers if needed. Look at it with view_slide.`; }
     return `Picture ${edit ? 'edited' : 'placed'} in layer ${put(d, { ...t, page }, pic)}${t.kind === 'page' ? ' (locked background, under everything)' : ''}. Look at it with view_slide.`;
   }

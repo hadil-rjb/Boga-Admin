@@ -229,11 +229,11 @@ export const DIRECTIONS = [
 ];
 /**
  * A direction not among the recent ones (ids, newest first); `rand` in [0, 1). visual: 'picture' | 'graphic' | 'text', only the
- * directions made for it; a chart only when the content has figures; full: a picture that covers the page.
+ * directions made for it; a chart only when the content has figures; full: a picture that covers the page. An element is placed like a picture.
  */
 export function pickDirection(recent = [], rand = Math.random, { visual, content, full } = {}) {
   const c = content || {}, cp = c.copy || {}, figures = /\d/.test([cp.hook, cp.body, (c.brief || {}).message].join(' '));
-  const fit = DIRECTIONS.filter((d) => (!visual || d.for.includes(visual)) && (!visual || !d.data || figures) && (!full || ['poster', 'card', 'frame'].includes(d.id)));
+  const kind = visual === 'element' ? 'picture' : visual, fit = DIRECTIONS.filter((d) => (!visual || d.for.includes(kind)) && (!visual || !d.data || figures) && (!full || ['poster', 'card', 'frame'].includes(d.id)));
   const used = new Set((recent || []).slice(0, 4)), pool = fit.filter((d) => !used.has(d.id)), list = pool.length ? pool : fit;
   return list[Math.min(list.length - 1, Math.floor(rand() * list.length))];
 }
@@ -250,10 +250,10 @@ export const ARABIC_LAYOUT = [
 /**
  * The Studio Agent's brief for a design from content. The texts that go on the image are given word for word: the
  * headline (the hook), the supporting line (the body), a small call to action, and the risk line exactly as written as
- * the disclaimer. `visual`: the kind chosen ('picture', 'graphic', 'text'), `layer`: the id of a picture already on the
- * canvas, `inspo`: how many inspiration pictures go with the message. `direction` (from DIRECTIONS) and `avoid` (background ids used lately) keep every design different.
+ * the disclaimer. `visual`: the kind chosen ('element', 'picture', 'graphic', 'text'), `layer`: the id of a full picture
+ * already on the canvas, `layers`: those of elements, `back`: the name of the brand background already there, `inspo`: how many inspiration pictures go with the message. `direction` (from DIRECTIONS) and `avoid` (background ids used lately) keep every design different.
  */
-export function agentDesignPrompt(content, brand = {}, { ratio = '4:5', note = '', direction = null, avoid = [], visual = '', layer = '', inspo = 0 } = {}) {
+export function agentDesignPrompt(content, brand = {}, { ratio = '4:5', note = '', direction = null, avoid = [], visual = '', layer = '', layers = [], back = '', inspo = 0 } = {}) {
   const c = content || {}, b = (c.brief || {}), cp = (c.copy || {}), q = (v) => `“${str(v).trim()}”`;
   const words = (v) => str(v).trim().split(/\s+/).filter(Boolean).length;
   const carousel = b.format === 'carousel', slides = carousel ? carouselSlides(c).filter((s) => str(s.title).trim() || str(s.body).trim()) : [];
@@ -283,7 +283,13 @@ export function agentDesignPrompt(content, brand = {}, { ratio = '4:5', note = '
   if ((onImage.match(/[\u0600-\u06FF]/g) || []).length > (onImage.match(/[A-Za-z]/g) || []).length) lines.push(ARABIC_LAYOUT);
   const ctx = [b.objective && `Goal: ${str(b.objective)}`, b.audience && `Audience: ${str(b.audience).slice(0, 200)}`, b.message && `Key message: ${str(b.message).slice(0, 200)}`].filter(Boolean);
   if (ctx.length) lines.push(ctx.join('. ') + '.');
-  if (visual === 'picture' && layer) {
+  if (back) lines.push(`The brand's own background “${back}” is on the canvas already${slides.length > 1 ? ', on every slide' : ''}: keep it, don't apply another one and don't cover it with a full-size shape.`);
+  else if (visual === 'element') lines.push("Start with one of the brand's own backgrounds (apply_brand_background) whose theme and mood fit the message; the element goes on it, so that the post is clearly this brand's.");
+  if (visual === 'element' && layers.length) {
+    lines.push(`The focal visual is ready: ${layers.length > 1 ? `${layers.length} cut-out elements without a background, layers ${layers.join(', ')} (the first is the hero)` : `a cut-out element without a background, layer ${layers[0]}`}${slides.length > 1 ? ', on slide 1' : ''}. Keep ${layers.length > 1 ? 'them' : 'it'}: the hero large (about half of the canvas or more), scaled in proportion, whole or boldly cropped by an edge; let it overlap the headline or stand behind a word when it stays readable. Add a soft shadow or a glow in the brand's colour so that it belongs to the background. Never put it in a box, hide, stretch or recolour it. Don't use generate_image${slides.length > 1 ? ' for slide 1' : ''}.`);
+  } else if (visual === 'element') {
+    lines.push(`The focal visual is an object without a background: make it with generate_image, cutout true, place "new", before you place the texts. In the prompt, describe one solid object, or one compact group, that names this topic at once for this brand and audience: what it is, its materials and colours, the angle, the light. No setting, no floor, no smoke or glow. Then set it large on the brand background, with a soft shadow. ${slides.length > 1 ? 'One for slide 1, at most one more for a slide that needs it.' : 'One is enough.'} If it comes out weak or off topic, make it once more with a clearer prompt; if none can be made, draw the visual with shapes and say so.`);
+  } else if (visual === 'picture' && layer) {
     lines.push(`The focal visual is chosen already: it is on ${slides.length > 1 ? 'slide 1' : 'the canvas'} as layer ${layer} and covers the page. Keep it as the hero: you may move, scale or crop it, never hide, replace or recolour it. Don't make another picture${slides.length > 1 ? ' for slide 1' : ''} and don't apply a brand background over it. Put the texts where it is calm, over a soft gradient in the brand's dark or light colour when they need contrast, and the logo where it reads well.`);
     if (slides.length > 1) lines.push('Other slides: same colours and light as that picture, with the brand background or simple shapes.');
   } else if (visual === 'picture') {
@@ -294,7 +300,7 @@ export function agentDesignPrompt(content, brand = {}, { ratio = '4:5', note = '
   if (str(b.inspo).trim()) lines.push(`Inspiration (composition and mood only): ${str(b.inspo).trim().slice(0, 300)}`);
   if (direction && direction.text) lines.push(`Creative direction for this design (it wins over the brand's usual layout pattern, inside its colours, fonts and rules): ${direction.text}`);
   const av = (avoid || []).filter(Boolean).slice(0, 4);
-  if (av.length && visual !== 'picture') lines.push(`Recent designs used these brand backgrounds: ${av.join(', ')}. Pick a different one (another theme if the brand has one) so this post looks new.`);
+  if (av.length && visual !== 'picture' && !back) lines.push(`Recent designs used these brand backgrounds: ${av.join(', ')}. Pick a different one (another theme if the brand has one) so this post looks new.`);
   if (str(note).trim()) lines.push(`Style note: ${str(note).trim().slice(0, 300)}`);
   lines.push('When done, look at each slide (view_slide) and run check_design, then fix anything that is cut off, too small, crowded, low in contrast or off-brand. If a slide feels busy, remove decoration rather than shrinking the text.');
   return lines.join('\n');

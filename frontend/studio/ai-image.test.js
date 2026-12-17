@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { brandColors, brandLook, fillWith, modelsFor, pictureOf, placeBackground, ratioFor, targetOf } from './ai-image.js';
+import { cutLayer, brandColors, brandLook, fillWith, modelsFor, pictureOf, placeBackground, ratioFor, targetOf } from './ai-image.js';
 const W = 1080, H = 1350, R = (id, o = {}) => ({ id, type: 'rect', x: 0, y: 0, w: W, h: H, fill: '#fff', ...o }), T = { id: 't', type: 'text', x: 50, y: 50, w: 400, h: 90, text: 'Hi' }, img = { id: 'n', type: 'image', fill: 'url(x)' };
 const ids = (L) => L.map((l) => l.id);
 describe('placeBackground', () => {
@@ -42,4 +42,8 @@ describe('brand style', () => {
 it('a free model is chosen unless the person picked another; only some can edit', () => {
   expect(modelsFor(['cloudflare', 'gemini'], false, null).cur).toBe('cloudflare'); expect(modelsFor(['cloudflare', 'gemini'], false, 'gemini').cur).toBe('gemini');
   expect(modelsFor(['cloudflare', 'gemini'], true, 'cloudflare')).toEqual({ list: ['gemini'], cur: 'gemini' }); expect(modelsFor(['cloudflare'], true, null).cur).toBeNull();
+});
+describe('an element without a background', () => {
+  const Im = (x, y, w, h, fill, o) => ({ x, y, w, h, fill, type: 'image', ...o });
+  it('keeps its shape, centred in the room it gets', () => { const l = cutLayer({ url: '/t.webp', w: 300, h: 600 }, { x: 100, y: 100, w: 600, h: 600 }, Im); expect(l).toMatchObject({ x: 250, y: 100, w: 300, h: 600, type: 'image' }); expect(l.fill).toBe('url(/t.webp) center/contain no-repeat'); });
 });
