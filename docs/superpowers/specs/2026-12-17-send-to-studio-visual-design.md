@@ -41,3 +41,16 @@ window described above (its visual picker, pictures made beforehand, background 
 - "Design it again?" is still asked when the content has a design, since a new one is made.
 - Without an AI key nothing can design the post: the template window opens instead and says so.
 - `POST /ai/scenes` keeps `element` and `inspo`, which Studio no longer calls.
+
+## Remove background (same day)
+Asked for after a tree came out on its own dark backdrop and the Agent hid it in a tilted panel. (Cause: the API that was running
+had been started before `cutout` existed, so it ignored it. The studio now says so instead of placing the picture.)
+- **Remove background** on any picture: the toolbar over the selection, the Design panel, and the Agent's
+  `remove_image_background`. One Undo step. Not counted in the image limit.
+- The object stays where it was, at its size, also when the picture is turned, mirrored or cropped by its frame. The border,
+  round corners and colours over the picture go. A crop made by hand, a tile or a mask keeps its frame.
+- A drop shadow on such a picture follows the object, not its box.
+- The object is found by macOS's Vision on a Mac (about 1 s, nothing to download). BiRefNet lite (MIT) elsewhere: on an 8 GB M1 it took
+  48 s and swapped, so it is only the second choice.
+- "No background" when making a picture uses it too, when the plain-backdrop way fails: no second drawing.
+- The Agent is told never to hide a backdrop in a panel.

@@ -5,16 +5,17 @@ import { AudioService } from "./audio.service";
 import { LocalTtsService } from "./local-tts.service";
 import { MUSIC_MODEL } from "./audio";
 import { publicApiBase } from "../common/public-url";
+import { MattingService } from "./matting.service";
 import { ImageGenService } from "./image-gen.service";
 import { UsageService } from "./usage.service";
 import { validTz } from "../framer/time";
-import { AgentStepDto, CoverPromptDto, ImageDto, TestImagesDto, FixArticleDto, GenerateArticleDto, ReviewArticleDto, GenerateIdeasDto, IMAGE_PROVIDERS, MusicDto, SocialCaptionDto, SocialContentDto, ScenesDto, UpdateAiSettingsDto, VoiceScriptDto, VoiceoverDto } from "./dto/ai.dto";
+import { AgentStepDto, CoverPromptDto, ImageDto, CutoutDto, TestImagesDto, FixArticleDto, GenerateArticleDto, ReviewArticleDto, GenerateIdeasDto, IMAGE_PROVIDERS, MusicDto, SocialCaptionDto, SocialContentDto, ScenesDto, UpdateAiSettingsDto, VoiceScriptDto, VoiceoverDto } from "./dto/ai.dto";
 
 const actor = (r: any) => ({ id: r.user.sub as string, name: r.user.name as string });
 
 @Controller("ai")
 export class AiController {
-  constructor(private s: AiService, private img: ImageGenService, private usage: UsageService, private audio: AudioService, private tts: LocalTtsService) {}
+  constructor(private matting: MattingService, private s: AiService, private img: ImageGenService, private usage: UsageService, private audio: AudioService, private tts: LocalTtsService) {}
   @Get("settings") settings() { return this.s.view(); }
   @Roles("admin") @Put("settings") save(@Req() r: any, @Body() d: UpdateAiSettingsDto) { return this.s.update(d, actor(r)); }
   @Roles("admin") @Get("models") models(@Query("provider") p: string) { return this.s.models(p === "groq" ? "groq" : ("anthropic" as Provider)); }
@@ -27,6 +28,8 @@ export class AiController {
   /** Image generator (Blog Admin covers and Social Media designs): one image per call */
   @Roles("admin", "editor") @Get("images/options") imageOptions(@Req() r: any) { return this.img.options(actor(r)); }
   @Roles("admin", "editor") @Post("images") @HttpCode(200) image(@Req() r: any, @Body() d: ImageDto) { return this.img.generate(d, actor(r)); }
+  /** Takes the background of a picture away (no image model: it doesn't count in the hourly limit) */
+  @Roles("admin", "editor") @Post("images/cutout") @HttpCode(200) cutout(@Body() d: CutoutDto) { return this.matting.remove(d.image, d.trim !== false); }
   @Roles("admin") @Post("images/test") @HttpCode(200) testImages(@Body() d: TestImagesDto) { return this.s.testImages(d.provider); }
   @Roles("admin") @Post("cover-style/analyze") analyzeCover() { return this.s.analyzeCoverStyle(); }
   /** Learns the cover style once, the first time the generator opens */

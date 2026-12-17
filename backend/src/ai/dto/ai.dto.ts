@@ -209,3 +209,9 @@ export class MusicDto {
   @IsString() @MinLength(3) @MaxLength(300) prompt: string;
   @IsOptional() @IsNumber() @Min(3) @Max(30) seconds?: number;
 }
+export class CutoutDto {
+  /** The picture whose background goes */
+  @IsString() @MaxLength(12_000_000) @Matches(/^data:image\/(png|jpeg|webp);base64,/) image: string;
+  /** false: the picture keeps its frame instead of being trimmed to the object */
+  @IsOptional() @IsBoolean() trim?: boolean;
+}

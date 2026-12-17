@@ -23,7 +23,7 @@ import { normalizeStrategy, PILLAR_COLORS } from './strategy-model.js';
 import { pillarIndex } from './strategy-view.js';
 import { installRadar } from './radar-ui.js';
 import { installImages } from './image-gen-ui.js';
-import { installAiImage } from './ai-image.js';
+import { installAiImage, isCut, pictureOf } from './ai-image.js';
 import { installLayouts } from './layouts-ui.js';
 import { brandFills, withFill } from './brand-fills.js';
 import { buildPages as buildTplPages, pageTemplates } from './content-fill.js';
@@ -590,9 +590,15 @@ function paintCss(l) {
     else if (k.a === 'outside') outs.push(`0 0 0 ${k.w}px ${k.c}`);
     else { ins.push(`inset 0 0 0 ${k.w / 2}px ${k.c}`); outs.push(`0 0 0 ${k.w / 2}px ${k.c}`); }
   });
-  sh.forEach((e) => (e.k === 'inner' ? ins : outs).push(`${e.k === 'inner' ? 'inset ' : ''}${e.x}px ${e.y}px ${e.b}px ${e.s}px ${shadowColor(e.c, e.o)}`));
+  if (!isCut(l)) sh.forEach((e) => (e.k === 'inner' ? ins : outs).push(`${e.k === 'inner' ? 'inset ' : ''}${e.x}px ${e.y}px ${e.b}px ${e.s}px ${shadowColor(e.c, e.o)}`));
   if (ins.length || outs.length) s += `box-shadow:${[...ins, ...outs].join(',')};`;
-  return s;
+  return s; // a picture without a background: its drop shadows follow the object (cutShadow)
+}
+/** The drop shadows of a picture without a background, as a filter: around the object, not its box. Added to the layer's own filter, after it */
+function cutShadow(l, css) {
+  const sh = isCut(l) ? shadowsOf(l).filter((e) => e.k !== 'inner') : []; if (!sh.length) return css;
+  const f = sh.map((e) => `drop-shadow(${e.x}px ${e.y}px ${e.b / 2}px ${shadowColor(e.c, e.o)})`).join(' '), own = [...css.matchAll(/(?:^|;)filter:([^;]*)/g)].pop();
+  return `${css}filter:${own ? own[1] + ' ' : ''}${f};`;
 }
 /**
  * A path layer's drawing: inline SVG at the layer's size. Fills, bottom first: the base fill, then `ovs` (fills above it).
@@ -6548,6 +6554,7 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
     return `<div class="im8"><div class="row sp"><span class="label" style="margin:0">Image adjustments</span>${any ? `<button type="button" class="btn link sm" data-act="fxReset">Reset</button>` : ''}</div>
       <div class="chips">${Object.keys(FXPRE).map((k) => `<button type="button" class="chip${fxSig(fx) === fxSig(FXPRE[k]) ? ' on' : ''}" data-act="fxPre" data-k="${k}">${k}</button>`).join('')}</div>
       ${FXK.map(([k, n]) => `<label class="fx8" title="Double-click to reset"><span>${n}</span><input type="range" class="ctr ${k}" min="-100" max="100" data-fx="${k}" value="${fx[k] || 0}"><b>${fx[k] || 0}</b></label>`).join('')}
+      ${pictureOf(l) && !isCut(l) ? `<button type="button" class="btn secondary sm" data-act="edCutBg" title="Keep the object, take its background away">${ic('cutout', 16)}Remove background</button>` : ''}
       <label class="btn secondary sm" style="cursor:pointer" title="Or drop an image on the picture: it keeps its size, crop, mask and effects">${ic('upload', 16)}Replace image<input type="file" accept="image/*" id="rpl" hidden></label></div>`;
   }
 
@@ -9525,6 +9532,7 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
       run.images = (run.images || 0) + 1; if (run.images > 4) throw new Error('At most 4 images per request: use what you have');
       return RT.aiImage.agent(a, () => halt(run));
     },
+    remove_image_background: (a, run) => RT.aiImage.agentCut(a, () => halt(run)),
     async manage_slides(a) {
       const d = ED.d, i = a.index == null ? ED.pi : pageIx(a.index), [W, H] = dim();
       if (a.action === 'go') { ED.pi = i; ED.sel = null; edAll(); return `Showing slide ${i + 1}.`; }
@@ -9791,7 +9799,7 @@ if (persist.readOnly) toast('View only: your changes in the Social Media workspa
   const STEP = {
     update_layers: (a) => `Editing ${n(a, 'updates')} layer${n(a, 'updates') === 1 ? '' : 's'}`, add_layers: (a) => `Adding ${n(a, 'layers')} layer${n(a, 'layers') === 1 ? '' : 's'}`,
     delete_layers: (a) => `Deleting ${n(a, 'ids')} layer${n(a, 'ids') === 1 ? '' : 's'}`, duplicate_layers: () => 'Duplicating layers', arrange_layers: (a) => `Moving layers ${a.to || ''}`,
-    align_layers: (a) => `Aligning: ${a.align || ''}`, set_background: () => 'Changing the background', generate_image: (a) => (a.edit ? 'Editing a picture' : 'Making an image') + ' (up to a minute)', manage_slides: (a) => ({ add: 'Adding a page', duplicate: 'Duplicating a page', delete: 'Deleting a page', move: 'Moving a page', go: 'Opening a page' }[a.action] || 'Pages'),
+    align_layers: (a) => `Aligning: ${a.align || ''}`, set_background: () => 'Changing the background', remove_image_background: () => 'Removing a background', generate_image: (a) => (a.edit ? 'Editing a picture' : 'Making an image') + ' (up to a minute)', manage_slides: (a) => ({ add: 'Adding a page', duplicate: 'Duplicating a page', delete: 'Deleting a page', move: 'Moving a page', go: 'Opening a page' }[a.action] || 'Pages'),
     resize_canvas: (a) => `Resizing to ${a.ratio}`, rename_design: () => 'Renaming the design', apply_brand_template: () => 'Applying a brand template', apply_brand_background: () => 'Applying a brand background', build_live_slide: (a) => `Building a live ${a.kind || ''} slide`,
     write_caption: () => 'Writing the caption', select_layer: () => 'Selecting a layer', get_slide: (a) => `Reading slide ${a.index}`, view_slide: () => 'Looking at the slide',
     view_reference: () => 'Looking at a reference', check_design: () => 'Checking the design',
@@ -11490,7 +11498,7 @@ function clipCss(l, frames) {
   /* ---------- drawing: hidden / locked / faded containers pass it down, frames clip ---------- */
   const _ls31 = lstyle;
   lstyle = function (l) {
-    let s = _ls31(l); if (!l) return s;
+    let s = cutShadow(l, _ls31(l)); if (!l) return s;
     if (l.mask) s += 'visibility:hidden;'; // a mask draws nothing: it shapes the layers above it
     const T = RT.tree || (ED.d ? treeOf(P()) : null);
     // Chrome drops a background blur cut by clip-path inside a rounded box that clips (every thumbnail): a glass layer is

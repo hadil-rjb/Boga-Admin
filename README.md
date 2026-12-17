@@ -61,6 +61,10 @@ changing `JWT_SECRET` means saving them again. In an article, **Generate prompt*
 words from its content, and **Generate image** makes it (`components/CoverMaker.tsx`); in the Studio, *Make image* and *Edit image*
 beside the selection do it on the canvas in the brand's style (`studio/ai-image.js`), and the Agent has the same tool. Admins and editors can generate, 20 images an hour each.
 
+**Remove background**: on any picture in Studio (its toolbar, its Design panel, or ask the Agent). It runs on the server, free and
+without a key. Run `backend/tts/setup.sh` once: a Mac uses macOS's own cut-out (Command Line Tools needed), other servers a model
+(224 MB, about 5 GB of memory). Without it, only plain backgrounds can be removed.
+
 **Layouts**: select designs in Studio and press *Make layouts* (or *Use as layout* on one design, a template or in the editor);
 `studio/layout-detect.js` finds the layouts they share, what changes in each and their versions (a presenter, light or dark, Arabic). A layout is then filled from
 a table, typed or pasted from Excel or Google Sheets; one row makes one design. A layout is a brand template whose

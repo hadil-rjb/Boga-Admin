@@ -15,6 +15,7 @@ import { ImageDto } from "./dto/ai.dto";
 import { CLOUDFLARE_MODEL, generateCloudflare } from "./cloudflare-image";
 import { GEMINI_IMAGE_DEFAULT, generateGemini } from "./gemini-image";
 import { composePrompt, generateCover, HF_DEFAULT_MODEL, HfLike, splitCoverPrompt } from "./hf";
+import { MattingService } from "./matting.service";
 import { FetchLike, generateOpenAi, OPENAI_IMAGE_DEFAULT } from "./openai-image";
 
 /** The picture to edit, checked and as PNG, 1536 px at most, within the shapes the providers take (cropped in the middle) */
@@ -45,7 +46,7 @@ export class ImageGenService {
   private running = new Map<string, number>();
   private secret: string;
 
-  constructor(@InjectModel(AiSettings.name) private settings: Model<AiSettingsDocument>, cfg: ConfigService, @InjectModel(Article.name) private articles: Model<ArticleDocument>) { this.secret = cfg.getOrThrow<string>("JWT_SECRET"); }
+  constructor(@InjectModel(AiSettings.name) private settings: Model<AiSettingsDocument>, cfg: ConfigService, @InjectModel(Article.name) private articles: Model<ArticleDocument>, private matting: MattingService) { this.secret = cfg.getOrThrow<string>("JWT_SECRET"); }
 
   private recent(uid: string) { const now = Date.now(), h = (this.hits.get(uid) ?? []).filter(t => now - t < HOUR); this.hits.set(uid, h); return h; }
   private open(v?: string) { if (!v) return null; try { return decrypt(v, this.secret); } catch { return null; } }
@@ -65,7 +66,7 @@ export class ImageGenService {
     };
   }
 
-  async generate(dto: ImageDto, actor: Actor) {
+  async generate(dto: ImageDto, actor: Actor): Promise<{ image: string; width: number; height: number; bytes: number; model: string; ratio: string; match: number | null; left: number; cut?: boolean }> {
     const uid = actor.id ?? "x", h = this.recent(uid), now = Date.now();
     if (h.length >= HOURLY_LIMIT) throw new HttpException(`You reached the limit of ${HOURLY_LIMIT} images an hour. Try again in ${Math.max(1, Math.ceil((h[0] + HOUR - now) / 60_000))} min`, 429);
     if ((this.running.get(uid) ?? 0) >= MAX_AT_ONCE) throw new HttpException(`${MAX_AT_ONCE} images are already being made. Wait for one to finish`, 429);
@@ -94,8 +95,12 @@ export class ImageGenService {
         sent = true;
         for (let again = free; ; again = false) { // free models draw a scene now and then: once more, at no cost to the person
           const raw = await draw();
-          try { return await this.answer({ ...raw, ...(await cutOut(raw.buf, on)) }, ratio, [], false, uid); }
-          catch (e) { if (!(e instanceof NotPlain)) throw e; if (!again) throw new BadGatewayException(e.message); }
+          try { return { ...(await this.answer({ ...raw, ...(await cutOut(raw.buf, on)) }, ratio, [], false, uid)), cut: true }; }
+          catch (e) {
+            if (!(e instanceof NotPlain)) throw e;
+            if (this.matting.installed()) return { ...(await this.answer({ ...raw, ...(await this.matting.cut(raw.buf)) }, ratio, [], false, uid)), cut: true }; // it drew a setting anyway: the model finds the object in it
+            if (!again) throw new BadGatewayException(e.message);
+          }
         }
       }
       const profile = blog ? s.coverProfile : null, ratio = dto.ratio ?? parts.ratio ?? profile?.ratio ?? "16:9";

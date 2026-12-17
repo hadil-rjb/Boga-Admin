@@ -29,7 +29,20 @@ export const ratioFor = (w, h) => { const r = Math.min(3, Math.max(0.334, w / h 
 export function fillWith(l, url) { l.fill = `url(${url}) center/cover no-repeat`; if (l.type === 'rect') { l.type = 'image'; if (/^(Shape|Rectangle|Rounded)$/.test(l.name || '')) l.name = 'AI image'; } return l; }
 
 /** A cut-out as a layer, in its own shape, as large as the room allows */
-export function cutLayer(pic, room, Im, name = 'Element') { const k = Math.min(room.w / (pic.w || 1), room.h / (pic.h || 1)), w = Math.round(pic.w * k), h = Math.round(pic.h * k); return Im(Math.round(room.x + (room.w - w) / 2), Math.round(room.y + (room.h - h) / 2), w, h, `url(${pic.url}) center/contain no-repeat`, { name, r: 0 }); }
+export function cutLayer(pic, room, Im, name = 'Element') { const k = Math.min(room.w / (pic.w || 1), room.h / (pic.h || 1)), w = Math.round(pic.w * k), h = Math.round(pic.h * k); return Im(Math.round(room.x + (room.w - w) / 2), Math.round(room.y + (room.h - h) / 2), w, h, `url(${pic.url}) center/contain no-repeat`, { name, r: 0, cut: pic.url }); }
+/** A picture without a background (until another picture takes its place): its shadow follows the object (engine.js lstyle) */
+export const isCut = (l) => !!(l && l.cut && String(l.fill || '').includes(l.cut));
+/**
+ * Where the object of a picture is on the page, once its background is gone: same place, same size, whole. pic: { source:
+ * { width, height }, box } (box: shares of the source). null when the frame must stay: a crop made by hand, a tile, a mask.
+ */
+export function cutPlace(l, { source, box }) {
+  const f = String(l.fill || '').replace(/url\([^)]*\)/, ''), contain = /contain/.test(f), stretch = /100%\s+100%/.test(f);
+  if (l.clip || l.mask || (!contain && !stretch && !/cover/.test(f))) return null;
+  const k = (contain ? Math.min : Math.max)(l.w / source.width, l.h / source.height), W = stretch ? l.w : source.width * k, H = stretch ? l.h : source.height * k, w = box.w * W, h = box.h * H;
+  const dx = ((box.x + box.w / 2) - 0.5) * W * (l.fx === true ? -1 : 1), dy = ((box.y + box.h / 2) - 0.5) * H * (l.fy === true ? -1 : 1), t = ((l.rot || 0) * Math.PI) / 180;
+  return { x: Math.round(l.x + l.w / 2 + dx * Math.cos(t) - dy * Math.sin(t) - w / 2), y: Math.round(l.y + l.h / 2 + dx * Math.sin(t) + dy * Math.cos(t) - h / 2), w: Math.round(w), h: Math.round(h) };
+}
 
 const NOT_A_PICTURE = /headline|\bfonts?\b|logo|footer|\btexts?\b|\bletter|disclaimer|\burl\b|wordmark|caption|screenshot|\bicons?\b|canvas|cropped|\bonly for\b|\.com|\.ae|^no\b/i;
 /** The brand's style as an image model can use it: its picture notes and mood, without what must not be drawn (fonts, logos, footers, lists of objects) */
@@ -65,7 +78,7 @@ export function installAiImage(ctx) {
   }
   /** → { url, w, h, model }, stored with the studio's images. cutout: one object without a background, trimmed to it */
   async function make({ prompt, w, h, provider, styled = true, source, cutout }) {
-    if (cutout) { const r = await api('/ai/images', { method: 'POST', body: { provider, use: 'social', style: false, cutout: true, prompt } }); if (opts && r.left != null) opts.left = r.left; const a = await api('/media/assets', { method: 'POST', body: { dataUrl: r.image } }); return { url: a.url, w: r.width, h: r.height, model: r.model, cut: true }; }
+    if (cutout) { const r = await api('/ai/images', { method: 'POST', body: { provider, use: 'social', style: false, cutout: true, prompt } }); if (opts && r.left != null) opts.left = r.left; if (!r.cut) throw new Error('The server is an older version that can’t remove backgrounds: restart the backend'); const a = await api('/media/assets', { method: 'POST', body: { dataUrl: r.image } }); return { url: a.url, w: r.width, h: r.height, model: r.model, cut: true }; }
     const b = brand(), words = /\b(text|word|letter|sign|logo|title|number)/i.test(prompt), look = styled ? brandLook(b) : '';
     const r = await api('/ai/images', { method: 'POST', body: { provider, use: 'social', style: !!styled, ...(source ? { prompt, image: await dataOf(source) } : { prompt: words ? prompt : `${prompt.replace(/[.\s]+$/, '')}. No text or letters in the image.`, ratio: ratioFor(w, h), ...(styled ? { palette: brandColors(b), ...(look ? { look } : {}) } : {}) }) } });
     if (opts && r.left != null) opts.left = r.left;
@@ -79,14 +92,34 @@ export function installAiImage(ctx) {
     const pg = d.pages[t.page]; let id = t.id;
     if (pic.cut) { // an element: a new layer in its own shape, or in place of the last one
       const was = t.cut && layerAnywhere(id), room = was ? { x: was.x + was.w / 2 - Math.max(was.w, was.h) / 2, y: was.y + was.h / 2 - Math.max(was.w, was.h) / 2, w: Math.max(was.w, was.h), h: Math.max(was.w, was.h) } : t.kind === 'page' ? { x: t.w * 0.2, y: t.h * 0.2, w: t.w * 0.6, h: t.h * 0.6 } : null;
-      if (was) { const n = cutLayer(pic, room, Im); mutate(() => Object.assign(was, { x: n.x, y: n.y, w: n.w, h: n.h, fill: n.fill })); return id; }
+      if (was) { const n = cutLayer(pic, room, Im); mutate(() => Object.assign(was, { x: n.x, y: n.y, w: n.w, h: n.h, fill: n.fill, cut: n.cut })); return id; }
       if (room) { if (!pg) throw new Error('This page was deleted before the image was ready'); const n = cutLayer(pic, room, Im); ED.sel = n.id; mutate(() => pg.layers.push(n)); return n.id; }
-      const l = layerAnywhere(id); if (!l) throw new Error('This layer was deleted before the image was ready'); mutate(() => { fillWith(l, pic.url); l.fill = `url(${pic.url}) center/contain no-repeat`; }); return id;
+      const l = layerAnywhere(id); if (!l) throw new Error('This layer was deleted before the image was ready'); mutate(() => { fillWith(l, pic.url); l.fill = `url(${pic.url}) center/contain no-repeat`; l.cut = pic.url; }); return id;
     }
     if (t.kind === 'page' && !t.picture) { if (!pg) throw new Error('This page was deleted before the image was ready'); mutate(() => { pg.layers = placeBackground(pg.layers, Im(0, 0, t.w, t.h, `url(${pic.url}) center/cover no-repeat`), [t.w, t.h]); id = pg.layers.find((l) => l.aiBg).id; }); return id; }
     const l = layerAnywhere(id); if (!l) throw new Error('This layer was deleted before the image was ready');
     mutate(() => fillWith(l, pic.url)); return id;
   }
+
+  /** A picture layer loses its background: the object stays where it was, as one Undo step. The frame's look (border, corners, colours over it) goes with it */
+  async function cutBackground(d, l, halt = () => {}) {
+    const src = pictureOf(l); if (!src) throw new Error('This layer has no picture'); if (isCut(l)) throw new Error('This picture has no background already');
+    const keep = !cutPlace(l, { source: { width: 1, height: 1 }, box: { x: 0, y: 0, w: 1, h: 1 } });
+    let r; try { r = await api('/ai/images/cutout', { method: 'POST', body: { image: await dataOf(src), trim: !keep } }); } catch (e) { throw /^Cannot POST/.test(e.message) ? new Error('The server is an older version that can’t remove backgrounds: restart the backend') : e; }
+    const a = await api('/media/assets', { method: 'POST', body: { dataUrl: r.image } }); halt();
+    if (ED.d !== d) throw new Error('This design was closed before the picture was ready'); const x = layerAnywhere(l.id); if (!x || pictureOf(x) !== src) throw new Error('This picture was changed or deleted meanwhile');
+    mutate(() => {
+      const at = cutPlace(x, r), old = x.fill; if (at && !keep) Object.assign(x, at, { type: 'image', r: 0, fill: `url(${a.url}) center/contain no-repeat` }); else x.fill = old.replace(PICTURE, () => `url(${a.url})`);
+      x.cut = a.url; for (const k of ['rs', 'stroke', 'sw', 'sa', 'sd', 'sts', 'ovs', 'bbl']) delete x[k];
+    });
+    return x;
+  }
+  ACT.edCutBg = async () => {
+    const l = curL(), d = ED.d; if (!l || !canEdit() || !pictureOf(l)) return; if (B.busy) return toast('A picture is already being made');
+    shut(); Object.assign(B, { t: { kind: 'layer', id: l.id, page: ED.pi }, d, busy: 1 }); wait();
+    try { await cutBackground(d, l); save(); toast('Background removed'); } catch (e) { toast(e.message); }
+    B.busy = 0; wait(); if (ED.d === d) ctx.redraw();
+  };
 
   /* ---------- the prompt on the canvas ---------- */
   const KEY = 'uxb.imgModel', saved = () => { try { return window.localStorage.getItem(KEY); } catch (e) { return null; } };
@@ -156,7 +189,8 @@ export function installAiImage(ctx) {
   /** The floating toolbar's button, and the prompt that follows the selection */
   onSel(() => {
     const f = $('#ftb'), l = curL(), t = l && !l.locked && ED.d ? targetOf(l, curP().layers, dim()) : null, has = f && $('[data-act=edAiImg]', f);
-    if (f && !f.hidden && t) { const label = t.picture ? 'Edit image' : 'Make image'; if (!has) f.insertAdjacentHTML('afterbegin', `<button data-act="edAiImg" class="aib-t" title="Describe it, the AI makes it">${ic('studio', 16)}<span></span></button><i class="v"></i>`); const s = $('.aib-t span', f); if (s.textContent !== label) s.textContent = label; }
+    if (f && !f.hidden && t) { const label = t.picture ? 'Edit image' : 'Make image'; if (!has) f.insertAdjacentHTML('afterbegin', `<button data-act="edAiImg" class="aib-t" title="Describe it, the AI makes it">${ic('studio', 16)}<span></span></button><i class="v"></i>`); const s = $('.aib-t span', f); if (s.textContent !== label) s.textContent = label;
+      const can = t.picture && !isCut(l), cb = $('[data-act=edCutBg]', f); if (can && !cb) $('[data-act=edAiImg]', f).insertAdjacentHTML('afterend', `<button data-act="edCutBg" class="aib-t" title="Keep the object, take its background away">${ic('cutout', 16)}<span>Remove background</span></button>`); else if (!can && cb) cb.remove(); }
     if (f) f.style.visibility = B.open ? 'hidden' : ''; // the prompt takes its place
     if (!B.open) return; if (B.d !== ED.d) return shut();
     if (!B.busy) { const n = retarget(); if (!n) return shut(); if (n.id !== B.t.id || n.kind !== B.t.kind || n.page !== B.t.page) { if (!(n.kind === 'page' && B.t.kind === 'page' && n.page === B.t.page)) Object.assign(B, { pics: [], on: '', err: '', edit: !!n.picture && !!modelsFor(B.models || [], true).cur }); } B.t = n; draw(); } else { place(); wait(); }
@@ -179,5 +213,10 @@ export function installAiImage(ctx) {
     if (t.kind === 'new') { const l = Im(num(a.x, Math.round((W - t.w) / 2)), num(a.y, Math.round((H - t.h) / 2)), t.w, t.h, `url(${pic.url}) center/cover no-repeat`, { name: 'AI image' }); mutate(() => pg.layers.push(l)); return `Picture added as layer ${l.id}, on top: move it under the text with arrange_layers if needed. Look at it with view_slide.`; }
     return `Picture ${edit ? 'edited' : 'placed'} in layer ${put(d, { ...t, page }, pic)}${t.kind === 'page' ? ' (locked background, under everything)' : ''}. Look at it with view_slide.`;
   }
-  return { agent, make, ready, left: () => (opts ? opts.left : null) }; // make, ready, left: the Thumbnails window (layouts-ui.js)
+  async function agentCut(a, halt) {
+    const d = ED.d, page = a.page == null ? ED.pi : Math.round(+a.page) - 1, pg = d.pages[page], l = pg && pg.layers.find((x) => x.id === a.id); if (!l) throw new Error('No such layer on this slide');
+    if (l.locked || l.aiBg) throw new Error('This is the page’s background: make an element with generate_image, cutout true, instead');
+    const x = await cutBackground(d, l, halt); return `Background removed: layer ${x.id} is the object alone, at ${x.x}, ${x.y} (${x.w} × ${x.h}), without its frame or border. Resize it in proportion; a shadow now follows its shape. Look at it with view_slide.`;
+  }
+  return { agent, agentCut, make, ready, left: () => (opts ? opts.left : null) }; // make, ready, left: the Thumbnails window (layouts-ui.js)
 }
